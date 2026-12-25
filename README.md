@@ -38,7 +38,7 @@ The worker builds a 500 m neighborhood with extra scenery and routing space in a
 
 Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 
-A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
+A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
 
 Signals and traffic are simulated. The model does not evaluate conditional access rules or every vehicle-specific restriction. Lane selection and signal grouping are estimates. The map widens very narrow two-way roads for passing clearance. Detailed elevation profiles, complete multipolygon assembly and live traffic feeds remain outside this prototype.
 
@@ -51,7 +51,15 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The rush-hour test runs each sample for 30 simulated minutes at maximum demand with a fixed seed. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires all traffic to clear with arrivals disabled.
+The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
+
+Set `TEST_PACKS=1` to include custom Hanoi and Bangkok pins and `BEND_FIXTURE` to include a saved Overpass JSON response for Bend. Both options work offline. Pass a single pin name after `--` to isolate a run. Set `SEED` and `DEMAND` to vary the traffic.
+
+```sh
+TEST_PACKS=1 npm run test:rush -- hanoi-pack
+TEST_PACKS=1 npm run test:rush -- bangkok-pack
+BEND_FIXTURE=/path/to/bend.json SEED=123 DEMAND=60 npm run test:rush -- bend
+```
 
 The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, switches to Bangkok on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
 

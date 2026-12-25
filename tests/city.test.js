@@ -68,6 +68,58 @@ test('a blocked exit stops the next vehicle even on green', () => {
   for (let i = 0; i < 500; i++) sim.step(0.05, 0)
   assert.ok(follower.index > 0)
 })
+test('four simultaneous arrivals can drain a ring with one-car blocks', () => {
+  // Each trip goes straight into the ring, turns at the next corner, then
+  // exits straight ahead. Filling all four blocks would strand every driver.
+  const corners = [point(0, 0, 0), point(1, 21, 0), point(2, 21, 21), point(3, 0, 21)]
+  const roads = corners.flatMap((a, i) => {
+    const b = corners[(i + 1) % 4]
+    const dx = b.x - a.x,
+      dz = b.z - a.z
+    return [
+      road(i, point(i + 4, a.x - dx, a.z - dz), a),
+      road(i, a, b),
+      road(i, b, point(i + 8, b.x + dx, b.z + dz)),
+    ]
+  })
+  const edges = graph(roads)
+  const sim = new Traffic([])
+  const cars = corners.map((_, i) => {
+    const j = ((i + 1) % 4) * 3
+    const path = [edges[3 * i], edges[3 * i + 1], edges[j + 1], edges[j + 2]]
+    return sim.spawn({ path, modes: 1 })
+  })
+  assert.equal(sim.cars.length, 4)
+  for (let i = 0; i < 1200 && sim.cars.length; i++) sim.step(0.05, 0)
+  assert.equal(sim.finished, 4)
+  for (const car of cars) assert.equal(car.d, car.track.total)
+})
+
+test('a bike stopped just onto a bridge protects the end of the approach', () => {
+  const a = point(1, 0, 0),
+    b = point(2, 22, 0),
+    c = point(3, 80, 0)
+  const path = graph([
+    { ...road(1, a, b), modes: 2 },
+    { ...road(2, b, c), modes: 2, level: 1 },
+  ])
+  const route = { path, modes: 2 }
+  const sim = new Traffic([])
+  const lead = sim.spawn(route)
+  lead.max = 6
+  for (let i = 0; i < 81; i++) sim.step(0.05, 0)
+  assert.equal(lead.index, 1)
+  lead.max = 0
+  const follower = sim.spawn(route)
+  for (let i = 0; i < 200; i++) sim.step(0.05, 0)
+  assert.ok(follower.d > 15)
+  assert.ok(lead.d - follower.d >= lead.half + follower.half)
+
+  // Away from the ramp the road beneath the stopped bike is still usable.
+  const under = graph([road(3, point(4, 24, 0), point(5, 24, 40))])
+  assert.ok(sim.spawn({ path: under, modes: 1 }))
+})
+
 test('one-way, turn restriction, access and grade separation stay independent', () => {
   const a = point(1, -10, 0),
     b = point(2, 0, 0),
@@ -208,6 +260,33 @@ test('a via-way restriction only applies to trips from the restricted approach',
   )
   assert.equal(allowedTurn([start, via, next], exit), false)
   assert.equal(allowedTurn([other, via, next], exit), true)
+})
+
+test('only_straight_on constrains entry to a via way and the exit from it', async () => {
+  const { allowedTurn } = await import('../src/network.js')
+  const [a, b, c, d, e, f, g, h] = Array.from({ length: 8 }, (_, i) => point(i, 10 * i, 0))
+  const [approach, start, via, continuation, exit, early, alternate, other, late] = graph(
+    [
+      road(1, a, b),
+      road(1, b, c),
+      road(2, c, d),
+      road(2, d, e),
+      road(3, e, f),
+      road(4, b, g),
+      road(5, c, g),
+      road(6, h, c),
+      road(7, e, g),
+    ],
+    [[1, [2], 3, 'only_straight_on']],
+  )
+  assert.ok(allowedTurn([approach], early))
+  assert.ok(allowedTurn([start], via))
+  assert.ok(!allowedTurn([start], alternate))
+  assert.ok(allowedTurn([other], alternate))
+  assert.ok(allowedTurn([start, via], continuation))
+  assert.ok(allowedTurn([start, via, continuation], exit))
+  assert.ok(!allowedTurn([start, via, continuation], late))
+  assert.ok(allowedTurn([other, via, continuation], late))
 })
 
 test('signal heads in one crossing share a clock and opposite approaches agree', async () => {

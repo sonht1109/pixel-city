@@ -86,6 +86,12 @@ export function graph(roads, turns = []) {
           return kind.startsWith('only_') ? f.way === to : f.way !== to
         }),
     )
+    // The entry to an only_* chain is already mandatory. Earlier junctions
+    // on the same approach way are unrestricted until it meets the first via.
+    for (const [from, via, , kind] of chains) {
+      if (from === e.way && kind.startsWith('only_') && e.next.some((f) => f.way === via[0]))
+        e.next = e.next.filter((f) => f.way === via[0])
+    }
   }
   coordinateSignals(edges)
   return edges
