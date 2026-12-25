@@ -38,6 +38,8 @@ import {
 } from './locations.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
+import { Walkers } from './walkers.js'
+import { looks, pickLook } from './atmosphere.js'
 import { View } from './view.js'
 
 const $ = (id) => document.getElementById(id)
@@ -69,6 +71,8 @@ let view,
   region,
   pin,
   simulation,
+  walkers,
+  look,
   paused = false,
   request = 0,
   tiles,
@@ -277,7 +281,7 @@ function showLocation() {
   region = target
   activeCountry = country
   tiles = new Map()
-  simulation = null
+  simulation = walkers = null
   warning = pending.warning || ''
   pending = null
   firstStreet = false
@@ -308,6 +312,11 @@ function showLocation() {
   view.reset(region, camera)
 }
 
+function advance(dt) {
+  simulation.step(dt, +$('demand').value)
+  walkers?.step(dt)
+}
+
 function startTraffic() {
   const data = [...tiles.values()]
   const roads = data.flatMap((t) => t.roads)
@@ -317,8 +326,22 @@ function startTraffic() {
   )
   view.signals = edges.filter((e) => e.b.tag === 'traffic_signals')
   simulation = new Traffic(edges, region.cx, region.cz, $('left').checked)
-  for (let i = 0; i < 520; i++) simulation.step(0.125, +$('demand').value)
-  view.traffic(simulation)
+  // Walkers are decoration. Traffic must still run if they cannot be built.
+  try {
+    walkers = new Walkers({
+      roads,
+      edges,
+      sim: simulation,
+      buildings: data.flatMap((t) => t.detail.buildings),
+      cx: region.cx,
+      cz: region.cz,
+    })
+  } catch (error) {
+    walkers = null
+    console.warn('Walkers are unavailable here.', error)
+  }
+  for (let i = 0; i < 520; i++) advance(0.125)
+  view.traffic(simulation, walkers)
   view.dirty = true
   const buildings = data.reduce((n, t) => n + t.detail.buildings.length, 0)
   Object.assign(stats, {
@@ -326,6 +349,7 @@ function startTraffic() {
     segments: roads.length,
     routes: simulation.paths.length,
     vehicles: simulation.cars.length,
+    walkers: walkers?.people.length ?? 0,
   })
   if (!simulation.paths.length) warning = 'No drivable through-routes here. Showing mapped scenery.'
   else if (buildings < 8) warning = 'Few buildings are mapped here. Showing available detail.'
@@ -403,10 +427,10 @@ function frame(now) {
   if (simulation && !paused) {
     while (elapsed > 0) {
       const dt = Math.min(0.05, elapsed)
-      simulation.step(dt, +$('demand').value)
+      advance(dt)
       elapsed -= dt
     }
-    view.traffic(simulation)
+    view.traffic(simulation, walkers)
     view.draw()
   } else if (view.dirty) view.draw()
 }
@@ -503,6 +527,28 @@ $('quality').onchange = () => {
     localStorage.setItem('pixel-city-quality', $('quality').value)
   } catch {}
 }
+function applyLook(next) {
+  look = next
+  document.documentElement.dataset.theme = look.theme
+  for (const key of Object.keys(looks)) $(key).value = look[key]
+  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper')
+  document.querySelector('meta[name="theme-color"]').content = paper.trim()
+  view.setLook(look)
+}
+for (const key of Object.keys(looks))
+  $(key).onchange = () => {
+    applyLook({ ...look, [key]: $(key).value })
+    try {
+      localStorage.setItem('pixel-city-' + key, look[key])
+    } catch {}
+  }
+function savedLook() {
+  return pickLook((key) => {
+    try {
+      return localStorage.getItem('pixel-city-' + key)
+    } catch {}
+  })
+}
 function pause(value) {
   paused = value
   $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
@@ -529,6 +575,7 @@ $('share').onclick = () => {
   }
   for (const [k, v] of Object.entries(params))
     url.searchParams.set(k, String(+Number(v).toFixed(8)))
+  for (const [k, v] of Object.entries(look)) url.searchParams.set(k, v)
   $('link').value = url.href
   $('copy').querySelector('span').textContent = 'Copy link'
   dialog.showModal()
@@ -556,6 +603,8 @@ function restore() {
   const camera = {}
   for (const key of ['x', 'z', 'rotation', 'pitch', 'zoom'])
     if (q.has(key) && Number.isFinite(+q.get(key))) camera[key] = +q.get(key)
+  // A shared look applies to this visit and does not replace the saved one.
+  applyLook(pickLook((key) => q.get(key), look ?? savedLook()))
   pause(q.get('paused') === '1')
   $('demand').value = q.get('traffic') ?? 55
   $('demand').oninput()

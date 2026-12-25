@@ -13,7 +13,10 @@ import {
   waterwayWidth,
 } from '../src/map.js'
 import { classifyBuilding, parseHeight, parseOsmColor, scenery, streets } from '../src/geometry.js'
-import { graph, Traffic } from '../src/traffic.js'
+import { graph, green, Traffic } from '../src/traffic.js'
+import { Walkers } from '../src/walkers.js'
+import { atmosphere, defaultLook, looks, pickLook } from '../src/atmosphere.js'
+import { BUS, kinds } from '../src/vehicles.js'
 import { tileKey, eviction, TileCache, REMOTE_TTL_MS } from '../src/cache.js'
 
 const point = (id, x, z, tag) => ({ id, x, z, tag })
@@ -315,8 +318,14 @@ for (const pin of samples)
       assert.ok(Math.max(Math.abs(path.at(-1).b.x), Math.abs(path.at(-1).b.z)) >= 330)
       for (let i = 1; i < path.length; i++) assert.equal(path[i - 1].b, path[i].a)
     }
-    for (let i = 0; i < 520; i++) sim.step(0.125, 55)
+    const buses = new Set()
+    for (let i = 0; i < 520; i++) {
+      sim.step(0.125, 55)
+      for (const v of sim.cars) if (v.kind === BUS) buses.add(v)
+    }
     assert.ok(sim.cars.length > 20)
+    assert.ok(buses.size > 0)
+    for (const { path } of buses) assert.ok(path.every((e) => e.major))
     for (let i = 0; i < 3500; i++) sim.step(0.125, 0)
     assert.equal(sim.cars.length, 0)
   })
@@ -522,4 +531,76 @@ test('a minor approach yields to a simultaneous major road arrival', () => {
   assert.equal(minor.index, 0)
   for (let i = 0; i < 300; i++) sim.step(0.05, 0)
   assert.equal(sim.finished, 2)
+})
+
+test('walkers keep to quiet streets, cross on red and never meet a vehicle', () => {
+  const street = (way, a, b, tags) => ({ ...road(way, a, b), ...roadInfo(tags) })
+  const center = point(1, 0, 0, 'traffic_signals')
+  const roads = [
+    street(1, point(2, -150, 0), center, { highway: 'primary' }),
+    street(1, center, point(3, 150, 0), { highway: 'primary' }),
+    street(2, point(4, 0, -110), center, { highway: 'residential' }),
+    street(2, center, point(5, 0, 110), { highway: 'residential' }),
+    street(3, point(6, -150, 60), point(7, 150, 60), { highway: 'trunk' }),
+    street(4, point(8, -100, 9), point(9, 100, 9), { highway: 'footway' }),
+    { ...street(5, point(10, 60, -90), point(11, 60, 90), { highway: 'footway' }), level: 1 },
+  ]
+  const edges = graph(roads)
+  const sim = new Traffic(edges, 0, 0, false, 5)
+  const main = edges.find((e) => e.way === 1 && e.b.id === 1 && e.dx > 0)
+  sim.paths = [{ path: [main, main.next.find((e) => e.way === 1 && e.dx > 0)], modes: 1 }]
+  const walkers = new Walkers({ roads, edges, sim })
+  assert.ok(walkers.people.length > 0)
+  for (const { points } of walkers.links)
+    for (const { x, z } of points) {
+      assert.ok(Math.abs(x) < 12, 'main road pavement and bridge stay empty')
+      assert.ok(Math.abs(z - 60) > 5, 'the highway stays empty')
+    }
+
+  let crossed = 0
+  for (let i = 0; i < 8000; i++) {
+    const waiting = walkers.people.filter((w) => !w.crossing)
+    sim.step(0.05, 70)
+    walkers.step(0.05)
+    for (const w of walkers.people) {
+      if (!w.crossing || !w.link.signal) continue
+      if (waiting.includes(w)) {
+        assert.equal(green(w.link.signal, sim.time), false)
+        crossed++
+      }
+      const p = walkers.position(w)
+      for (const v of sim.cars) {
+        const { x, z } = sim.position(v)
+        assert.ok(Math.abs(p.x - x) > kinds[v.kind].half || Math.abs(p.z - z) > kinds[v.kind].width)
+      }
+    }
+  }
+  assert.ok(crossed > 5)
+  assert.ok(sim.finished > 20)
+})
+
+test('looks fall back per setting and change light, weather and theme independently', () => {
+  assert.deepEqual(
+    pickLook((key) => ({ time: 'night', weather: 'hail' })[key]),
+    {
+      ...defaultLook,
+      time: 'night',
+    },
+  )
+  const look = (change) => atmosphere({ ...defaultLook, ...change })
+  const [day, dusk, night] = looks.time.map((time) => look({ time }))
+  assert.ok(day.sun.power > night.sun.power)
+  assert.ok(dusk.sun.offset[1] < day.sun.offset[1], 'dusk shadows are longer')
+  assert.equal(day.windows.power, 0)
+  assert.ok(dusk.windows.power < night.windows.power && dusk.glow < night.glow)
+  const [clear, rain, fog, snow] = looks.weather.map((weather) => look({ weather }))
+  assert.ok(!clear.fog && !clear.fall && rain.fall && snow.fall && !fog.fall)
+  assert.ok(rain.wet === 1 && snow.snow > 0)
+  assert.ok(fog.fog.far < rain.fog.far, 'fog is thicker than rain haze')
+
+  const css = readFileSync('src/style.css', 'utf8')
+  for (const theme of looks.theme.slice(1)) {
+    assert.ok(css.includes(`[data-theme='${theme}']`))
+    assert.notDeepEqual(look({ theme }).grade, day.grade)
+  }
 })

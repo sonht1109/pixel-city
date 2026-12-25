@@ -18,10 +18,10 @@
 
 ### 2. Simulate Level 2 traffic
 
-- [x] Route cars and motorbikes across tiles using one-way streets, access rules, turn restrictions and local driving side.
+- [x] Route cars, motorbikes and buses across tiles using one-way streets, access rules, turn restrictions and local driving side.
 - [x] Queue at red lights, yield at crossings and wait for space beyond a junction.
 - [x] Prevent circular waits and keep vehicles separated at bridge entrances and exits.
-- [x] Verify that all traffic clears after rush hour in [11 stress runs](#checks) across five locations.
+- [x] Verify that all traffic clears after rush hour in [8 stress runs](#checks) across four locations.
 
 ### 3. Reopen saved maps
 
@@ -49,8 +49,9 @@
 
 ### Later ideas
 
-- [ ] Add pedestrians at crossings and buses on city streets.
-- [ ] Explore day and night lighting and weather effects.
+- [x] Add walkers on quiet streets, footpaths and crossings, and buses on major roads.
+- [x] Switch between day, dusk and night, and between clear, rain, fog and snow.
+- [x] Choose a visual theme for the city and the controls, and share it in the link.
 - [ ] Evaluate live congestion data as an optional layer.
 
 ## Run the prototype
@@ -69,8 +70,8 @@ Select **Search** next to the city name, paste a latitude and longitude such as 
 The form shows whether the pin is covered locally. During a new search the previous scene stays available until map data arrives. **Cancel** stops a pending lookup. **Retry** repeats a failed lookup. For a direct link use `/?lat=13.7246073&lon=100.5386843`.
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
-- The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side and saved maps.
-- The slider controls **new trips**. Existing vehicles finish their trips when demand drops to zero. Pause freezes traffic. **Share view** copies the location, camera, demand, driving side and pause state into a URL. Each browser runs its own simulation.
+- The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
+- The slider controls **new trips**. Existing vehicles finish their trips when demand drops to zero. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, demand, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
 
 ### Build and map coverage
 
@@ -85,11 +86,21 @@ The importer supports latitudes through ±85° and excludes boxes crossing the a
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
+### Atmosphere and themes
+
+[Time, weather and theme settings](src/atmosphere.js) change lights, fog and shader uniforms. Loaded tiles stay as built. At night, some windows light up and lamps, signals and headlights glow. Rain darkens surfaces and adds puddles to paved ground. Snow settles on flat surfaces. Rain and snow are instanced particles.
+
+The **Classic**, **Blossom**, **Neon** and **Retro paper** themes set the scene palette and the CSS variables of the controls. The browser saves the three choices. A shared link overrides them for that visit and does not replace the saved choices.
+
 ### Level 2 simulation
 
 Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 
-A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
+A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. Buses are about 10 metres long. They use only routes where every street is a major road. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
+
+Walkers use the pavement of residential streets, living streets, unclassified streets and service roads, and mapped footpaths. They stay off bridges, highways and the pavement of main roads. They cross a main road only at a mapped crossing or signal, and never cross a motorway or trunk road. The rules use road types, because land use is often missing from the map.
+
+Before stepping into the path of vehicles, a walker waits for red at a signal and reserves the whole crossing. Vehicles then wait until the walker has passed. Groups leave gaps so that vehicles also get a turn. A walker who waits too long takes another way.
 
 Signals and traffic are simulated. The model does not evaluate conditional access rules or every vehicle-specific restriction. Lane selection and signal grouping are estimates. The map widens very narrow two-way roads for passing clearance. Detailed elevation profiles, complete multipolygon assembly and live traffic feeds remain outside this prototype.
 
@@ -106,15 +117,15 @@ The [map tests](tests/map-fidelity.test.js) compare the positions and connecting
 
 The [Mekong Delta fixture](tests/fixtures/mekong.json) covers `10.11, 105.49` in Vietnam. It contains two residential streets, a canal and no buildings. The tests check each generated segment against its source way and verify that routes stay on the correct bank. To replay this fixture offline in Chromium and check the sparse coverage notice on both a fresh load and a cached visit, run `VITE_MAP_ENDPOINT=https://map.test/interpreter npm run test:browser`. The browser test intercepts that URL. Use the test endpoint only for this check.
 
-The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
+The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle and walker footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
 
-Across 11 [rush-hour runs](tests/rush-hour.mjs), all 7,512 vehicles finished their trips with no overlaps detected. The three custom pins were in Hanoi, Bangkok and Bend.
+Across 8 [rush-hour runs](tests/rush-hour.mjs), all 5,031 vehicles finished their trips, including 201 buses. The runs included 64,933 walker crossings. No vehicle overlapped another vehicle or a walker. The two custom pins were in Hanoi and Bangkok. The custom Bangkok pin has no route for buses. The Bend pin has not been run since buses and walkers were added.
 
 | Seed | Demand | Locations |
 | --- | --- | --- |
-| 721 | 100% | Both samples and all three custom pins |
-| 42 | 100% | All three custom pins |
-| 123 | 60% | All three custom pins |
+| 721 | 100% | Both samples and both custom pins |
+| 42 | 100% | Both custom pins |
+| 123 | 60% | Both custom pins |
 
 Set `TEST_PACKS=1` to include custom Hanoi and Bangkok pins and `BEND_FIXTURE` to include a saved Overpass JSON response for Bend. Both options work offline. Pass a single pin name after `--` to isolate a run. Set `SEED` and `DEMAND` to vary the traffic.
 

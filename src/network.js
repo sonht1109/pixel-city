@@ -25,8 +25,9 @@ function coordinateSignals(edges) {
         : 1
   }
 }
+export const phaseTime = 12
 export function green(edge, time) {
-  return !edge.signal || Math.floor((time + edge.signal.offset) / 12) % 2 === edge.phase
+  return !edge.signal || Math.floor((time + edge.signal.offset) / phaseTime) % 2 === edge.phase
 }
 
 export function graph(roads, turns = []) {

@@ -1,12 +1,22 @@
-// Long-running acceptance check. Inspect every vehicle, including the buffer.
+// Long-running acceptance check. Inspect every vehicle and walker, including the buffer.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { locate, packCells, combineChunks } from '../src/locations.js'
 import { decode, samples, splitMap } from '../src/map.js'
-import { Traffic, graph } from '../src/traffic.js'
+import { Traffic, graph, routeKinds } from '../src/traffic.js'
 import { allowedTurn } from '../src/network.js'
+import { BUS } from '../src/vehicles.js'
+import { Walkers } from '../src/walkers.js'
+import { scenery } from '../src/geometry.js'
 import { cameraBounds } from '../src/view.js'
+
+// Rendered half lengths and half widths of a car, a bike and a bus.
+const bodies = [
+  [2.325, 1.14],
+  [1.26, 0.4],
+  [5.23, 1.25],
+]
 
 function checkTrips(sim, pin, region) {
   const angles = [-0.62, 1.51, 0, Math.PI / 4, Math.PI / 2]
@@ -42,10 +52,12 @@ function checkTrips(sim, pin, region) {
 
 // Independent projected extents of the rendered vehicle bodies. Check the
 // four separating axes, without consulting the simulator's reservations.
-function checkBodies(sim) {
+function checkBodies(sim, walkers) {
   const bins = new Map()
-  for (const v of sim.cars) {
-    const { x, y, z, angle } = sim.position(v)
+  const people = walkers.people
+  for (const v of [...sim.cars, ...people]) {
+    const { x, y, z, angle } = v.walker ? walkers.position(v) : sim.position(v)
+    const [l, w] = v.walker ? [0.25, 0.25] : bodies[v.kind]
     assert.ok(Number.isFinite(x + z + angle))
     const a = {
       x,
@@ -53,16 +65,16 @@ function checkBodies(sim) {
       z,
       c: Math.cos(angle),
       s: Math.sin(angle),
-      l: v.bike ? 1.2 : 2.325,
-      w: v.bike ? 0.4 : 1.14,
+      l,
+      w,
     }
-    const id = Math.floor(x / 6) * 1024 + Math.floor(z / 6)
+    const id = Math.floor(x / 12) * 1024 + Math.floor(z / 12)
     for (let j = -1; j <= 1; j++)
       for (let k = -1; k <= 1; k++) {
         const nearby = bins.get(id + 1024 * j + k)
         if (!nearby) continue
         for (const b of nearby) {
-          if (y !== b.y) continue
+          if (Math.abs(y - b.y) >= 2.2) continue
           const dx = b.x - x,
             dz = b.z - z
           const c = Math.abs(a.c * b.c + a.s * b.s),
@@ -74,9 +86,14 @@ function checkBodies(sim) {
             Math.abs(dx * b.s - dz * b.c) >= b.w + c * a.w + s * a.l
           )
             continue
-          assert.fail('Overlapping vehicles at ' + [sim.time, x, z])
+          assert.fail(
+            (v.walker ? 'Walker inside a vehicle at ' : 'Overlapping vehicles at ') +
+              [sim.time, x, z],
+          )
         }
       }
+    // Walkers may pass each other, so only vehicles count as obstacles.
+    if (v.walker) continue
     if (!bins.has(id)) bins.set(id, [])
     bins.get(id).push(a)
   }
@@ -111,17 +128,37 @@ for (const pin of selected) {
     data = decode(JSON.parse(readFileSync(process.env.BEND_FIXTURE)).elements)
   else data = JSON.parse(readFileSync('public/data/' + pin.id + '.json'))
   const parts = [...splitMap(data, region, region.tiles).values()]
+  const roads = parts.flatMap((t) => t.roads)
   const edges = graph(
-    parts.flatMap((t) => t.roads),
+    roads,
     parts.flatMap((t) => t.turns),
   )
   const sim = new Traffic(edges, region.cx, region.cz, pin.left, seed)
-  let started = 0
+  const walkers = new Walkers({
+    roads,
+    edges,
+    sim,
+    buildings: parts.flatMap((t) => scenery(t).buildings),
+    cx: region.cx,
+    cz: region.cz,
+    seed,
+  })
+  assert.ok(walkers.people.length > 50)
+  let started = 0,
+    buses = 0,
+    crossed = 0
   const spawn = sim.spawn.bind(sim)
   sim.spawn = (route) => {
     const vehicle = spawn(route)
     if (vehicle) started++
+    if (vehicle?.kind === BUS) buses++
     return vehicle
+  }
+  const enter = walkers.enter.bind(walkers)
+  walkers.enter = (w) => {
+    const entered = enter(w)
+    if (entered) crossed++
+    return entered
   }
   assert.ok(sim.paths.length)
   checkTrips(sim, pin, region)
@@ -130,7 +167,8 @@ for (const pin of selected) {
   const dt = 0.05
   for (let i = 1; i <= 1800 / dt; i++) {
     sim.step(dt, demand)
-    checkBodies(sim)
+    walkers.step(dt)
+    checkBodies(sim, walkers)
     peak = Math.max(peak, sim.cars.length)
     if (i % (300 / dt) === 0) {
       console.log(pin.id, i * dt, 'seconds', sim.finished, 'completed', sim.cars.length, 'active')
@@ -142,10 +180,16 @@ for (const pin of selected) {
   const start = sim.time
   while (sim.cars.length && sim.time - start < 3600) {
     sim.step(dt, 0)
-    checkBodies(sim)
+    walkers.step(dt)
+    checkBodies(sim, walkers)
   }
   assert.equal(sim.cars.length, 0, 'all trips must clear after demand ends')
   assert.equal(sim.finished, started, 'every admitted vehicle must finish')
+  assert.ok(crossed > 0)
+  assert.equal(
+    buses > 0,
+    sim.paths.some((route) => routeKinds(route).includes(BUS)),
+  )
   console.log(
     pin.id,
     sim.paths.length,
@@ -154,6 +198,12 @@ for (const pin of selected) {
     'peak',
     sim.finished,
     'trips',
+    buses,
+    'buses',
+    walkers.people.length,
+    'walkers',
+    crossed,
+    'crossings',
     Math.round(sim.time - start),
     'seconds to drain',
   )

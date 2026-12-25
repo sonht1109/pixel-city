@@ -1,14 +1,17 @@
 import * as T from 'three'
 import { green } from './traffic.js'
-import { boundary, levelHeight } from './map.js'
+import { boundary, levelHeight, rng } from './map.js'
+import { atmosphere, defaultLook } from './atmosphere.js'
+import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
+import { BIKE, BUS } from './vehicles.js'
 
 const cube = new T.BoxGeometry()
 const pose = new T.Object3D(),
   tint = new T.Color()
-function makeTexture(maxAnisotropy, draw) {
+function makeTexture(maxAnisotropy, draw, size = 128) {
   const c = document.createElement('canvas')
-  c.width = 128
-  c.height = 128
+  c.width = size
+  c.height = size
   const ctx = c.getContext('2d')
   draw((x, y, w, h, color) => {
     ctx.fillStyle = color
@@ -137,6 +140,66 @@ function industrialFacade(maxAnisotropy = 4) {
   })
 }
 
+// Glass openings of each facade texture, in pixels of one 32 px bay.
+const openings = {
+  facade: [[7, 6, 18, 16]],
+  glass: [
+    [2, 2, 13, 22],
+    [17, 2, 13, 22],
+  ],
+  ribbon: [
+    [6, 4, 7, 17],
+    [19, 4, 7, 17],
+  ],
+  industrial: [[4, 6, 24, 7]],
+}
+
+// Light some windows in a 16 by 16 bay pattern that lines up with the facades.
+function litWindows(panes, share, seed) {
+  const random = rng(seed)
+  const tex = makeTexture(
+    4,
+    (fill) => {
+      fill(0, 0, 512, 512, '#000000')
+      const shades = ['#ffffff', '#ffe9c8', '#ffd9a0', '#c9d8f0']
+      for (let i = 0; i < 256; i++) {
+        const x = (i % 16) * 32,
+          y = Math.floor(i / 16) * 32
+        for (const [px, py, w, h] of panes) {
+          if (random() > share) continue
+          fill(x + px, y + py, w, h, shades[Math.floor(random() * shades.length)])
+          // Leave a sill and sometimes a drawn blind in shadow.
+          fill(x + px, y + py + h - 2, w, 2, '#5a4a38')
+          if (random() < 0.35) fill(x + px, y + py, w, Math.floor(h * 0.4), '#7a6a52')
+        }
+      }
+    },
+    512,
+  )
+  tex.repeat.set(1 / 16, 1 / 16)
+  return tex
+}
+
+// A stepped round falloff keeps the pools of light in pixel style.
+function lightPool() {
+  const tex = makeTexture(
+    1,
+    (fill) => {
+      for (let i = 0; i < 256; i++) {
+        const x = i % 16,
+          y = Math.floor(i / 16)
+        const d = Math.hypot(x - 7.5, y - 7.5) / 8
+        const v = Math.max(0, Math.round(5 * (1 - d) * (1 - d * 0.4)) / 5)
+        const c = Math.round(v * 255)
+        fill(x, y, 1, 1, `rgb(${c},${c},${c})`)
+      }
+    },
+    16,
+  )
+  tex.repeat.set(1, 1)
+  return tex
+}
+
 function transform(mesh, i, x, y, z, w, h, d, angle, color) {
   pose.position.set(x, y, z)
   pose.scale.set(w, h, d)
@@ -146,6 +209,9 @@ function transform(mesh, i, x, y, z, w, h, d, angle, color) {
   mesh.setColorAt(i, tint.setHex(color))
 }
 
+const shirts = [0xff6b57, 0x3f7fd6, 0xffd24a, 0xf4f4ee, 0x44b58a, 0x8a5fc7, 0xf08bb0, 0x38424f]
+const skins = [0xf3c9a0, 0xd9a273, 0xa9744b, 0x74492d]
+const liveries = [0xf2b92e, 0x2f9e6e, 0xd8463c, 0x3b78c9]
 const cars = [0xff4e38, 0xffdf45, 0x42aaf7, 0xfaffff, 0xf7f7e9, 0x364581, 0xff8037, 0x39d6bb]
 
 export const PITCH_MIN = 0.42
@@ -218,6 +284,7 @@ export class View {
       industrial: this.industrial,
     }
     this.boxMat = new T.MeshStandardMaterial({ roughness: 0.58, metalness: 0.06 })
+    this.paint = new T.MeshStandardMaterial({ roughness: 0.58, metalness: 0.06 })
     this.sky = new T.HemisphereLight(0xdcecff, 0xddd0bd, 1.45)
     const sun = (this.sun = new T.DirectionalLight(0xfff1d6, 2.05))
     Object.assign(sun.shadow.camera, {
@@ -243,14 +310,91 @@ export class View {
     this.base.rotation.x = -Math.PI / 2
     this.base.receiveShadow = true
     this.scene.add(this.base)
+    this.surfaces = surfaceUniforms()
+    for (const material of [...Object.values(this.materials), this.boxMat, this.base.material])
+      weatherproof(material, this.surfaces)
+    Object.entries(openings).forEach(([name, panes], i) => {
+      this.materials[name].emissiveMap = litWindows(
+        panes,
+        name === 'industrial' ? 0.2 : 0.42,
+        31 + i,
+      )
+    })
     this.batches = new Map()
-    this.movers = new T.InstancedMesh(cube, this.boxMat, 4000)
-    this.movers.count = 0
-    this.movers.frustumCulled = false
-    this.scene.add(this.movers)
+    const instances = (geometry, material, count) => {
+      const mesh = new T.InstancedMesh(geometry, material, count)
+      mesh.count = 0
+      mesh.frustumCulled = false
+      this.scene.add(mesh)
+      return mesh
+    }
+    this.movers = instances(cube, this.paint, 6500)
+    // Lamps ignore scene light, so they stay bright at night.
+    this.lamps = instances(cube, new T.MeshBasicMaterial({ toneMapped: false }), 1600)
+    this.pools = instances(
+      new T.PlaneGeometry().rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({
+        map: lightPool(),
+        transparent: true,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      }),
+      1200,
+    )
+    this.precipitation = new Precipitation()
+    this.scene.add(this.precipitation.mesh)
+    this.signals = []
+    this.focus = new T.Vector3()
+    this.clock = 0
+    this.setLook(defaultLook)
     this.vector = new T.Vector3()
     this.controls()
     window.addEventListener('resize', () => this.resize())
+  }
+
+  // Change lights and uniforms only. Loaded tiles keep their buffers.
+  setLook(look) {
+    const a = (this.look = atmosphere(look))
+    this.sky.color.setHex(a.sky.color)
+    this.sky.groundColor.setHex(a.sky.ground)
+    this.sky.intensity = a.sky.power
+    this.sun.color.setHex(a.sun.color)
+    this.sun.intensity = a.sun.power
+    this.sun.shadow.intensity = a.sun.shadow
+    this.fill.color.setHex(a.fill.color)
+    this.fill.intensity = a.fill.power
+    this.scene.background.setHex(a.backdrop)
+    this.scene.fog = a.fog ? new T.Fog(a.fog.color) : null
+    this.render.toneMappingExposure = a.exposure
+    for (const name of Object.keys(openings)) {
+      this.materials[name].emissive.setHex(a.windows.color)
+      this.materials[name].emissiveIntensity = a.windows.power
+    }
+    const s = this.surfaces
+    s.cityWet.value = a.wet
+    s.citySnow.value = a.snow
+    s.cityGrade.value = a.grade.amount
+    s.cityShade.value.setHex(a.grade.shade)
+    s.cityLight.value.setHex(a.grade.light)
+    s.citySky.value.setHex(a.sky.color).multiplyScalar(a.sky.power)
+    this.paint.roughness = 0.58 - 0.36 * a.wet
+    this.pools.visible = a.glow > 0
+    this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
+    this.precipitation.set(a.fall)
+    if (!this.region) return
+    this.aimSun()
+    this.update()
+  }
+
+  aimSun() {
+    const { cx, cz } = this.region
+    const [x, y, z] = this.look.sun.offset
+    this.sun.position.set(cx + x, y, cz + z)
+    this.sun.target.position.set(cx, 0, cz)
+    this.fill.position.set(cx - x * 0.94, 420, cz - z * 1.1)
+    this.fill.target.position.set(cx, 0, cz)
+    this.render.shadowMap.needsUpdate = true
   }
 
   setQuality(level) {
@@ -280,7 +424,7 @@ export class View {
   reset(region, camera = {}) {
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
-    this.movers.count = 0
+    this.movers.count = this.lamps.count = this.pools.count = 0
     this.pinY = 0
     this.defaultPitch = region.sample?.id === 'bangkok' ? 0.93 : 0.72
     this.cam = {
@@ -292,10 +436,7 @@ export class View {
       ...camera,
     }
     const { cx, cz } = region
-    this.sun.position.set(cx - 405, 640, cz - 280)
-    this.sun.target.position.set(cx, 0, cz)
-    this.fill.position.set(cx + 380, 420, cz + 310)
-    this.fill.target.position.set(cx, 0, cz)
+    this.aimSun()
     this.base.position.set(cx, 0, cz)
     this.resize()
   }
@@ -339,6 +480,12 @@ export class View {
     })
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
+    this.focus.set(x, 0, z)
+    if (this.scene.fog) {
+      const depth = Math.max(60, (h / 2 / this.scale) * (1 / Math.tan(cam.pitch)))
+      this.scene.fog.near = 1100 + this.look.fog.near * depth
+      this.scene.fog.far = 1100 + this.look.fog.far * depth
+    }
     const pin = this.vector.set(region.x, this.pinY + 1, region.z).project(this.camera)
     document.querySelector('#marker').style.transform =
       `translate(${((pin.x + 1) * w) / 2 - 22}px,${((1 - pin.y) * h) / 2 - 54}px)`
@@ -389,64 +536,124 @@ export class View {
     this.dirty = true
   }
 
-  traffic(sim) {
-    let n = 0
-    const cap = this.movers.instanceMatrix.count
+  traffic(sim, walkers) {
+    this.clock = sim.time
+    const { movers, lamps, pools } = this
+    const counts = new Map([
+      [movers, 0],
+      [lamps, 0],
+      [pools, 0],
+    ])
+    const put = (mesh, ...pose) => {
+      const n = counts.get(mesh)
+      if (n >= mesh.instanceMatrix.count) return
+      transform(mesh, n, ...pose)
+      counts.set(mesh, n + 1)
+    }
     for (const v of sim.cars) {
-      if (n + 8 > cap) break
       const { x, y, z, angle } = sim.position(v)
       const c = cars[v.color]
-      const draw = (offset, h, w, t, d, color) =>
-        transform(
-          this.movers,
-          n++,
-          x + Math.cos(angle) * offset,
-          y + h,
-          z + Math.sin(angle) * offset,
-          w,
-          t,
-          d,
-          angle,
-          color,
-        )
-      if (v.bike) {
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle)
+      const place =
+        (mesh) =>
+        (offset, h, w, t, d, color, side = 0) =>
+          put(
+            mesh,
+            x + cos * offset - sin * side,
+            y + h,
+            z + sin * offset + cos * side,
+            w,
+            t,
+            d,
+            angle,
+            color,
+          )
+      const draw = place(movers),
+        lamp = place(lamps),
+        pool = place(pools)
+      const brake = v.speed < 1.2 ? 0xff3b30 : 0x9b2828
+      if (v.kind === BIKE) {
         draw(0, 0.08, 2.55, 0.08, 1.05, 0x262e3a)
         draw(0, 0.68, 2.4, 0.9, 0.8, 0x252739)
         draw(0, 1.4, 1.45, 0.8, 0.8, c)
         draw(0.1, 2.1, 0.8, 0.75, 0.8, 0xfff4dd)
+        lamp(1.2, 1.15, 0.12, 0.3, 0.34, 0xfff6c3)
+        lamp(-1.2, 0.95, 0.12, 0.24, 0.34, brake)
+        pool(3.4, 0.32, 5.4, 1, 2.2, 0xffe6a8)
+      } else if (v.kind === BUS) {
+        const livery = liveries[v.color % liveries.length]
+        draw(0, 0.08, 10.3, 0.08, 2.5, 0x262e3a)
+        for (const axle of [3.3, -3.1]) draw(axle, 0.42, 1.15, 0.84, 2.46, 0x1e2530)
+        draw(0, 0.98, 10.36, 0.95, 2.44, livery)
+        draw(0, 1.5, 10.38, 0.16, 2.46, 0xfffaf0)
+        draw(0, 2.05, 10.3, 0.98, 2.4, 0x2f4259)
+        for (const post of [-3.6, -1.2, 1.2, 3.6]) draw(post, 2.05, 0.2, 0.99, 2.44, livery)
+        draw(0, 2.72, 10.36, 0.4, 2.44, 0xfffaf0)
+        draw(-1.6, 3.06, 2.8, 0.32, 1.7, 0xc9d3da)
+        draw(2.4, 3.02, 1.7, 0.22, 1.5, 0xc9d3da)
+        lamp(5.18, 2.72, 0.08, 0.3, 1.7, 0xffc24a)
+        for (const side of [-0.85, 0.85]) {
+          lamp(5.18, 0.92, 0.1, 0.34, 0.5, 0xfff6c3, side)
+          lamp(-5.18, 1.02, 0.1, 0.42, 0.42, brake, side)
+        }
+        pool(9.2, 0.32, 9.6, 1, 4.6, 0xffe6a8)
+        pool(-6, 0.32, 3.2, 1, 3, brake)
       } else {
         draw(0, 0.08, 4.95, 0.08, 2.55, 0x262e3a)
         draw(0, 0.45, 4.65, 0.48, 2.25, 0x2c3647)
         draw(0, 1, 4.5, 0.84, 2.28, c)
         draw(-0.18, 1.66, 2.9, 0.65, 2.1, 0x354962)
         draw(-0.2, 2.05, 2.36, 0.27, 2.1, c)
-        draw(2.26, 1, 0.12, 0.37, 1.72, 0xfff6c3)
-        draw(-2.26, 1, 0.12, 0.34, 1.76, v.speed < 1.2 ? 0xff3b30 : 0x9b2828)
+        lamp(2.26, 1, 0.12, 0.37, 1.72, 0xfff6c3)
+        lamp(-2.26, 1, 0.12, 0.34, 1.76, brake)
+        pool(5.9, 0.32, 8.4, 1, 4, 0xffe6a8)
+        pool(-3, 0.32, 2.6, 1, 2.8, brake)
       }
     }
+    for (const w of walkers?.people ?? []) {
+      const { x, y, z, angle } = walkers.position(w)
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle)
+      const stride = w.wait ? 0 : Math.sin(w.d * 4.4 + w.speed * 40) * 0.3
+      const part = (offset, side, h, l, t, d, color) =>
+        put(
+          movers,
+          x + cos * offset - sin * side,
+          y + 0.14 + h,
+          z + sin * offset + cos * side,
+          l,
+          t,
+          d,
+          angle,
+          color,
+        )
+      part(stride, 0.15, 0.38, 0.26, 0.76, 0.24, 0x2f3a4c)
+      part(-stride, -0.15, 0.38, 0.26, 0.76, 0.24, 0x2f3a4c)
+      part(0, 0, 1.13, 0.4, 0.78, 0.62, shirts[w.color])
+      part(0, 0, 1.76, 0.44, 0.44, 0.44, skins[w.skin])
+      part(-0.05, 0, 2.02, 0.5, 0.14, 0.48, 0x33251f)
+    }
     for (const edge of this.signals) {
-      if (n >= cap) break
       const { x, z } = edge.b
       const baseY = edge.yB ?? (edge.level || 0) * levelHeight
-      transform(
-        this.movers,
-        n++,
-        x - edge.dz * edge.post,
-        baseY + 5,
-        z + edge.dx * edge.post,
-        1,
-        1,
-        1,
-        0,
-        green(edge, sim.time) ? 0x12ff7a : 0xff3e27,
-      )
+      const px = x - edge.dz * edge.post,
+        pz = z + edge.dx * edge.post
+      const color = green(edge, sim.time) ? 0x12ff7a : 0xff3e27
+      put(lamps, px, baseY + 5, pz, 1, 1, 1, 0, color)
+      put(pools, px, baseY + 0.34, pz, 9, 1, 9, 0, color)
     }
-    this.movers.count = n
-    this.movers.instanceMatrix.needsUpdate = true
-    if (this.movers.instanceColor) this.movers.instanceColor.needsUpdate = true
+    for (const [mesh, count] of counts) {
+      mesh.count = count
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
   }
 
   draw() {
+    const { clientWidth: w, clientHeight: h } = this.canvas
+    if (this.region && w && h)
+      this.precipitation.update(this.camera, this.focus, w, h, this.scale, this.clock)
     this.render.render(this.scene, this.camera)
     this.dirty = false
   }

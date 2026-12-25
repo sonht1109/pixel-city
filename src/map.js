@@ -6,7 +6,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 7
+export const generator = 8
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -216,6 +216,16 @@ const widths = {
   living_street: 5,
   service: 4.5,
 }
+const walkable = [
+  'residential',
+  'living_street',
+  'unclassified',
+  'service',
+  'footway',
+  'pedestrian',
+  'path',
+  'steps',
+]
 const waterwayWidths = {
   river: 28,
   canal: 11,
@@ -264,6 +274,9 @@ export function roadInfo(tags) {
     base && tags.area !== 'yes'
       ? Number(allowed(tags.motorcar ?? access)) + 2 * Number(allowed(tags.motorcycle ?? access))
       : 0
+  // Walkers use footpaths and quiet streets, not the edge of a main road.
+  const walk = tags.area !== 'yes' && allowed(tags.foot ?? tags.access) && walkable.includes(type)
+  const highway = /^(motorway|trunk)/.test(type)
   const lanes = Math.min(6, Math.max(1, parseInt(tags.lanes) || (one || base < 5 ? 1 : 2)))
   const width = base
     ? Math.min(24, parseFloat(tags.width) || (tags.lanes ? Math.max(4, lanes * 3.6) : base))
@@ -284,6 +297,8 @@ export function roadInfo(tags) {
     one,
     reverse,
     modes,
+    walk,
+    highway,
     width: base ? Math.max(width, one ? 3.2 : 5.8) : width,
     lanes,
     major: base >= 8,

@@ -113,6 +113,30 @@
           </select></label
         >
         <label>Drive on the left<input type="checkbox" id="left" /></label>
+        <h3>Atmosphere</h3>
+        <label
+          >Time of day<select id="time">
+            <option value="day">Day</option>
+            <option value="dusk">Dusk</option>
+            <option value="night">Night</option>
+          </select></label
+        >
+        <label
+          >Weather<select id="weather">
+            <option value="clear">Clear</option>
+            <option value="rain">Rain</option>
+            <option value="fog">Fog</option>
+            <option value="snow">Snow</option>
+          </select></label
+        >
+        <label
+          >Theme<select id="theme">
+            <option value="classic">Classic</option>
+            <option value="blossom">Blossom</option>
+            <option value="neon">Neon</option>
+            <option value="retro">Retro paper</option>
+          </select></label
+        >
         <button id="clear"><i data-lucide="trash-2"></i>Clear saved maps</button>
         <h3>Map controls</h3>
         <p>
@@ -203,7 +227,8 @@
         <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
         <h2>Share view</h2>
         <p>
-          This link saves your pin, camera and traffic setting. Visitors run their own simulation.
+          This link saves your pin, camera, traffic and atmosphere. Visitors run their own
+          simulation.
         </p>
         <input id="link" readonly aria-label="Share link" /><button class="card yellow" id="copy">
           <i data-lucide="copy"></i><span>Copy link</span>

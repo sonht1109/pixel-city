@@ -30,6 +30,7 @@ try {
   const first = await ready()
   assert.equal(first.builds, 16)
   assert.ok(first.vehicles > 0)
+  assert.ok(first.walkers > 0)
   await page.click('#pause')
   await page.click('#plus')
   await page.keyboard.press('q')
@@ -39,8 +40,34 @@ try {
   assert.equal(await page.getAttribute('#orbit', 'aria-pressed'), 'true')
   await page.click('#orbit')
   assert.equal(await page.getAttribute('#orbit', 'aria-pressed'), 'false')
+  // Mean brightness of the canvas. A screenshot also works without a readable buffer.
+  const brightness = async () => {
+    const png = (await page.locator('#city').screenshot()).toString('base64')
+    return page.evaluate(async (data) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + data
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 64
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, 0, 0, 64, 64)
+      const pixels = ctx.getImageData(0, 0, 64, 64).data
+      return pixels.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0) / (64 * 64 * 3)
+    }, png)
+  }
+  const paper = () =>
+    page.evaluate(() => getComputedStyle(document.querySelector('.brand')).backgroundColor)
+  const [daylight, lightPaper] = [await brightness(), await paper()]
+  await page.click('#preferences')
+  await page.selectOption('#time', 'night')
+  await page.selectOption('#weather', 'rain')
+  await page.selectOption('#theme', 'neon')
+  await page.click('#preferences')
+  assert.ok((await brightness()) < daylight * 0.7)
+  assert.notEqual(await paper(), lightPaper)
   await page.click('#share')
   const shared = await page.inputValue('#link')
+  assert.match(shared, /time=night&weather=rain&theme=neon/)
   assert.match(shared, /zoom=1.25/)
   assert.match(shared, /pitch=0\.8/)
   assert.match(shared, /paused=1/)
@@ -51,6 +78,7 @@ try {
   assert.equal((await ready()).builds, 0)
   assert.deepEqual(downloads, [])
   assert.equal(await page.getAttribute('#pause', 'aria-label'), 'Play traffic')
+  assert.equal(await page.inputValue('#weather'), 'rain')
   await page.click('#place')
   await page.fill('#pin', '90.1, -2')
   await page.press('#pin', 'Enter')
@@ -80,6 +108,9 @@ try {
   await page.getByText('Saved maps cleared').waitFor()
   await page.reload()
   assert.equal((await ready()).builds, 16)
+  // The saved look returns without any look in the URL.
+  assert.equal(new URL(page.url()).searchParams.has('theme'), false)
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'neon')
   async function search(value) {
     await page.click('#place')
     await page.fill('#pin', value)

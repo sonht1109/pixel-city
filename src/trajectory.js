@@ -1,8 +1,10 @@
 import { levelHeight } from './map.js'
 import { turn } from './network.js'
+import { BIKE, CAR, kinds } from './vehicles.js'
 
 // Lanes are indexed left to right in the direction of travel.
-export function lanePlan(path, variant, side, bike) {
+export function lanePlan(path, variant, side, kind = CAR) {
+  const bike = kind === BIKE
   const result = []
   let direction = 'through'
   for (let i = path.length - 1; i >= 0; i--) {
@@ -32,8 +34,10 @@ function angleDelta(a, b) {
   return Math.atan2(Math.sin(diff), Math.cos(diff))
 }
 
-export function makeTrack(path, variant, side, bike) {
-  const lanes = lanePlan(path, variant, side, bike)
+export function makeTrack(path, variant, side, kind = CAR) {
+  const bike = kind === BIKE
+  const { stop: reach } = kinds[kind]
+  const lanes = lanePlan(path, variant, side, kind)
   const starts = [0],
     zones = []
   let previousSignal
@@ -52,8 +56,8 @@ export function makeTrack(path, variant, side, bike) {
     const simple = e.b.neighbors.size <= 2
     const radius =
       lanes[i].filter || lanes[i + 1].filter ? 14 : simple && !bend ? 3 : e.b.radius + 2
-    const before = d - radius - 2.25
-    const after = d + radius + 2.4
+    const before = d - radius - reach
+    const after = d + radius + reach + 0.15
     const last = zones.at(-1)
     // Multiple heads at a single junction represent entry and exit stop lines.
     const signal = e.signal && e.signal !== previousSignal ? e : null

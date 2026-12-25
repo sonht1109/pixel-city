@@ -2,7 +2,18 @@ import { rng } from './map.js'
 import { routes, green } from './network.js'
 import { makeTrack, interpolate } from './trajectory.js'
 import { Occupancy } from './occupancy.js'
+import { BIKE, BUS, CAR, kinds } from './vehicles.js'
 export { graph, green, routes } from './network.js'
+
+const busShare = 0.16
+
+export function routeKinds({ path, modes }) {
+  const list = []
+  if (modes & 1) list.push(CAR)
+  if (modes & 2) list.push(BIKE)
+  if (modes & 1 && path.every((e) => e.major)) list.push(BUS)
+  return list
+}
 
 export class Traffic {
   constructor(edges, x = 0, z = 0, left = false, seed = 721) {
@@ -16,16 +27,19 @@ export class Traffic {
     this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
   }
 
-  track(route, bike) {
-    let pair = this.tracks.get(route)
-    if (!pair) this.tracks.set(route, (pair = []))
-    return (pair[+bike] ??= makeTrack(route.path, route.variant || 0, this.side, bike))
+  track(route, kind) {
+    let list = this.tracks.get(route)
+    if (!list) this.tracks.set(route, (list = []))
+    return (list[kind] ??= makeTrack(route.path, route.variant || 0, this.side, kind))
   }
 
   spawn(route) {
     const { path, modes } = route
-    const bike = modes === 2 || (modes === 3 && this.random() < 0.32)
-    const track = this.track(route, bike)
+    let kind = modes === 2 || (modes === 3 && this.random() < 0.32) ? BIKE : CAR
+    route.kinds ??= routeKinds(route)
+    if (kind === CAR && route.kinds.includes(BUS) && this.random() < busShare) kind = BUS
+    const { half, speed, spread } = kinds[kind]
+    const track = this.track(route, kind)
     const v = {
       path,
       track,
@@ -35,9 +49,9 @@ export class Traffic {
       point: 0,
       until: 1,
       speed: Math.min(6, path[0].limit),
-      max: 10 + this.random() * 6,
-      bike,
-      half: bike ? 1.2 : 2.25,
+      max: speed + this.random() * spread,
+      kind,
+      half,
       color: Math.floor(this.random() * 8),
       claims: [],
       wait: 0,
@@ -96,7 +110,7 @@ export class Traffic {
       if (p.limit < target)
         target = Math.min(target, Math.sqrt(p.limit * p.limit + 9 * (p.d - v.d)))
     }
-    v.speed = Math.min(target, v.speed + dt * (v.bike ? 4.2 : 3.4))
+    v.speed = Math.min(target, v.speed + dt * kinds[v.kind].accel)
     v.d = Math.min(points[v.until].d, v.d + dt * v.speed)
     v.wait = v.speed < 0.05 ? v.wait + dt : 0
     while (v.point < last && v.d >= points[v.point + 1].d) v.point++
@@ -138,7 +152,7 @@ export class Traffic {
   }
 
   position(v) {
-    const track = v.track || makeTrack(v.path, 0, this.side, !!v.bike)
+    const track = v.track || makeTrack(v.path, 0, this.side, v.kind)
     const d = track.starts[v.index] + v.s
     let i = v.point || 0
     while (i + 1 < track.points.length && track.points[i + 1].d <= d) i++

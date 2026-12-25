@@ -1,0 +1,199 @@
+import * as T from 'three'
+
+export function surfaceUniforms() {
+  return {
+    cityWet: { value: 0 },
+    citySnow: { value: 0 },
+    cityGrade: { value: 0 },
+    cityShade: { value: new T.Color() },
+    cityLight: { value: new T.Color() },
+    citySky: { value: new T.Color() },
+  }
+}
+
+const vertexHead = `
+varying vec3 vCityPosition;
+varying float vCityUp;
+`
+// Shift the lit window pattern per wall, so that buildings do not look alike.
+const vertexWindows = `
+#ifdef USE_EMISSIVEMAP
+  vec3 cityWall = floor(normal * 5.3 + 0.5) + color * 7.0;
+  float citySeed = fract(sin(dot(cityWall, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  vEmissiveMapUv += floor(vec2(citySeed, fract(citySeed * 57.0)) * 16.0) / 16.0;
+#endif
+`
+const vertexPlace = `
+vec4 cityPosition = vec4(transformed, 1.0);
+vec3 cityNormal = normal;
+#ifdef USE_INSTANCING
+  cityPosition = instanceMatrix * cityPosition;
+  cityNormal = mat3(instanceMatrix) * cityNormal;
+#endif
+vCityPosition = (modelMatrix * cityPosition).xyz;
+vCityUp = normalize(mat3(modelMatrix) * cityNormal).y;
+`
+const fragmentHead = `
+varying vec3 vCityPosition;
+varying float vCityUp;
+uniform float cityWet;
+uniform float citySnow;
+uniform float cityGrade;
+uniform vec3 cityShade;
+uniform vec3 cityLight;
+uniform vec3 citySky;
+float cityHash(vec2 p) {
+  return fract(sin(dot(mod(p, 512.0), vec2(127.1, 311.7))) * 43758.5453);
+}
+float cityNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(cityHash(i), cityHash(i + vec2(1.0, 0.0)), f.x),
+    mix(cityHash(i + vec2(0.0, 1.0)), cityHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+`
+// Puddles need gray paved ground. A coarse grid keeps hard pixel edges.
+const fragmentColor = `
+float cityChroma = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))
+  - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+float cityLuma = sqrt(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(cityShade, cityLight, cityLuma), cityGrade);
+float cityFlat = smoothstep(0.7, 0.95, vCityUp);
+vec2 cityPixel = floor(vCityPosition.xz * 2.0) * 0.5;
+float cityPuddle = cityWet * cityFlat * step(vCityPosition.y, 0.6) * step(cityChroma, 0.16)
+  * step(0.63, cityNoise(cityPixel * 0.17) * 0.75 + cityNoise(cityPixel * 0.6) * 0.25);
+diffuseColor.rgb *= 1.0 - cityWet * (0.1 + 0.2 * cityFlat) - 0.18 * cityPuddle;
+float cityDrift = 0.8 + 0.2 * step(0.45, cityNoise(cityPixel * 0.3));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), citySnow * cityFlat * cityDrift);
+`
+const fragmentRough = `
+roughnessFactor = mix(roughnessFactor, mix(0.34, 0.1, cityPuddle), cityWet * (0.35 + 0.65 * cityFlat));
+`
+const fragmentShine = `
+totalEmissiveRadiance += citySky * (0.2 * cityPuddle + 0.05 * cityWet * cityFlat);
+`
+
+// Weather and theme colors change through shared uniforms. Tiles stay as built.
+export function weatherproof(material, uniforms) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms)
+    const after = (stage, chunk, code) => {
+      const line = '#include <' + chunk + '>'
+      shader[stage] = shader[stage].replace(line, () => line + '\n' + code)
+    }
+    after('vertexShader', 'common', vertexHead)
+    after('vertexShader', 'uv_vertex', vertexWindows)
+    after('vertexShader', 'project_vertex', vertexPlace)
+    after('fragmentShader', 'common', fragmentHead)
+    after('fragmentShader', 'color_fragment', fragmentColor)
+    after('fragmentShader', 'roughnessmap_fragment', fragmentRough)
+    after('fragmentShader', 'emissivemap_fragment', fragmentShine)
+  }
+  return material
+}
+
+const maxDrops = 1100
+const drift = new T.Vector3(0.14, -1, 0.06).normalize()
+
+// Rain and snow share one instanced box. The volume follows the camera and
+// wraps at its edges, so a small count fills every zoom level.
+export class Precipitation {
+  constructor() {
+    const box = new T.BoxGeometry()
+    const geometry = new T.InstancedBufferGeometry()
+    geometry.index = box.index
+    geometry.setAttribute('position', box.attributes.position)
+    const seeds = Float32Array.from({ length: maxDrops * 3 }, () => Math.random())
+    geometry.setAttribute('seed', new T.InstancedBufferAttribute(seeds, 3))
+    this.uniforms = {
+      right: { value: new T.Vector3() },
+      up: { value: new T.Vector3() },
+      back: { value: new T.Vector3() },
+      center: { value: new T.Vector3() },
+      span: { value: new T.Vector3(1, 1, 1) },
+      shift: { value: new T.Vector3() },
+      drift: { value: drift },
+      size: { value: new T.Vector2() },
+      sway: { value: 0 },
+      phase: { value: 0 },
+      tint: { value: new T.Color() },
+      opacity: { value: 1 },
+    }
+    const material = new T.ShaderMaterial({
+      uniforms: this.uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        attribute vec3 seed;
+        uniform vec3 right, up, back, center, span, shift, drift;
+        uniform vec2 size;
+        uniform float sway, phase;
+        void main() {
+          vec3 p = (fract(seed + shift) - 0.5) * span;
+          p.x += sway * sin(phase + seed.z * 40.0);
+          p.z += span.z * 0.35;
+          vec3 side = normalize(cross(drift, back));
+          float s = 0.7 + 0.6 * fract(seed.y * 91.0);
+          vec3 world = center + right * p.x + up * p.y + back * p.z
+            + (side * position.x + back * position.z) * size.x * s
+            + drift * position.y * size.y * s;
+          gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 tint;
+        uniform float opacity;
+        void main() {
+          gl_FragColor = vec4(tint, opacity);
+          #include <colorspace_fragment>
+        }`,
+    })
+    this.mesh = new T.Mesh(geometry, material)
+    this.mesh.frustumCulled = false
+    this.mesh.visible = false
+    this.time = 0
+    this.last = new T.Vector3()
+    this.step = new T.Vector3()
+  }
+
+  set(fall) {
+    this.fall = fall
+    this.mesh.visible = !!fall
+    if (!fall) return
+    this.mesh.geometry.instanceCount = Math.min(maxDrops, fall.count)
+    this.uniforms.tint.value.setHex(fall.color)
+    this.uniforms.opacity.value = fall.opacity
+  }
+
+  // Sizes and speeds are in screen pixels. The scale is pixels per metre.
+  update(camera, center, width, height, scale, time) {
+    const elapsed = Math.min(0.25, Math.max(0, time - this.time))
+    this.time = time
+    if (!this.fall) return
+    const u = this.uniforms
+    camera.matrixWorld.extractBasis(u.right.value, u.up.value, u.back.value)
+    u.center.value.copy(center)
+    u.span.value.set((width / scale) * 1.1, (height / scale) * 1.1, 420)
+    u.size.value.set(this.fall.size[0] / scale, this.fall.size[1] / scale)
+    u.sway.value = this.fall.sway / scale
+    u.phase.value = time % (2 * Math.PI)
+    // Move against the camera, so that drops stay in the world during a pan.
+    this.step
+      .copy(drift)
+      .multiplyScalar((this.fall.speed * elapsed) / scale)
+      .sub(center)
+      .add(this.last)
+    this.last.copy(center)
+    const { shift, span } = u
+    for (const [axis, basis] of [
+      ['x', u.right],
+      ['y', u.up],
+      ['z', u.back],
+    ]) {
+      const next = shift.value[axis] + this.step.dot(basis.value) / span.value[axis]
+      shift.value[axis] = next - Math.floor(next)
+    }
+  }
+}

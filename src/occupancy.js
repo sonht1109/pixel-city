@@ -1,3 +1,5 @@
+import { kinds, lampDepth } from './vehicles.js'
+
 // Separating-axis test for two oriented rectangular footprints.
 export function intersects(a, b) {
   const x = b.x - a.x,
@@ -14,16 +16,19 @@ export function intersects(a, b) {
   )
 }
 
+// Neighboring cells must cover two buses that meet end to end.
+export const cellAt = (x, z) => Math.floor(x / 16) * 1024 + Math.floor(z / 16)
+
 // Enclose every interpolated pose along one short segment, including
 // the swing of the front and rear corners while rotating.
-function swept(a, b, bike) {
+export function swept(a, b, kind) {
   const angle = a.angle + a.delta / 2,
     c = Math.cos(angle),
     s = Math.sin(angle)
   const dx = (b.x - a.x) / 2,
     dz = (b.z - a.z) / 2
-  const length = bike ? 1.2 : 2.33,
-    width = bike ? 0.4 : 1.14
+  const { half, width } = kinds[kind]
+  const length = half + lampDepth
   const swing = Math.sin(Math.abs(a.delta) / 2)
   const x = a.x + dx,
     z = a.z + dz
@@ -38,18 +43,18 @@ function swept(a, b, bike) {
     top: Math.max(a.y, b.y),
     h: length + width * swing + Math.abs(dx * c + dz * s) + 0.7,
     w: width + length * swing + Math.abs(dz * c - dx * s) + 0.024,
-    cell: Math.floor(x / 12) * 1024 + Math.floor(z / 12),
+    cell: cellAt(x, z),
   }
 }
 const neighbors = [-1025, -1024, -1023, -1, 0, 1, 1023, 1024, 1025]
 
 // Index a track once, shared by all vehicles following it. Include neighboring
 // cells so a stopping footprint needs only one lookup per track.
-function indexTrack(track, bike) {
+function indexTrack(track, kind) {
   const bins = new Map()
   for (let i = 0; i < track.points.length - 1; i++) {
     const p = track.points[i]
-    const rect = (p.rect ??= swept(p, track.points[i + 1], bike))
+    const rect = (p.rect ??= swept(p, track.points[i + 1], kind))
     for (const offset of neighbors) {
       const key = rect.cell + offset
       let list = bins.get(key)
@@ -109,7 +114,7 @@ export class Occupancy {
     }
 
     if (start === 0) {
-      v.track.bins ??= indexTrack(v.track, v.bike)
+      v.track.bins ??= indexTrack(v.track, v.kind)
       v.dependencies = new Set()
       for (const other of this.active) if (needs(v, other.stop)) v.dependencies.add(other)
     }
@@ -140,29 +145,42 @@ export class Occupancy {
   reserve(v, start, end) {
     const { points } = v.track
     for (let i = start; i < end; i++) {
-      const rect = (points[i].rect ??= swept(points[i], points[i + 1], v.bike))
-      for (const offset of neighbors) {
-        const list = this.cells.get(rect.cell + offset)
-        if (!list) continue
-        for (const other of list) {
-          const leader = other.owner
-          if (leader === v) continue
-          if (intersects(rect, other.rect)) return leader
-        }
-      }
+      const rect = (points[i].rect ??= swept(points[i], points[i + 1], v.kind))
+      const leader = this.holder(rect, v)
+      if (leader) return leader
     }
     const blocker = this.planStop(v, start, end)
     if (blocker) return blocker
-    for (let i = start; i < end; i++) {
-      const rect = points[i].rect
-      const entry = { rect, owner: v, end: i + 1 }
-      let list = this.cells.get(rect.cell)
-      if (!list) this.cells.set(rect.cell, (list = new Set()))
-      list.add(entry)
-      v.claims.push(entry)
+    for (let i = start; i < end; i++) this.claim(v, points[i].rect, i + 1)
+    return null
+  }
+
+  holder(rect, owner, ignoreWalkers = false) {
+    for (const offset of neighbors) {
+      for (const other of this.cells.get(rect.cell + offset) ?? []) {
+        if (other.owner === owner || (ignoreWalkers && other.owner.walker)) continue
+        if (intersects(rect, other.rect)) return other.owner
+      }
     }
     return null
   }
+
+  claim(owner, rect, end) {
+    const entry = { rect, owner, end }
+    let list = this.cells.get(rect.cell)
+    if (!list) this.cells.set(rect.cell, (list = new Set()))
+    list.add(entry)
+    owner.claims.push(entry)
+  }
+
+  // Walkers take a whole crossing at once and never stop on it. Their claims
+  // always clear, so they cannot close a circular wait. They ignore each other.
+  cross(walker, rects) {
+    if (rects.some((rect) => this.holder(rect, walker, true))) return false
+    rects.forEach((rect, i) => this.claim(walker, rect, i + 1))
+    return true
+  }
+
   release(v, until) {
     while (v.claims.length && v.claims[0].end <= until) {
       const entry = v.claims.shift()
