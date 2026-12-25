@@ -26,7 +26,7 @@ import {
   sliceChunks,
 } from '../src/map.js'
 import { ChunkCache, REMOTE_TTL_MS, chunkKey, tileKey } from '../src/cache.js'
-import { fetchOverpass } from '../src/provider.js'
+import { fetchChunkBatches, fetchOverpass } from '../src/provider.js'
 import { clampPitch, PITCH_MIN, PITCH_MAX, cameraBounds } from '../src/view.js'
 
 test('accept decimal pins and full map links, preferring a selected marker over the viewport', () => {
@@ -135,6 +135,78 @@ test('fetchOverpass falls back across mirrors and stops immediately when cancell
     }),
   )
   assert.deepEqual(aborted, ['https://a.test'])
+})
+
+test('a timed-out map query retries smaller boxes without revisiting a rate-limited mirror', async () => {
+  const region = area({ lat: 51.5, lon: -0.12 })
+  const chunks = remoteChunks(region.tiles)
+  const urls = ['https://a.test/map', 'https://b.test/map']
+  const seen = []
+  const results = await Array.fromAsync(
+    fetchChunkBatches(region, chunks, {
+      urls,
+      fetchImpl: async (url) => {
+        seen.push(url)
+        if (seen.length === 1) return Response.json({ remark: 'Query timed out', elements: [] })
+        if (seen.length === 2) return new Response(null, { status: 429 })
+        return Response.json({ elements: [] })
+      },
+    }),
+  )
+  assert.deepEqual(
+    seen.map((url) => url.hostname),
+    ['a.test', 'b.test', 'a.test', 'a.test'],
+  )
+  assert.equal(results.length, 2)
+  assert.deepEqual(
+    results.flatMap((r) => r.chunks).sort((a, b) => a.x - b.x || a.z - b.z),
+    chunks,
+  )
+  for (const [i, result] of results.entries()) {
+    assert.ok(result.chunks.length > 0 && result.chunks.length < chunks.length)
+    assert.equal(seen[2 + i].searchParams.get('data'), overpassChunkQuery(region, result.chunks))
+  }
+})
+
+test('split retries respect cancellation, retry-after and the overall time budget', async () => {
+  const region = area({ lat: -33.87, lon: 151.2 })
+  const chunks = remoteChunks(region.tiles)
+  const urls = ['https://a.test/map']
+  let calls = 0
+  const controller = new AbortController()
+  const batches = fetchChunkBatches(region, chunks, {
+    urls,
+    signal: controller.signal,
+    fetchImpl: async () =>
+      ++calls === 1 ? new Response(null, { status: 504 }) : Response.json({ elements: [] }),
+  })
+  await batches.next()
+  controller.abort()
+  await assert.rejects(batches.next(), { name: 'AbortError' })
+  assert.equal(calls, 2)
+  calls = 0
+  await assert.rejects(
+    fetchChunkBatches(region, chunks, {
+      urls,
+      fetchImpl: async () => {
+        calls++
+        return new Response(null, { status: 504, headers: { 'Retry-After': '10' } })
+      },
+    }).next(),
+    /busy/,
+  )
+  assert.equal(calls, 1)
+  await assert.rejects(
+    fetchChunkBatches(region, chunks, {
+      urls,
+      budgetMs: 1,
+      fetchImpl: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return Response.json({ elements: [] })
+      },
+    }).next(),
+    { name: 'TimeoutError' },
+  )
 })
 
 test('clampPitch enforces oblique and top-down bounds while cameraBounds stays non-negative', () => {

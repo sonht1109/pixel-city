@@ -378,6 +378,7 @@ worker.onmessage = ({ data }) => {
     $('marker').hidden = !$('show-pin').checked
     view.update()
   }
+  if (data.type === 'progress') notice(data.message)
   if (data.type === 'warning') {
     warning = data.message
     notice(warning)

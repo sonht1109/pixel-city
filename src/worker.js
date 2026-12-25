@@ -1,12 +1,4 @@
-import {
-  decode,
-  overpassChunkQuery,
-  placeName,
-  remoteChunks,
-  revision,
-  sliceChunks,
-  splitMap,
-} from './map.js'
+import { decode, placeName, remoteChunks, revision, sliceChunks, splitMap } from './map.js'
 import { streets, scenery } from './geometry.js'
 import {
   CHUNK_DISK_LIMIT,
@@ -16,7 +8,7 @@ import {
   chunkKey,
   tileKey,
 } from './cache.js'
-import { cacheScope, endpoints, fetchOverpass } from './provider.js'
+import { cacheScope, endpoints, fetchChunkBatches } from './provider.js'
 import { combineChunks, packCells } from './locations.js'
 
 const cache = new TileCache()
@@ -61,20 +53,25 @@ async function remoteSource(region, missing, signal, send) {
   const fetchList = staleOrMissing.map((item) => item.chunk)
   const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
   try {
-    const { elements, url } = await fetchOverpass(overpassChunkQuery(region, fetchList), {
+    const batches = fetchChunkBatches(region, fetchList, {
       urls,
-      base: self.location.href,
       signal,
+      progress: (message) => send({ type: 'progress', message }),
     })
-    if (signal.aborted) return
-    mirror = Math.max(0, endpoints.indexOf(url))
-    const decoded = decode(elements)
-    const sliced = sliceChunks(decoded, region, fetchList)
-    await Promise.all(
-      staleOrMissing.map(({ chunk, key }) => chunks.write(key, sliced.get(chunk.id))),
-    )
+    const loaded = new Map()
+    for await (const { chunks: batch, elements, url } of batches) {
+      signal.throwIfAborted()
+      mirror = endpoints.indexOf(url)
+      const sliced = sliceChunks(decode(elements), region, batch)
+      for (const [id, data] of sliced) loaded.set(id, data)
+      await Promise.all(
+        batch.map((chunk) =>
+          chunks.write(chunkKey(region, chunk, cacheScope), sliced.get(chunk.id)),
+        ),
+      )
+    }
     if (chunks.persistent) await chunks.prune(CHUNK_DISK_LIMIT).catch(() => {})
-    return combineChunks([...fresh, ...sliced.values()])
+    return combineChunks([...fresh, ...fetchList.map((chunk) => loaded.get(chunk.id))])
   } catch (error) {
     if (signal.aborted || !canFallback) throw error
     send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })

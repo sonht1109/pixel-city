@@ -130,16 +130,23 @@ try {
     assert.equal(await page.isChecked('#left'), false)
   }
   if (process.env.VITE_MAP_ENDPOINT === 'https://map.test/interpreter') {
-    let requests = 0
+    // A full-area timeout triggers two smaller queries. If the second
+    // fails, retry should reuse the first half and request only the gap.
+    const queries = []
     await context.route('https://map.test/interpreter?*', (route) => {
-      requests++
+      queries.push(new URL(route.request().url()).searchParams.get('data'))
+      const headers = { 'access-control-allow-origin': '*' }
+      if (queries.length === 1) return route.fulfill({ status: 504, headers })
+      if (queries.length === 3) return route.fulfill({ status: 503, headers })
       return route.fulfill({
         path: 'tests/fixtures/mekong.json',
         contentType: 'application/json',
-        headers: { 'access-control-allow-origin': '*' },
+        headers,
       })
     })
     await search('10.11, 105.49')
+    await page.getByText(/map service is busy/).waitFor()
+    await page.click('#retry')
     for (const builds of [16, 0]) {
       if (!builds) await page.reload()
       const rural = await ready()
@@ -149,7 +156,10 @@ try {
       assert.equal(rural.buildings, 0)
       assert.ok(rural.routes > 0 && rural.vehicles > 0)
       assert.match(await page.innerText('#notice'), /Few buildings are mapped/)
-      assert.equal(requests, 1)
+      assert.equal(queries.length, 4)
+      assert.notEqual(queries[0], queries[1])
+      assert.notEqual(queries[1], queries[2])
+      assert.equal(queries[2], queries[3])
     }
     await context.unroute('https://map.test/interpreter?*')
   }
