@@ -1,8 +1,8 @@
-# <img src="public/logo.svg" width="44" height="44" align="center" alt=""> Pixel City
+# <img src="https://cdn.jsdelivr.net/gh/sonht1109/pixel-city@097763ebf88152855725ebae6223753eaf3f626e/public/logo.svg" width="44" height="44" align="center" alt=""> Pixel City
 
 **Paste a latitude and longitude. Watch your neighborhood come to life in 3D pixel art.**
 
-![Pixel City's 3D view of Hanoi with cars and motorbikes approaching intersections and simulated traffic set to 90%](docs/hanoi.png)
+![Pixel City's 3D view of Hanoi with cars and motorbikes approaching intersections and simulated traffic set to 90%](https://cdn.jsdelivr.net/gh/sonht1109/pixel-city@097763ebf88152855725ebae6223753eaf3f626e/docs/hanoi.png)
 
 ## Run the prototype
 
