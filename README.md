@@ -4,6 +4,45 @@
 
 ![Pixel City's 3D view of Hanoi with cars and motorbikes approaching intersections and simulated traffic set to 90%](https://cdn.jsdelivr.net/gh/sonht1109/pixel-city@097763ebf88152855725ebae6223753eaf3f626e/docs/hanoi.png)
 
+[Run the prototype](#run-the-prototype) · [Map coverage](#build-and-map-coverage) · [Run the checks](#checks)
+
+## Roadmap
+
+### 1. Explore a neighborhood
+
+- [x] Generate 3D streets, buildings, trees and water from OpenStreetMap for the Hanoi and Bangkok samples.
+- [x] Pan, zoom and rotate the map on desktop and touchscreens.
+- [x] Share a link that restores the pin, camera, traffic demand, driving side and pause state.
+- [ ] Compare intersections and building footprints with the source maps and ask residents which streets they recognize.
+
+### 2. Simulate Level 2 traffic
+
+- [x] Route cars and motorbikes across tiles using one-way streets, access rules, turn restrictions and local driving side.
+- [x] Queue at red lights, yield at crossings and wait for space beyond a junction.
+- [x] Prevent circular waits and keep vehicles separated at bridge entrances and exits.
+- [x] Verify that all traffic clears after rush hour in [11 stress runs](#checks) across five locations.
+
+### 3. Reopen saved maps
+
+- [x] Cache tiles in memory and IndexedDB, refresh stale data and let users clear saved maps.
+- [x] Reopen a fully cached sample without downloading map data or rebuilding tiles.
+- [x] Reuse 12 of 16 tiles when the view shifts by one tile.
+- [ ] [Benchmark cold and cached loads](#performance-targets) on laptops and phones.
+
+### 4. Explore beyond the samples
+
+- [x] Accept coordinates and full map links, load optional city packs and fetch other areas from a configured map provider.
+- [x] Let users cancel a lookup or retry a failed request without losing the previous view.
+- [x] Test dense city centers, a saved response from Bend, Oregon, and an area with no drivable roads.
+- [ ] Test a rural location with sparse roads and check that the app shows only mapped streets.
+- [ ] Validate a production map provider for coverage, road connectivity, turn restrictions and caching permissions.
+
+### Later ideas
+
+- [ ] Add pedestrians at crossings and buses on city streets.
+- [ ] Explore day and night lighting and weather effects.
+- [ ] Evaluate live congestion data as an optional layer.
+
 ## Run the prototype
 
 Use Node.js 24 and a WebGL 2 browser. The two sample neighborhoods ship with the project.
@@ -55,6 +94,14 @@ npm run test:browser
 
 The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
 
+Across 11 [rush-hour runs](tests/rush-hour.mjs), all 7,512 vehicles finished their trips with no overlaps detected. The three custom pins were in Hanoi, Bangkok and Bend.
+
+| Seed | Demand | Locations |
+| --- | --- | --- |
+| 721 | 100% | Both samples and all three custom pins |
+| 42 | 100% | All three custom pins |
+| 123 | 60% | All three custom pins |
+
 Set `TEST_PACKS=1` to include custom Hanoi and Bangkok pins and `BEND_FIXTURE` to include a saved Overpass JSON response for Bend. Both options work offline. Pass a single pin name after `--` to isolate a run. Set `SEED` and `DEMAND` to vary the traffic.
 
 ```sh
@@ -66,6 +113,10 @@ BEND_FIXTURE=/path/to/bend.json SEED=123 DEMAND=60 npm run test:rush -- bend
 The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, switches to Bangkok on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
 
 Inspect `window.pixelCityStats` for first street and traffic render submission times in milliseconds, feature counts and tile builds. These timings include worker and main thread preparation, and exclude the initial page download and GPU completion.
+
+### Performance targets
+
+On a modern laptop, aim for moving traffic within 3–8 seconds on a cold load and under 1 second on a full cache hit. These targets still need validation. Measure time from coordinate submission to first streets and to moving traffic separately. Record device, network, feature counts, median and slowest times across repeated runs. Report mobile results separately.
 
 ### Recreate the sample data
 
@@ -89,7 +140,6 @@ Generated chunks and their indexes live under `public/packs.local/` and are excl
 Update the source notices and the revision in `src/map.js` when replacing these extracts.
 
 ## Original concept and goals
-
 
 Imagine opening `21.0409775, 105.7901997` in Hanoi. The street outside Lâm Viên appears, buildings rise around it, and motorbikes queue behind a bus. Drag the traffic slider toward rush hour and watch the queue stretch back through the next block. Share the view with a friend or reopen it tomorrow without rebuilding the neighborhood.
 
@@ -115,7 +165,7 @@ Vehicles follow the real street network. Their trips, signal timing and congesti
 | Congestion | Change trip arrival rates with the slider. Let queues form from braking, turning and waiting. Reduce new trips if entry lanes fill up. |
 | Edges | Route through a buffer outside the camera view. Let vehicles finish trips off screen. Keep isolated or ambiguous roads visible as scenery. |
 
-**First test.** Run the same junction twice with a fixed random seed. During a red phase, cars queue behind the stop line. On green, they clear in order. With a blocked exit, the next car waits outside the junction. Increasing demand should lengthen the queue without cars overlapping.
+The [junction tests](tests/city.test.js) use a fixed seed to check that cars stop on red, leave in order on green and wait outside a blocked junction. They also check that higher demand produces a longer queue.
 
 ## How it runs
 
@@ -132,19 +182,6 @@ Cache fixed geographic tiles roughly 250 m wide. The exact pin controls the came
 2. On a hit, upload buffers to the GPU and reconnect roads by stable node IDs. Restart moving vehicles independently. No map download or geometry rebuild is needed for a complete, current local hit.
 3. On a miss, fetch only missing data, build the tile and save it. Read neighboring geometry at boundaries, assign each building one owner and deduplicate road segments so streets join across tiles.
 4. Show compatible stale tiles while checking for updates in the background. Evict least recently used tiles under storage pressure. If storage is unavailable, continue in memory. Offer a clear-cache control.
-
-## Build order and checks
-
-| Milestone | Evidence to collect |
-| --- | --- |
-| 1. Recognizable streets | Generate Hanoi at `21.0409775, 105.7901997` and Bangkok at `13.7246073, 100.5386843` from fresh extracts. Compare intersections and footprints with the source map. Use no hand-authored road plans. |
-| 2. Level 2 traffic | Pass the queue test, drive on the right in Hanoi and left in Bangkok, and cross tile boundaries without jumps. Check a one-way street and a grade-separated crossing. |
-| 3. Fast returns | Reload after closing the tab. Verify zero geometry builds on a full cache hit. Shift the view one tile and count only newly required builds. Test eviction and a generator upgrade. |
-| 4. Arbitrary pins | Load a third neighborhood without code changes. Try a rural point, a dense downtown and a location with no drivable roads. Show a useful result or a clear retry state. |
-
-**Performance goals, still unmeasured.** For the initial 500 m square on a modern laptop, aim for a usable map with moving traffic in 3–8 seconds cold and under 1 second on a full local cache hit. Time from coordinate submission to first streets and to moving traffic separately. Record device, network, feature counts and median and slowest times across repeated runs. Measure mobile separately.
-
-The first prototype should prove one junction works end to end. Pedestrian crossings, buses, weather, day/night lighting and live congestion data can follow once the street network and cache are reliable.
 
 ## Projects to study
 
