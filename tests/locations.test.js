@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { gzipSync } from 'node:zlib'
 import {
   clearSearches,
   combineChunks,
@@ -26,7 +27,15 @@ import {
   sliceChunks,
 } from '../src/map.js'
 import { ChunkCache, REMOTE_TTL_MS, chunkKey, tileKey } from '../src/cache.js'
-import { fetchChunkBatches, fetchOverpass } from '../src/provider.js'
+import {
+  endpointScope,
+  fetchChunkBatches,
+  fetchHostedChunk,
+  fetchOverpass,
+  hostedChunkUrl,
+  hostedCountry,
+  validateEndpoint,
+} from '../src/provider.js'
 import { clampPitch, PITCH_MIN, PITCH_MAX, cameraBounds } from '../src/view.js'
 
 test('accept decimal pins and full map links, preferring a selected marker over the viewport', () => {
@@ -329,4 +338,55 @@ test('remote chunks align to a fixed global grid, preserve border features, and 
   assert.equal(stale.stale, true)
   await store.clear()
   assert.equal(store.memory.size, 0)
+})
+
+test('custom Overpass endpoints require HTTPS and reject credentials and fragments', () => {
+  assert.match(validateEndpoint('http://map.test/interpreter').error, /HTTPS/)
+  assert.match(validateEndpoint('https://u:p@map.test/interpreter').error, /username and password/)
+  assert.match(validateEndpoint('https://map.test/interpreter#x').error, /fragment/)
+  assert.match(validateEndpoint('not a url').error, /HTTPS URL/)
+  assert.equal(validateEndpoint('https://map.test/interpreter').url, 'https://map.test/interpreter')
+  const a = endpointScope('https://map.test/interpreter')
+  const b = endpointScope('https://map2.test/interpreter')
+  assert.match(a, /^custom-[0-9a-f]{8}$/)
+  assert.notEqual(a, b)
+  assert.equal(endpointScope('https://map.test/interpreter'), a)
+  assert.equal(hostedCountry('VN'), 'vn')
+  assert.equal(hostedCountry('TH'), 'th')
+  assert.equal(hostedCountry('JP'), null)
+})
+
+test('hosted chunks decode gzip data, reject incomplete payloads and report missing cells', async () => {
+  const chunk = { nodes: { 1: [21, 105] }, ways: [], trees: [1], turns: [] }
+  const ok = await fetchHostedChunk('https://pixel-city-map.sonht.top/maps/v1/vn/r/1/2/3/4.json.gz', {
+    fetchImpl: async () =>
+      new Response(gzipSync(Buffer.from(JSON.stringify(chunk))), { status: 200 }),
+  })
+  assert.deepEqual(ok, chunk)
+  assert.equal(
+    await fetchHostedChunk('https://pixel-city-map.sonht.top/x', {
+      fetchImpl: async () => new Response('', { status: 404 }),
+    }),
+    null,
+  )
+  await assert.rejects(
+    fetchHostedChunk('https://pixel-city-map.sonht.top/x', {
+      fetchImpl: async () =>
+        new Response(gzipSync(Buffer.from('{"nodes":[]}')), { status: 200 }),
+    }),
+    /incomplete/,
+  )
+  await assert.rejects(
+    fetchHostedChunk('https://pixel-city-map.sonht.top/x', {
+      fetchImpl: async () => new Response('', { status: 503 }),
+    }),
+    /busy/,
+  )
+  assert.equal(
+    hostedChunkUrl('https://pixel-city-map.sonht.top', 'vn', '20261224-aaaaaaaaaaaa', '723,-112', {
+      x: 0,
+      z: -4,
+    }),
+    'https://pixel-city-map.sonht.top/maps/v1/vn/20261224-aaaaaaaaaaaa/723/-112/0/-4.json.gz',
+  )
 })

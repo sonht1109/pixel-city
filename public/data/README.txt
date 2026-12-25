@@ -32,9 +32,17 @@ compressed one-kilometre chunks. When installed, the indexes are at
 Download the chunks from the same directories as {x}_{z}.json.gz,
 with each index ranging from -radius to radius minus one.
 
-Pins outside local coverage use OpenStreetMap data from VK Maps and
-Private.coffee by default, or from the Overpass providers configured
-at build time. The app estimates missing heights,
+Pins in Vietnam and Thailand use the hosted Pixel City map service at
+https://pixel-city-map.sonht.top by default. It serves compressed
+one-kilometre chunks derived from Geofabrik snapshots of Vietnam and
+Thailand (2026-12-24) with `gol build -w`, preserving original node IDs,
+tags, buildings, water rings and turn restrictions. Chunks are cached by
+country and revision. The hosted service is a transformation of the same
+OpenStreetMap data and is distributed under the ODbL 1.0 terms above.
+
+Pins in other countries require a user-entered HTTPS Overpass API URL and
+fetch directly from the browser without cookies or referrer. Public
+mirrors are not used by default. The app estimates missing heights,
 adds decorative trees and details, and simulates vehicles locally.
 
 The optional driving-side lookup uses @rapideditor/country-coder.

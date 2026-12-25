@@ -16,30 +16,73 @@ import {
   chunkKey,
   tileKey,
 } from './cache.js'
-import { cacheScope, endpoints, fetchChunkBatches } from './provider.js'
+import {
+  configuredEndpoint,
+  decodeGzip,
+  endpointScope,
+  fetchChunkBatches,
+  fetchHostedChunk,
+  fetchMapManifest,
+  hostedChunkUrl,
+  validateEndpoint,
+} from './provider.js'
 import { combineChunks, packCells } from './locations.js'
 
 const cache = new TileCache()
 const chunks = new ChunkCache()
 const sources = new Map()
-let mirror = 0
+const MANIFEST_TTL_MS = 300000
+let manifestCache = { service: '', expires: 0, data: null }
 
 async function readChunk(pack, cell, signal) {
   const url = `/packs.local/${pack.id}/${cell}.json.gz?v=${encodeURIComponent(pack.date)}-${pack.version ?? 1}`
   const res = await fetch(url, { signal })
   if (!res.ok) throw Error('Local map data could not be loaded. Please retry.')
-  const bytes = new Uint8Array(await res.arrayBuffer())
-  // Some static hosts decode the gzip content encoding automatically.
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(bytes))
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-  return new Response(stream).json()
+  return decodeGzip(new Uint8Array(await res.arrayBuffer()))
 }
 
-async function remoteSource(region, missing, signal, send) {
+async function getManifest(service, signal) {
+  if (manifestCache.service === service && manifestCache.data && Date.now() < manifestCache.expires)
+    return manifestCache.data
+  const data = await fetchMapManifest(service, { signal })
+  manifestCache = { service, expires: Date.now() + MANIFEST_TTL_MS, data }
+  return data
+}
+
+async function resolveSource(descriptor, signal) {
+  if (configuredEndpoint) {
+    const valid = validateEndpoint(configuredEndpoint)
+    if (!valid.error)
+      return {
+        type: 'custom',
+        urls: [valid.url],
+        scope: endpointScope(valid.url),
+      }
+  }
+  if (!descriptor) throw Error('Enter an Overpass API URL to load this place.')
+  if (descriptor.type === 'hosted') {
+    const data = await getManifest(descriptor.service, signal)
+    const entry = data.countries?.[descriptor.country]
+    if (!entry || typeof entry.revision !== 'string' || !entry.revision)
+      throw Error('This country is not published yet. Retry later or choose a sample.')
+    return {
+      type: 'hosted',
+      service: descriptor.service,
+      country: descriptor.country,
+      revision: entry.revision,
+      scope: `hosted/${descriptor.country}/${entry.revision}`,
+    }
+  }
+  const valid = validateEndpoint(descriptor.url)
+  if (valid.error) throw Error(valid.error)
+  return { type: 'custom', urls: [valid.url], scope: endpointScope(valid.url) }
+}
+
+async function customSource(region, missing, signal, send, active) {
   const required = remoteChunks(missing)
   const items = await Promise.all(
     required.map(async (chunk) => {
-      const key = chunkKey(region, chunk, cacheScope)
+      const key = chunkKey(region, chunk, active.scope)
       return { chunk, key, hit: await chunks.read(key) }
     }),
   )
@@ -49,22 +92,20 @@ async function remoteSource(region, missing, signal, send) {
 
   const canFallback = items.every((item) => item.hit)
   const fetchList = staleOrMissing.map((item) => item.chunk)
-  const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
   try {
     const batches = fetchChunkBatches(region, fetchList, {
-      urls,
+      urls: active.urls,
       signal,
       progress: (message) => send({ type: 'progress', message }),
     })
     const loaded = new Map()
-    for await (const { chunks: batch, elements, url } of batches) {
+    for await (const { chunks: batch, elements } of batches) {
       signal.throwIfAborted()
-      mirror = endpoints.indexOf(url)
       const sliced = sliceChunks(decode(elements), region, batch)
       for (const [id, data] of sliced) loaded.set(id, data)
       await Promise.all(
         batch.map((chunk) =>
-          chunks.write(chunkKey(region, chunk, cacheScope), sliced.get(chunk.id)),
+          chunks.write(chunkKey(region, chunk, active.scope), sliced.get(chunk.id)),
         ),
       )
     }
@@ -77,7 +118,50 @@ async function remoteSource(region, missing, signal, send) {
   }
 }
 
-async function source(region, missing, signal, send) {
+async function hostedSource(region, missing, signal, send, active) {
+  const zone = String(region.zone || '')
+  if (!/^-?\d+,-?\d+$/.test(zone)) throw Error('Map area is unavailable. Retry or choose a sample.')
+  const required = remoteChunks(missing)
+  const items = await Promise.all(
+    required.map(async (chunk) => {
+      const key = chunkKey(region, chunk, active.scope)
+      return { chunk, key, hit: await chunks.read(key) }
+    }),
+  )
+  const fresh = items.filter((item) => item.hit && !item.hit.stale).map((item) => item.hit.data)
+  const staleOrMissing = items.filter((item) => !item.hit || item.hit.stale)
+  if (!staleOrMissing.length) return combineChunks(fresh)
+
+  const canFallback = items.every((item) => item.hit)
+  send({ type: 'progress', message: 'Loading streets from OpenStreetMap · Pixel City…' })
+  try {
+    const loaded = new Map()
+    let incomplete = false
+    await Promise.all(
+      staleOrMissing.map(async ({ chunk, key }) => {
+        const url = hostedChunkUrl(active.service, active.country, active.revision, zone, chunk)
+        const data = await fetchHostedChunk(url, { signal })
+        if (!data) {
+          incomplete = true
+          loaded.set(chunk.id, { nodes: {}, ways: [], trees: [], turns: [] })
+          return
+        }
+        loaded.set(chunk.id, data)
+        await chunks.write(key, data)
+      }),
+    )
+    if (chunks.persistent) await chunks.prune(CHUNK_DISK_LIMIT).catch(() => {})
+    if (incomplete)
+      send({ type: 'warning', message: 'Map coverage ends here. Showing available data.' })
+    return combineChunks([...fresh, ...staleOrMissing.map((item) => loaded.get(item.chunk.id))])
+  } catch (error) {
+    if (signal.aborted || !canFallback) throw error
+    send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
+    return combineChunks(items.map((item) => item.hit.data))
+  }
+}
+
+async function source(region, missing, signal, send, active) {
   if (region.pack) {
     // Unlike remote chunks, pack cells have no built-in margin. A canal or
     // road in an adjacent cell can extend into a tile rebuilt on its own.
@@ -95,16 +179,19 @@ async function source(region, missing, signal, send) {
     }
     return sources.get(id)
   }
-  return remoteSource(region, missing, signal, send)
+  if (active.type === 'hosted') return hostedSource(region, missing, signal, send, active)
+  return customSource(region, missing, signal, send, active)
 }
 
-async function load({ region, id }, signal) {
+async function load({ region, id, source: descriptor }, signal) {
   const send = (payload) => {
     if (!signal.aborted) postMessage({ id, ...payload })
   }
+  const active =
+    region.sample || region.pack ? { scope: 'local' } : await resolveSource(descriptor, signal)
   const items = await Promise.all(
     region.tiles.map(async (tile) => {
-      const key = tileKey(region, tile, cacheScope)
+      const key = tileKey(region, tile, active.scope)
       return { tile, key, hit: await cache.read(key, region.sample || region.pack) }
     }),
   )
@@ -120,7 +207,7 @@ async function load({ region, id }, signal) {
     const missing = misses.map((i) => i.tile)
     try {
       if (signal.aborted) return
-      const data = await source(region, missing, signal, send)
+      const data = await source(region, missing, signal, send, active)
       if (signal.aborted) return
       detectedName = placeName(data, region)
       const buckets = splitMap(data, region, missing)
@@ -171,7 +258,7 @@ self.onmessage = ({ data }) => {
     .catch((e) => {
       const message =
         e.name === 'TimeoutError' || e instanceof TypeError
-          ? 'Map data could not be reached. Retry or choose a sample location.'
+          ? 'Map data could not be reached. Retry or choose a sample.'
           : e.message
       if (!signal.aborted) postMessage({ id: data.id, type: 'error', message })
     })

@@ -43,6 +43,7 @@ import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
 import { View } from './view.js'
 import { signalPosition } from './models.js'
+import { configuredEndpoint, hostedCountry, mapServiceUrl, validateEndpoint } from './provider.js'
 
 const $ = (id) => document.getElementById(id)
 const icons = () =>
@@ -83,8 +84,17 @@ let view,
   firstStreet,
   warning,
   activeCountry = '',
+  activeCountryCode = '',
   recent = loadSearches(),
   editingId = null
+const buildEndpoint = (() => {
+  if (!configuredEndpoint) return ''
+  const result = validateEndpoint(configuredEndpoint)
+  return result.url || ''
+})()
+let activeEndpoint = buildEndpoint
+let endpointRequest = null
+let hintToken = 0
 const stats = (window.pixelCityStats = {})
 function notice(message, retry = false, timeout = 0) {
   clearTimeout(timer)
@@ -231,6 +241,33 @@ $('clear-recent').onclick = (e) => {
   renderRecent()
 }
 
+function sourceFor(pending) {
+  if (buildEndpoint && activeEndpoint === buildEndpoint)
+    return { type: 'custom', url: activeEndpoint }
+  const hosted = hostedCountry(pending.countryCode)
+  if (hosted) return { type: 'hosted', service: mapServiceUrl, country: hosted }
+  if (activeEndpoint) return { type: 'custom', url: activeEndpoint }
+  return null
+}
+
+function requireEndpoint(next, camera, push) {
+  endpointRequest = { next, camera, push }
+  retry = [next, camera, push]
+  pending = null
+  $('cancel').hidden = true
+  $('dismiss').hidden = false
+  $('share').disabled = !pin
+  stats.ready = !!simulation
+  $('locations').hidden = false
+  document.querySelector('[aria-controls="locations"]').setAttribute('aria-expanded', 'true')
+  $('endpoint-section').hidden = false
+  $('endpoint-error').hidden = true
+  $('pin').value = next.lat + ', ' + next.lon
+  notice('Enter an Overpass API URL to load this place.', true)
+  updateHint()
+  $('endpoint').focus()
+}
+
 async function load(next, camera, push = false) {
   const id = ++request
   worker.postMessage({ type: 'cancel' })
@@ -243,7 +280,9 @@ async function load(next, camera, push = false) {
     push,
     target,
     country: '',
+    countryCode: '',
     left: next.left ?? local?.left ?? false,
+    source: null,
   }
   retry = [next, camera, push]
   started = performance.now()
@@ -251,13 +290,13 @@ async function load(next, camera, push = false) {
   $('cancel').hidden = !simulation
   $('dismiss').hidden = !!simulation
   $('share').disabled = true
-  if (!region) {
+  if (!region && local) {
     view.reset(target, camera)
     $('place-name').textContent = currentLabel(target, next, '')
     $('coords').textContent = next.lat.toFixed(5) + ', ' + next.lon.toFixed(5)
     $('pin').value = next.lat + ', ' + next.lon
   }
-  notice(target.pack || target.sample ? 'Loading streets…' : 'Looking up the neighborhood…')
+  notice(local ? 'Loading streets…' : 'Looking up the neighborhood…')
   if (local?.regionCodes) {
     target.regionCodes = local.regionCodes
   } else {
@@ -266,23 +305,41 @@ async function load(next, camera, push = false) {
       if (id !== request) return
       const point = [next.lon, next.lat]
       if (next.left == null && local?.left == null) pending.left = driveSide(point) === 'left'
-      pending.country = feature(point)?.properties?.nameEn || ''
+      const found = feature(point)
+      pending.country = found?.properties?.nameEn || ''
+      pending.countryCode = found?.properties?.id || ''
       target.regionCodes = featuresContaining(point).map((f) => f.properties.id)
     } catch {
       if (id !== request) return
       if (next.left == null) pending.warning = 'Driving side unavailable. Check it in map settings.'
     }
   }
-  worker.postMessage({ region: target, id })
+  if (id !== request || !pending) return
+  if (!local) {
+    const source = sourceFor(pending)
+    if (!source) {
+      requireEndpoint(next, camera, push)
+      return
+    }
+    pending.source = source
+    notice(
+      source.type === 'hosted'
+        ? 'Loading streets from OpenStreetMap · Pixel City…'
+        : 'Loading streets from the Overpass API server…',
+    )
+  }
+  worker.postMessage({ region: target, id, source: pending.source })
 }
 
 // Keep the current map interactive until the replacement data arrives.
 function showLocation() {
-  const { next, camera, push, target, left, country } = pending
+  const { next, camera, push, target, left, country, countryCode, source } = pending
   if (push) history.pushState({}, '', `?lat=${next.lat}&lon=${next.lon}`)
   pin = next
   region = target
   activeCountry = country
+  activeCountryCode =
+    countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = null
   warning = pending.warning || ''
@@ -293,6 +350,7 @@ function showLocation() {
     trafficMs: null,
     builds: null,
     source: target.sample ? 'sample' : target.pack ? 'pack' : 'remote',
+    mapSource: source?.type || (target.sample ? 'sample' : target.pack ? 'pack' : 'custom'),
   })
   const label = currentLabel(region, pin, activeCountry)
   if (!region.sample || pin.custom) {
@@ -481,22 +539,83 @@ function invalid(message) {
   $('pin').setAttribute('aria-invalid', 'true')
   $('pin').focus()
 }
-function updateHint() {
+function showEndpoint(show) {
+  $('endpoint-section').hidden = !show
+  if (!show) return
+  $('endpoint-save').textContent = activeEndpoint ? 'Change' : 'Use server'
+  $('endpoint-clear').disabled = !activeEndpoint
+}
+
+async function updateHint() {
+  const token = ++hintToken
   $('invalid').hidden = true
   $('pin').removeAttribute('aria-invalid')
   const p = parseLocation($('pin').value)
   const target = p && supported(p) && locate(p)
-  const hint = !target
-    ? 'Paste latitude, longitude or a link with coordinates from Google Maps, Apple Maps or OpenStreetMap.'
-    : target.sample || target.pack
-      ? 'Local map available for ' + displayLocation(target) + '.'
-      : 'The map service receives a bounding box around this pin.'
+  let hint
+  if (!target) {
+    hint =
+      'Paste latitude, longitude or a link with coordinates from Google Maps, Apple Maps or OpenStreetMap.'
+    showEndpoint(false)
+  } else if (target.sample || target.pack) {
+    hint = 'Local map available for ' + displayLocation(target) + '.'
+    showEndpoint(false)
+  } else {
+    let code = ''
+    try {
+      const { feature } = await import('@rapideditor/country-coder')
+      code = feature([p.lon, p.lat])?.properties?.id || ''
+    } catch {}
+    if (token !== hintToken) return
+    const hosted = hostedCountry(code)
+    const forced = Boolean(buildEndpoint && activeEndpoint === buildEndpoint)
+    showEndpoint(!hosted)
+    if (hosted && !forced) {
+      hint =
+        'Map source: OpenStreetMap · Pixel City. The map service receives a bounding box around this pin.'
+    } else if (activeEndpoint) {
+      hint =
+        'Map source: OpenStreetMap · ' +
+        (forced ? 'Pixel City' : 'Custom server') +
+        '. The chosen server receives the neighborhood bounds.'
+    } else {
+      hint =
+        'Enter an Overpass API URL below to load this place. The chosen server receives the neighborhood bounds.'
+    }
+  }
   $('hint').textContent =
     target && usesLiveData()
       ? hint + ' Open-Meteo receives the approximate pin for live conditions.'
       : hint
 }
 $('pin').oninput = updateHint
+$('endpoint-form').onsubmit = (e) => {
+  e.preventDefault()
+  const result = validateEndpoint($('endpoint').value)
+  const error = $('endpoint-error')
+  if (result.error) {
+    error.hidden = false
+    error.textContent = result.error
+    $('endpoint').focus()
+    return
+  }
+  error.hidden = true
+  activeEndpoint = result.url
+  $('endpoint').value = ''
+  updateHint()
+  const request = endpointRequest
+  endpointRequest = null
+  if (request) load(request.next, request.camera, request.push)
+  else if (pin && region && !region.sample && !region.pack && !hostedCountry(activeCountryCode))
+    load(pin)
+}
+$('endpoint-clear').onclick = () => {
+  activeEndpoint = ''
+  endpointRequest = null
+  $('endpoint').value = ''
+  $('endpoint-error').hidden = true
+  updateHint()
+}
 window.onpopstate = () => restore()
 document
   .querySelectorAll('[data-city]')

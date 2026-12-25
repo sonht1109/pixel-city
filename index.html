@@ -91,6 +91,29 @@
             Use decimal latitude (−90 to 90) and longitude (−180 to 180).
           </p>
         </form>
+        <div id="endpoint-section" hidden>
+          <h3>Overpass API URL</h3>
+          <form id="endpoint-form">
+            <input
+              id="endpoint"
+              type="url"
+              placeholder="https://maps.example.org/api/interpreter"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="endpoint-hint endpoint-error"
+            />
+            <p id="endpoint-hint">
+              The chosen server receives the neighborhood bounds. It must use HTTPS, allow browser
+              CORS and return a complete Overpass JSON elements response. The address stays in
+              memory for this session only.
+            </p>
+            <p id="endpoint-error" role="alert" hidden></p>
+            <div class="endpoint-actions">
+              <button type="submit" id="endpoint-save" class="card yellow">Use server</button>
+              <button type="button" id="endpoint-clear">Clear</button>
+            </div>
+          </form>
+        </div>
         <div id="recent-wrap" hidden>
           <div class="section-head">
             <h3>Recent searches</h3>
