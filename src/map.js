@@ -77,6 +77,25 @@ export function remoteChunks(tiles) {
   return [...seen.values()].sort((a, b) => a.x - b.x || a.z - b.z)
 }
 
+// Hosted cells are 1 km, not the 500 m Overpass chunks. Cover the view
+// plus the same 60 m margin that the server adds to each cell.
+export function hostedChunks(tiles) {
+  const hostedSize = 1000
+  const seen = new Map()
+  for (const { i, j } of tiles) {
+    const minX = Math.floor((i * size - chunkMargin) / hostedSize)
+    const maxX = Math.floor(((i + 1) * size + chunkMargin) / hostedSize)
+    const minZ = Math.floor((j * size - chunkMargin) / hostedSize)
+    const maxZ = Math.floor(((j + 1) * size + chunkMargin) / hostedSize)
+    for (let x = minX; x <= maxX; x++)
+      for (let z = minZ; z <= maxZ; z++) {
+        const id = x + '_' + z
+        if (!seen.has(id)) seen.set(id, { x, z, id })
+      }
+  }
+  return [...seen.values()].sort((a, b) => a.x - b.x || a.z - b.z)
+}
+
 function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
   const bounds = [
     Math.max(-85.05, lat - maxZ / metres),

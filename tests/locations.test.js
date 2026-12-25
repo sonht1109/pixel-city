@@ -19,6 +19,7 @@ import {
 import {
   area,
   chunkSize,
+  hostedChunks,
   metres,
   overpassChunkQuery,
   placeName,
@@ -338,6 +339,21 @@ test('remote chunks align to a fixed global grid, preserve border features, and 
   assert.equal(stale.stale, true)
   await store.clear()
   assert.equal(store.memory.size, 0)
+})
+
+test('hosted 1 km cells cover the view plus margin on the server grid', () => {
+  const pin = { lat: 16.0544, lon: 108.2022 }
+  const region = area(pin)
+  const cells = hostedChunks(region.tiles)
+  assert.ok(cells.length >= 4 && cells.length <= 9)
+  const [zi, zj] = region.zone.split(',').map(Number)
+  const z = -((zj + 0.5) * 16000) / metres
+  const dx = metres * Math.cos((z * Math.PI) / 180)
+  const lon = ((zi + 0.5) * 16000) / dx
+  const xCell = Math.floor(((pin.lon - lon) * dx) / 1000)
+  const zCell = Math.floor(((z - pin.lat) * metres) / 1000)
+  assert.ok(cells.some((c) => c.x === xCell && c.z === zCell), 'cover the cell containing the pin')
+  assert.ok(cells.every((c) => c.x <= xCell + 2 && c.x >= xCell - 2))
 })
 
 test('custom Overpass endpoints require HTTPS and reject credentials and fragments', () => {

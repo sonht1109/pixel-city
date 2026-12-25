@@ -1,6 +1,7 @@
 import {
   chunkMargin,
   decode,
+  hostedChunks,
   placeName,
   remoteChunks,
   revision,
@@ -121,7 +122,7 @@ async function customSource(region, missing, signal, send, active) {
 async function hostedSource(region, missing, signal, send, active) {
   const zone = String(region.zone || '')
   if (!/^-?\d+,-?\d+$/.test(zone)) throw Error('Map area is unavailable. Retry or choose a sample.')
-  const required = remoteChunks(missing)
+  const required = hostedChunks(missing)
   const items = await Promise.all(
     required.map(async (chunk) => {
       const key = chunkKey(region, chunk, active.scope)
