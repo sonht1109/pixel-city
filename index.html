@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixel City</title>
+    <link rel="icon" href="/logo.svg" />
+    <meta name="theme-color" content="#fdfcf6" />
+  </head>
+  <body>
+    <main>
+      <canvas
+        id="city"
+        tabindex="0"
+        aria-label="3D neighborhood. Drag to pan, right-drag to rotate, scroll to zoom. Arrow keys pan and Q and E rotate."
+      ></canvas>
+      <div id="marker" hidden>
+        <svg width="44" height="54" viewBox="0 0 44 54" shape-rendering="crispEdges">
+          <path
+            fill="#182333"
+            d="M14 0h16v3h6v4h4v6h3v14h-4v6h-4v5h-4v5h-4v5h-3v5h-5v-5h-3v-5h-4v-5H8v-5H4v-6H1V13h3V7h4V3h6z"
+          />
+          <path
+            fill="#ffbb25"
+            d="M15 3h14v3h5v4h3v5h3v10h-4v6h-4v5h-4v5h-4v5h-4v-5h-4v-5h-4v-5H8v-6H4V15h3v-5h3V6h5z"
+          />
+          <path
+            fill="#ffe267"
+            d="M15 3h14v3h5v4h3v12h-4v7h-4v5h-4v4h-5v-3h-5v-4H9v-6H4V15h3v-5h3V6h5z"
+          />
+          <path fill="#fff9b1" d="M15 6h11v3H15v3h-4v5H8v-6h4V8h3z" />
+          <path fill="#192638" d="M17 11h10v3h3v11h-3v3H17v-3h-3V14h3z" />
+          <path fill="#fffdf2" d="M19 14h6v3h2v6h-2v2h-6v-2h-2v-6h2z" />
+        </svg>
+      </div>
+      <header>
+        <div class="card brand">
+          <h1><img src="/logo.svg" alt="" />Pixel City</h1>
+          <button id="place" aria-expanded="false" aria-controls="locations">
+            <i data-lucide="map-pin"></i>
+            <span><strong id="place-name"></strong><small id="coords"></small></span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+        </div>
+        <div class="actions">
+          <button id="share" class="card yellow" aria-label="Share view">
+            <i data-lucide="share-2"></i><span>Share view</span>
+          </button>
+          <button
+            id="preferences"
+            class="card"
+            aria-expanded="false"
+            aria-controls="settings"
+            aria-label="Map settings"
+          >
+            <i data-lucide="settings"></i>
+          </button>
+        </div>
+      </header>
+      <section id="locations" class="card menu" hidden>
+        <h2>Explore a location</h2>
+        <form id="search">
+          <label for="pin">Latitude, longitude</label>
+          <div>
+            <input id="pin" placeholder="21.0409775, 105.7901997" required autocomplete="off" />
+            <button class="card yellow" aria-label="Load location">
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          <p id="invalid" role="alert" hidden>
+            Use decimal latitude (−90 to 90) and longitude (−180 to 180).
+          </p>
+        </form>
+        <h3>Sample locations</h3>
+        <button data-city="0"><i data-lucide="map-pin"></i>Hanoi, Vietnam</button>
+        <button data-city="1"><i data-lucide="map-pin"></i>Bangkok, Thailand</button>
+      </section>
+      <section id="settings" class="card menu" hidden>
+        <h2>Map settings</h2>
+        <label>Show map pin<input type="checkbox" id="show-pin" checked /></label>
+        <label>Shadows<input type="checkbox" id="shadows" checked /></label>
+        <label>Drive on the left<input type="checkbox" id="left" /></label>
+        <button id="clear"><i data-lucide="trash-2"></i>Clear saved maps</button>
+        <h3>Map controls</h3>
+        <p>
+          Drag to pan. Scroll or pinch to zoom. Right-drag, twist with two fingers, or use Q and E
+          to rotate.
+        </p>
+        <a href="/data/README.txt" target="_blank">Map sources and licenses</a>
+      </section>
+      <div class="card traffic">
+        <button class="card yellow" id="pause" aria-label="Pause traffic">
+          <i data-lucide="pause"></i>
+        </button>
+        <div class="density">
+          <label for="demand"
+            ><span id="status"></span>Simulated traffic<output for="demand" id="percent"
+              >55%</output
+            ></label
+          >
+          <input
+            type="range"
+            id="demand"
+            min="0"
+            max="100"
+            value="55"
+            aria-label="Traffic demand"
+          />
+          <div class="ends"><span>Quiet</span><span>Rush hour</span></div>
+        </div>
+      </div>
+      <nav aria-label="Map controls">
+        <button class="card" id="compass" aria-label="Reset north" title="Reset north">
+          <svg width="32" height="36" viewBox="0 0 32 36">
+            <path
+              d="M16 2 7 19l9-3 9 3z"
+              fill="#ff635b"
+              stroke="#192638"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+            <path
+              d="m16 34-9-15 9-3 9 3z"
+              fill="#c2d1d9"
+              stroke="#192638"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <div class="card zoom">
+          <button id="plus" title="Zoom in" aria-label="Zoom in"><i data-lucide="plus"></i></button>
+          <button id="minus" title="Zoom out" aria-label="Zoom out">
+            <i data-lucide="minus"></i>
+          </button>
+        </div>
+        <button class="card" id="center" title="Recenter map" aria-label="Recenter map">
+          <i data-lucide="locate-fixed"></i>
+        </button>
+      </nav>
+      <div id="notice" class="card" role="status" hidden>
+        <span></span><button id="retry" hidden>Retry</button
+        ><button id="dismiss" aria-label="Dismiss"><i data-lucide="x"></i></button>
+      </div>
+      <footer>
+        <span id="scale">20 m</span
+        ><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >© OpenStreetMap contributors</a
+        >
+      </footer>
+      <dialog class="card">
+        <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
+        <h2>Share view</h2>
+        <p>
+          This link saves your pin, camera and traffic setting. Visitors run their own simulation.
+        </p>
+        <input id="link" readonly aria-label="Share link" /><button class="card yellow" id="copy">
+          <i data-lucide="copy"></i><span>Copy link</span>
+        </button>
+      </dialog>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

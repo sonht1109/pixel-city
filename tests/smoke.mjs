@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 4182 } })
+const url = server.resolvedUrls.local[0]
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  args: ['--enable-unsafe-swiftshader'],
+})
+try {
+  const context = await browser.newContext({ viewport: { width: 1180, height: 740 } })
+  const errors = [],
+    downloads = []
+  context.on('request', (req) => {
+    if (req.url().includes('/data/')) downloads.push(req.url())
+  })
+  context.on('weberror', (err) => errors.push(err.error().message))
+  let page = await context.newPage()
+  const ready = async () => {
+    await page.waitForFunction(() => window.pixelCityStats?.ready)
+    const stats = await page.evaluate(() => window.pixelCityStats)
+    console.log(stats)
+    return stats
+  }
+  await page.goto(url)
+  const first = await ready()
+  assert.equal(first.builds, 16)
+  assert.ok(first.vehicles > 0)
+  await page.click('#pause')
+  await page.click('#plus')
+  await page.keyboard.press('q')
+  await page.click('#share')
+  const shared = await page.inputValue('#link')
+  assert.match(shared, /zoom=1.25/)
+  assert.match(shared, /paused=1/)
+  await page.close()
+  downloads.length = 0
+  page = await context.newPage()
+  await page.goto(shared)
+  assert.equal((await ready()).builds, 0)
+  assert.deepEqual(downloads, [])
+  assert.equal(await page.getAttribute('#pause', 'aria-label'), 'Play traffic')
+  await page.click('#place')
+  await page.fill('#pin', '90.1, -2')
+  await page.press('#pin', 'Enter')
+  assert.ok(await page.isVisible('#invalid'))
+  await page.fill('#pin', '21.0409775, 105.7926')
+  await page.press('#pin', 'Enter')
+  assert.equal((await ready()).builds, 4)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.click('#place')
+  await page.click('[data-city="1"]')
+  const bangkok = await ready()
+  assert.ok(bangkok.vehicles > 0)
+  assert.equal(await page.isChecked('#left'), true)
+  if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT })
+  await page.click('#preferences')
+  await page.click('#clear')
+  await page.getByText('Saved maps cleared').waitFor()
+  await page.reload()
+  assert.equal((await ready()).builds, 16)
+  if (process.env.BEND_FIXTURE) {
+    await context.route('https://map.test/interpreter?*', (route) =>
+      route.fulfill({
+        path: process.env.BEND_FIXTURE,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    )
+    await page.goto(url + '?lat=44.045&lon=-121.314&paused=1')
+    const bend = await ready()
+    assert.ok(bend.routes > 0 && bend.vehicles > 0 && bend.buildings > 0)
+    await context.route('https://map.test/interpreter?*', (route) =>
+      route.fulfill({ json: { elements: [] }, headers: { 'access-control-allow-origin': '*' } }),
+    )
+    await page.goto(url + '?lat=0&lon=0')
+    const empty = await ready()
+    assert.equal(empty.segments, 0)
+    assert.equal(empty.vehicles, 0)
+    assert.match(await page.innerText('#notice'), /No drivable/)
+  } else if (!process.env.VITE_MAP_ENDPOINT) {
+    await page.goto(url + '?lat=0&lon=0')
+    await page.getByText(/This build covers Hanoi/).waitFor()
+    assert.ok(await page.isVisible('#retry'))
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser.close()
+  server.httpServer.closeAllConnections()
+  await server.close()
+}
