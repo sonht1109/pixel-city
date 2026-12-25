@@ -16,6 +16,7 @@
     "@fontsource-variable/outfit": "^5.3.1",
     "@rapideditor/country-coder": "^6.0.0",
     "idb-keyval": "^6.3.0",
+    "lineclip": "^1.1.5",
     "lucide": "^1.96.0",
     "three": "^0.188.0"
   },

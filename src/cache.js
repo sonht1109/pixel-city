@@ -6,11 +6,11 @@ export const TILE_MEMORY_LIMIT = 96
 export const TILE_DISK_LIMIT = 400
 export const CHUNK_MEMORY_LIMIT = 64
 export const CHUNK_DISK_LIMIT = 200
-export const chunkVersion = 1
+export const chunkVersion = 2
 
 export function tileKey(region, tile, source, version = generator) {
   const scope = region.pack
-    ? ['pack', region.pack.id, region.pack.date].join('/')
+    ? ['pack', region.pack.id, region.pack.date, region.pack.version ?? 1].join('/')
     : (region.sample?.id ??
       ['grid', source || 'osm', region.zone ?? `${region.lat},${region.lon}`].join('/'))
   return [version, scope, tile.id].join(':')

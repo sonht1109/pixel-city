@@ -1,26 +1,20 @@
+import { splitWater, waterAreas } from './water.js'
+
 export const samples = [
   {
-    id: 'hanoi',
-    name: 'Hanoi, Vietnam',
-    lat: 21.0409775,
-    lon: 105.7901997,
+    id: 'hoan-kiem',
+    name: 'Hoàn Kiếm Lake, Hanoi',
+    lat: 21.027843412445435,
+    lon: 105.85230032633304,
     left: false,
     regionCodes: ['VN', '035'],
-  },
-  {
-    id: 'bangkok',
-    name: 'Bangkok, Thailand',
-    lat: 13.7246073,
-    lon: 100.5386843,
-    left: true,
-    regionCodes: ['TH', '035'],
   },
 ]
 export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 9
+export const generator = 10
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -89,7 +83,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -183,7 +177,10 @@ export function sliceChunks(data, region, chunks) {
   const result = new Map()
   for (const box of boxes) {
     const ids = new Set(box.trees)
-    for (const [, refs] of box.ways) for (const ref of refs) ids.add(ref)
+    for (const [, refs, , holes] of box.ways) {
+      for (const ref of refs) ids.add(ref)
+      if (holes) for (const ring of holes) for (const ref of ring) ids.add(ref)
+    }
     for (const turn of box.turns) if (!Array.isArray(turn[1])) ids.add(turn[1])
     const nodes = {}
     for (const id of ids) {
@@ -198,16 +195,33 @@ export function decode(elements) {
   const nodes = {},
     ways = [],
     turns = []
+  const wayNodes = new Map(),
+    lakes = []
   for (const e of elements) {
     const tags = e.tags || {}
     if (e.type === 'node') nodes[e.id] = [e.lat, e.lon, tags.highway || tags.natural]
-    if (e.type === 'way' && e.tags) ways.push([e.id, e.nodes, tags])
+    if (e.type === 'way') wayNodes.set(e.id, e.nodes)
+    if (e.type === 'relation' && tags.type === 'multipolygon' && tags.natural === 'water')
+      lakes.push(e)
     if (e.type === 'relation' && tags.restriction) {
       const m = Object.fromEntries(e.members.map((v) => [v.role, v]))
       const via = e.members.filter((m) => m.role === 'via' && m.type === 'way').map((m) => m.ref)
       if (m.from && m.to && m.via)
         turns.push([m.from.ref, via.length ? via : m.via.ref, m.to.ref, tags.restriction])
     }
+  }
+  const shores = new Set()
+  for (const lake of lakes) {
+    const areas = waterAreas(lake, wayNodes, nodes)
+    if (!areas.length) continue
+    ways.push(...areas)
+    for (const m of lake.members) if (m.type === 'way' && m.role !== 'inner') shores.add(m.ref)
+  }
+  for (const e of elements) {
+    if (e.type !== 'way' || !e.tags) continue
+    // A second fill from a tagged outer way would cover the islands.
+    if (shores.has(e.id) && e.tags.natural === 'water') continue
+    ways.push([e.id, e.nodes, e.tags])
   }
   return { nodes, ways, turns }
 }
@@ -378,8 +392,12 @@ export function placeName(data, region) {
 
 export function splitMap(data, region, missing) {
   const buckets = new Map(
-    missing.map((t) => [t.id, { roads: [], shapes: [], trees: [], turns: [] }]),
+    missing.map((t) => [t.id, { roads: [], shapes: [], trees: [], turns: [], water: [] }]),
   )
+  const waterTiles = missing.map(({ id, i, j }) => ({
+    bounds: [i * size, j * size, (i + 1) * size, (j + 1) * size],
+    water: buckets.get(id).water,
+  }))
   const bucket = (x, z) => buckets.get(Math.floor(x / size) + ',' + Math.floor(z / size))
   const points = new Map()
   for (const [id, [lat, lon, tag]] of Object.entries(data.nodes)) {
@@ -416,7 +434,7 @@ export function splitMap(data, region, missing) {
     }
     return hit
   }
-  for (const [id, refs, tags] of data.ways) {
+  for (const [id, refs, tags, innerRings] of data.ways) {
     if (refs.length < 2 || tags.tunnel === 'yes') continue
     // A building's layer orders overlaps and can be negative even for a tower.
     const isPart = !!(tags['building:part'] && tags['building:part'] !== 'no')
@@ -429,6 +447,13 @@ export function splitMap(data, region, missing) {
     if (closed && (!tags.highway || tags.area === 'yes' || building)) {
       path.pop()
       if (path.length < 3) continue
+      if (tags.natural === 'water' && !building) {
+        const holes = (innerRings || []).map((ring) =>
+          ring.slice(0, -1).map((ref) => points.get(ref)),
+        )
+        if (!holes.some((ring) => ring.some((p) => !p))) splitWater(path, holes, waterTiles)
+        continue
+      }
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
       const shape = { id, path, tags, x, z }

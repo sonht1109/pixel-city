@@ -235,7 +235,7 @@ async function load(next, camera, push = false) {
   worker.postMessage({ type: 'cancel' })
   document.querySelectorAll('.menu').forEach(close)
   const target = locate(next)
-  const local = target.sample ?? samples.find((s) => s.id === target.pack?.id)
+  const local = target.sample ?? target.pack
   pending = {
     next,
     camera,

@@ -464,11 +464,11 @@ export class View {
     this.region = region
     for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
-    this.defaultPitch = region.sample?.id === 'bangkok' ? 0.93 : 0.72
+    this.defaultPitch = 0.72
     this.cam = {
       x: 0,
       z: 0,
-      rotation: region.sample?.id === 'bangkok' ? 1.51 : -0.62,
+      rotation: -0.62,
       pitch: this.defaultPitch,
       zoom: 1,
       ...camera,

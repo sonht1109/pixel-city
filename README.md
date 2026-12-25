@@ -2,7 +2,7 @@
 
 **Paste a latitude and longitude. Watch your neighborhood come to life in 3D pixel art.**
 
-![Pixel City's 3D view of Hanoi with cars and motorbikes approaching intersections and simulated traffic set to 90%](https://cdn.jsdelivr.net/gh/sonht1109/pixel-city@097763ebf88152855725ebae6223753eaf3f626e/docs/hanoi.png)
+![Hoàn Kiếm Lake in Pixel City with a pin on Turtle Isle](docs/hanoi.png)
 
 [Run the prototype](#run-the-prototype) · [Map coverage](#build-and-map-coverage) · [Run the checks](#checks)
 
@@ -10,10 +10,10 @@
 
 ### 1. Explore a neighborhood
 
-- [x] Generate 3D streets, buildings, trees and water from OpenStreetMap for the Hanoi and Bangkok samples.
+- [x] Generate 3D streets, buildings, trees and water from OpenStreetMap for Hoàn Kiếm Lake in Hanoi.
 - [x] Pan, zoom and rotate the map on desktop and touchscreens.
 - [x] Share a link that restores the pin, camera, traffic demand, driving side and pause state.
-- [x] Compare intersections and building footprints in both samples with the [source extracts](#checks).
+- [x] Compare intersections and building footprints in the sample with the [source extract](#checks).
 - [ ] Ask residents which streets they recognize.
 
 ### 2. Simulate Level 2 traffic
@@ -30,7 +30,7 @@
 - [x] Reuse 12 of 16 tiles when the view shifts by one tile.
 - [ ] [Benchmark cold and cached loads](#performance-targets) on laptops and phones.
 
-### 4. Explore beyond the samples
+### 4. Explore beyond the sample
 
 - [x] Accept coordinates and full map links, load optional city packs and fetch other areas from a configured map provider.
 - [x] Let users cancel a lookup or retry a failed request without losing the previous view.
@@ -42,7 +42,8 @@
 - [x] Fetch arbitrary coordinates on demand from the public Overpass API in `npm run dev` and `npm run build:demo`.
 - [x] Fall back across public Overpass mirrors automatically when the primary instance is busy or times out.
 - [x] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
-- [ ] Support `type=multipolygon` relations for courtyards, large buildings, lakes and wide rivers, and enforce geometry budgets for dense city centers.
+- [x] Render water multipolygons with islands across tile boundaries.
+- [ ] Support `type=multipolygon` relations for courtyards and large buildings, and enforce geometry budgets for dense city centers.
 - [ ] Add place name and address search (geocoding) so you can jump anywhere without pasting decimal coordinates.
 - [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
 - [ ] *(If opened to public traffic later)* Self-host a worldwide OSM backend behind a Cloudflare Worker + R2 edge cache instead of relying on public Overpass.
@@ -56,7 +57,7 @@
 
 ## Run the prototype
 
-Use Node.js 24 and a WebGL 2 browser. The two sample neighborhoods ship with the project.
+Use Node.js 24 and a WebGL 2 browser. The project includes one sample centered on Turtle Isle in Hoàn Kiếm Lake, Hanoi.
 
 ```sh
 npm ci
@@ -67,7 +68,7 @@ Open the URL printed by Vite. To share a built preview on your network, use `npm
 
 Select **Search** next to the city name, paste a latitude and longitude such as `21.0285, 105.8542`, then press **Go** or Enter. On mobile, tap the magnifying glass. You can also paste a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link that contains decimal coordinates. The browser reads coordinates directly from the text. Short links and street addresses need to be expanded to coordinates first.
 
-The form shows whether the pin is covered locally. During a new search the previous scene stays available until map data arrives. **Cancel** stops a pending lookup. **Retry** repeats a failed lookup. For a direct link use `/?lat=13.7246073&lon=100.5386843`.
+The form shows whether the pin is covered locally. During a new search the previous scene stays available until map data arrives. **Cancel** stops a pending lookup. **Retry** repeats a failed lookup. For a direct link use `/?lat=21.027843412445435&lon=105.85230032633304`.
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
@@ -77,14 +78,16 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
-All builds include two sample areas extending about 370 metres from each sample center. Optional local packs extend coverage across central Hanoi and Bangkok. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The demo packs cover about 11.4 km in each direction from each sample center, allowing room for the routing buffer.
+All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The demo packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
 
 - For occasional personal testing use `npm run dev`, or `npm run build:demo` followed by `npm run preview`. Outside local coverage, these modes send the requested bounding box to VK Maps and fall back to Private.coffee. See the [public Overpass instance list](https://wiki.openstreetmap.org/wiki/Overpass_API#Instances_with_global_data_coverage) for usage policies.
-- For a public site use `npm run build`. Set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. Without it this build serves only local coverage. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes and restriction relations. Use a CORS-enabled service or a same-origin path starting with a slash.
+- For a public site use `npm run build`. Set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. Without it this build serves only local coverage. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes, restriction relations and water multipolygons with their member ways. Use a CORS-enabled service or a same-origin path starting with a slash.
 
 You can set multiple providers with a comma-separated list such as `VITE_MAP_ENDPOINT=/osm/primary,/osm/backup`. Configured providers replace the public defaults. The worker tries the last successful provider first. If the full query times out and no provider succeeds, the worker can split the missing chunks into two smaller requests. It caches each completed half so Retry can reuse it. The network budget for the whole operation is 45 seconds.
 
 The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
+
+For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
@@ -117,17 +120,17 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The [map tests](tests/map-fidelity.test.js) compare the positions and connecting streets of intersections in each central 500 × 500 m neighborhood with the bundled OpenStreetMap extracts. They also check every closed building outline in the full 16-tile window, including the buffer. Hanoi has 128 intersections and 2,247 building footprints. Bangkok has 144 intersections and 1,004 footprints.
+The [map tests](tests/map-fidelity.test.js) compare the positions and connecting streets of intersections in the central 500 × 500 m neighborhood with the bundled OpenStreetMap extract. They also check every closed building outline in the full 16-tile window, including the buffer. The sample has 22 intersections and 1,905 building footprints. The [water tests](tests/water.test.js) check the lake, both islands and a split shoreline across cached chunks.
 
 The [Mekong Delta fixture](tests/fixtures/mekong.json) covers `10.11, 105.49` in Vietnam. It contains two residential streets, a canal and no buildings. The tests check each generated segment against its source way and verify that routes stay on the correct bank. To replay this fixture offline in Chromium and check the sparse coverage notice on both a fresh load and a cached visit, run `VITE_MAP_ENDPOINT=https://map.test/interpreter npm run test:browser`. The browser test intercepts that URL. Use the test endpoint only for this check.
 
-The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle and walker footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
+The rush-hour test runs the sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle and walker footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
 
-Across 8 [rush-hour runs](tests/rush-hour.mjs), all 5,031 vehicles finished their trips, including 201 buses. The runs included 64,933 walker crossings. No vehicle overlapped another vehicle or a walker. The two custom pins were in Hanoi and Bangkok. The custom Bangkok pin has no route for buses. The Bend pin has not been run since buses and walkers were added.
+Before the sample change, across 8 [rush-hour runs](tests/rush-hour.mjs), all 5,031 vehicles finished their trips, including 201 buses. The runs included 64,933 walker crossings. No vehicle overlapped another vehicle or a walker. The two custom pins were in Hanoi and Bangkok. The custom Bangkok pin has no route for buses. The Bend pin has not been run since buses and walkers were added.
 
 | Seed | Demand | Locations |
 | --- | --- | --- |
-| 721 | 100% | Both samples and both custom pins |
+| 721 | 100% | Both original samples and both custom pins |
 | 42 | 100% | Both custom pins |
 | 123 | 60% | Both custom pins |
 
@@ -139,7 +142,7 @@ TEST_PACKS=1 npm run test:rush -- bangkok-pack
 BEND_FIXTURE=/path/to/bend.json SEED=123 DEMAND=60 npm run test:rush -- bend
 ```
 
-The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, switches to Bangkok on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
+The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, returns to the lake on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
 
 Inspect `window.pixelCityStats` for first street and traffic render submission times in milliseconds, feature counts and tile builds. These timings include worker and main thread preparation, and exclude the initial page download and GPU completion.
 
@@ -149,17 +152,16 @@ On a modern laptop, aim for moving traffic within 3–8 seconds on a cold load a
 
 ### Recreate the sample data
 
-[Source files, dates and attribution](public/data/README.txt) accompany the downloadable [Hanoi](public/data/hanoi.json) and [Bangkok](public/data/bangkok.json) databases. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Download the two Geofabrik PBFs listed there outside the repository. In a Python virtual environment run the following commands from the repository root.
+[Source files, dates and attribution](public/data/README.txt) accompany the downloadable [Hoàn Kiếm Lake extract](public/data/hoan-kiem.json). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Download the Vietnam Geofabrik PBF listed there outside the repository. In a Python virtual environment run the following commands from the repository root.
 
 ```sh
 python -m pip install osmium==4.4.0
-python scripts/extract.py hanoi /path/to/vietnam-261224.osm.pbf
-python scripts/extract.py bangkok /path/to/thailand-261224.osm.pbf
+python scripts/extract.py hoan-kiem /path/to/vietnam-261224.osm.pbf
 ```
 
 The rural test fixture uses the same Vietnam source and license. It stores ways `225076254`, `225076255` and `225077909` with their referenced nodes in Overpass JSON format.
 
-To build the optional city packs from the same downloads, run both commands before starting Vite or building the site.
+To rebuild the optional city packs with water relations, download the corresponding Vietnam or Thailand PBF and run the matching command before starting Vite or building the site.
 
 ```sh
 python scripts/extract.py hanoi /path/to/vietnam-261224.osm.pbf --pack
@@ -172,13 +174,13 @@ Update the source notices and the revision in `src/map.js` when replacing these 
 
 ## Original concept and goals
 
-Imagine opening `21.0409775, 105.7901997` in Hanoi. The street outside Lâm Viên appears, buildings rise around it, and motorbikes queue behind a bus. Drag the traffic slider toward rush hour and watch the queue stretch back through the next block. Share the view with a friend or reopen it tomorrow without rebuilding the neighborhood.
+Imagine opening `21.027843412445435, 105.85230032633304` in Hanoi. Hoàn Kiếm Lake appears, buildings rise along its shore, and motorbikes queue behind a bus. Drag the traffic slider toward rush hour and watch the queue stretch back through the next block. Share the view with a friend or reopen it tomorrow without rebuilding the neighborhood.
 
 The first release should answer two questions. Can people recognize their own street? Can they see how a decision at one junction affects traffic down the road?
 
 ## First session
 
-1. Paste decimal coordinates, choose a sample location, or open a link such as `/?lat=13.7246073&lon=100.5386843`. Validate the point before requesting data.
+1. Paste decimal coordinates, choose a sample location, or open a link such as `/?lat=21.027843412445435&lon=105.85230032633304`. Validate the point before requesting data.
 2. Start with a **500 × 500 metre** window around the pin. Show the nearest streets first, then add buildings, trees and traffic. Keep the camera usable while details load.
 3. Pan, zoom and rotate an angled orthographic view. Use a limited palette, crisp pixel edges, stepped roofs and simple windows. Preserve the bends in the roads and the shapes of the blocks.
 4. Pause the simulation or adjust traffic from quiet to rush hour. Keep **Simulated traffic** visible. A shared link restores the place, camera and traffic setting. Each visitor runs their own simulation.
@@ -202,7 +204,7 @@ The [junction tests](tests/city.test.js) use a fixed seed to check that cars sto
 
 - **Cloudflare Pages** serves the static app. Three.js draws the scene in the browser using batched scenery and instanced vehicles. A Web Worker prepares geometry and road data away from the UI thread.
 - **OpenStreetMap** supplies buildings, streets, parks and water. Use mapped heights or floor counts when present. Estimate missing heights consistently from building type and footprint. Link [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) in the map and document data sources, dates and ODbL obligations alongside distributed data.
-- **Start with two small extracts** from [Geofabrik](https://download.geofabrik.de/asia.html) for repeatable tests. For arbitrary coordinates, choose a source that permits browser access and caching and preserves road connectivity and restrictions. Test those fields before committing to a provider. The [public Overpass service](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) is unsuitable as the production backend.
+- **Start with a small extract** from [Geofabrik](https://download.geofabrik.de/asia.html) for repeatable tests. For arbitrary coordinates, choose a source that permits browser access and caching and preserves road connectivity and restrictions. Test those fields before committing to a provider. The [public Overpass service](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) is unsuitable as the production backend.
 - **No dedicated app server for the prototype.** If popular places justify sharing generated tiles, publish trusted, versioned builds to [Cloudflare R2](https://developers.cloudflare.com/r2/buckets/public-buckets/) behind a custom domain. A Cloudflare Worker can coordinate on-demand builds later. Keep large regional extracts off [Pages](https://developers.cloudflare.com/pages/platform/limits/).
 
 ## Revisit without regenerating

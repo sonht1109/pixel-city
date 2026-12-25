@@ -17,7 +17,7 @@ const sources = new Map()
 let mirror = 0
 
 async function readChunk(pack, cell, signal) {
-  const url = `/packs.local/${pack.id}/${cell}.json.gz?v=${encodeURIComponent(pack.date)}`
+  const url = `/packs.local/${pack.id}/${cell}.json.gz?v=${encodeURIComponent(pack.date)}-${pack.version ?? 1}`
   const res = await fetch(url, { signal })
   if (!res.ok) throw Error('Local map data could not be loaded. Please retry.')
   const bytes = new Uint8Array(await res.arrayBuffer())
@@ -46,7 +46,7 @@ async function remoteSource(region, missing, signal, send) {
       return combineChunks(items.map((item) => item.hit.data))
     }
     throw Error(
-      'This build covers Hanoi and Bangkok. Choose a sample or configure a map provider for other places.',
+      'This location is outside local coverage. Choose Hoàn Kiếm Lake or configure a map provider.',
     )
   }
 

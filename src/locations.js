@@ -1,4 +1,4 @@
-import { area, metres, parsePin, samples, size } from './map.js'
+import { area, metres, parsePin, size } from './map.js'
 
 const packs = typeof __PIXEL_PACKS__ === 'undefined' ? [] : __PIXEL_PACKS__
 
@@ -46,9 +46,7 @@ export function locate(pin, available = packs) {
 }
 
 export function displayLocation(region) {
-  return (
-    region.sample?.name || samples.find((s) => s.id === region.pack?.id)?.name || 'Custom location'
-  )
+  return region.sample?.name || region.pack?.name || 'Custom location'
 }
 
 export function packCells(pack, tiles) {

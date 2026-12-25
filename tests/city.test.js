@@ -332,7 +332,7 @@ for (const pin of samples)
 test('a shift reuses 12 tiles, generator changes force misses, eviction keeps recent entries', async () => {
   const cache = new TileCache()
   const region = area(samples[0]),
-    shifted = area({ ...samples[0], lon: 105.7926 })
+    shifted = area({ ...samples[0], lon: samples[0].lon + 250 / region.dx })
   for (const tile of region.tiles) await cache.write(tileKey(region, tile), tile)
   let hits = 0
   for (const tile of shifted.tiles) {

@@ -102,7 +102,7 @@ function checkBodies(sim, walkers) {
 const pins = [...samples]
 if (process.env.TEST_PACKS === '1') {
   pins.push(
-    { id: 'hanoi-pack', pack: 'hanoi', lat: 21.0285, lon: 105.8542, left: false },
+    { id: 'hanoi-pack', pack: 'hanoi', lat: 21.036, lon: 105.8542, left: false },
     { id: 'bangkok-pack', pack: 'bangkok', lat: 13.7467, lon: 100.5328, left: true },
   )
 }

@@ -54,10 +54,17 @@ test('accept decimal pins and full map links, preferring a selected marker over 
 })
 
 test('pack coverage includes the buffer and has a separate revisioned cache', () => {
-  const pack = { ...samples[0], date: '2026-12-24', scale: 1000, radius: 12 }
-  const pin = { lat: 21.0285, lon: 105.8542 }
+  const pack = {
+    id: 'hanoi',
+    lat: 21.0409775,
+    lon: 105.7901997,
+    date: '2026-12-24',
+    scale: 1000,
+    radius: 12,
+  }
+  const pin = { lat: 21.036, lon: 105.8542 }
   const target = locate(pin, [pack])
-  assert.equal(locate(samples[0], [pack]).sample.id, 'hanoi')
+  assert.equal(locate(samples[0], [pack]).sample.id, 'hoan-kiem')
   assert.equal(target.pack.id, 'hanoi')
   assert.equal(target.z, (pack.lat - pin.lat) * metres)
   assert.equal(locate({ lat: pack.lat + 11900 / metres, lon: pack.lon }, [pack]).pack, undefined)

@@ -584,7 +584,7 @@ function inside(x, z, path) {
   }
   return hit
 }
-export function scenery({ shapes, trees, roads = [] }) {
+export function scenery({ shapes, trees, roads = [], water = [] }) {
   const solid = new Mesh(),
     facades = {
       facade: new Mesh(),
@@ -594,6 +594,18 @@ export function scenery({ shapes, trees, roads = [] }) {
     },
     boxes = [],
     buildings = []
+  // Each clipped triangle is convex. Reverse winding for the upward face.
+  for (const polygon of water) {
+    const vertices = polygon.map(([x, z]) => [x, 0.06, z])
+    for (let i = 2; i < vertices.length; i++) {
+      const a = vertices[0],
+        b = vertices[i],
+        c = vertices[i - 1]
+      // Clipping through a vertex can leave a zero-area triangle.
+      if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 1e-7)
+        solid.tri(a, b, c, 0x60c8e8)
+    }
+  }
   const elevated = roads.filter(isBridgeSegment)
   for (const p of trees) {
     if (nearSegments(p.x, p.z, elevated, 4)) continue

@@ -10,7 +10,7 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
     target.mkdir(parents=True, exist_ok=True)
     dx = 111320 * math.cos(math.radians(lat))
     scale = 1000
-    meta = dict(id=city, date=date, lat=lat, lon=lon, radius=radius, scale=scale)
+    meta = dict(id=city, date=date, version=2, lat=lat, lon=lon, radius=radius, scale=scale)
 
     def cell(n):
         y, x = nodes[n][:2]
@@ -42,6 +42,11 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
             x = sum(nodes[n][1]-lon for n in refs[:-1])*dx/count
             z = sum(lat-nodes[n][0] for n in refs[:-1])*111320/count
             covered.add((math.floor(x/scale),math.floor(z/scale)))
+        # Water can fill an entire chunk without a shoreline in that chunk.
+        if way[2].get('natural') == 'water' and covered:
+            xs, zs = zip(*covered)
+            covered.update((x, z) for x in range(max(-radius, min(xs)), min(radius, max(xs)+1))
+                           for z in range(max(-radius, min(zs)), min(radius, max(zs)+1)))
         for key in covered:
             if key in cells:
                 cells[key]['ways'].append(way)
@@ -49,7 +54,7 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
     incoming = {t[0] for t in turns if isinstance(t[1], list)}
     way_cells = {}
     for key, chunk in cells.items():
-        for way, _, _ in chunk['ways']:
+        for way, *_ in chunk['ways']:
             if way in incoming:
                 way_cells.setdefault(way, []).append(key)
     for turn in turns:
@@ -60,8 +65,11 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
 
     for (x,z), chunk in cells.items():
         ids = set(chunk.pop('trees'))
-        for _, refs, _ in chunk['ways']:
-            ids.update(refs)
+        for way in chunk['ways']:
+            ids.update(way[1])
+            if len(way) > 3:
+                for ring in way[3]:
+                    ids.update(ring)
         chunk['nodes'] = {n:nodes[n] for n in ids}
         payload = json.dumps(chunk, separators=(',',':'), ensure_ascii=False).encode()
         (target / f'{x}_{z}.json.gz').write_bytes(gzip.compress(payload, compresslevel=4, mtime=0))
