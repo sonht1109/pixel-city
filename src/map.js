@@ -4,7 +4,7 @@ export const samples = [
 ]
 export const size = 250
 export const revision = '2026-12-24'
-export const generator = 4
+export const generator = 5
 export const boundary = 455
 export const metres = 111320
 
@@ -171,7 +171,10 @@ export function splitMap(data, region, missing) {
     } else if (via) bucket(via.x, via.z)?.turns.push(turn)
   }
   for (const [id, refs, tags] of data.ways) {
-    if (refs.length < 2 || tags.tunnel === 'yes' || +tags.layer < 0) continue
+    if (refs.length < 2 || tags.tunnel === 'yes') continue
+    // A building's layer orders overlaps and can be negative even for a tower.
+    const building = tags.building && tags.building !== 'no'
+    if (building ? tags.location === 'underground' : +tags.layer < 0) continue
     const path = refs.map((n) => points.get(n))
     if (path.some((p) => !p)) continue
     const closed = refs[0] === refs.at(-1)

@@ -13,7 +13,8 @@
 - [x] Generate 3D streets, buildings, trees and water from OpenStreetMap for the Hanoi and Bangkok samples.
 - [x] Pan, zoom and rotate the map on desktop and touchscreens.
 - [x] Share a link that restores the pin, camera, traffic demand, driving side and pause state.
-- [ ] Compare intersections and building footprints with the source maps and ask residents which streets they recognize.
+- [x] Compare intersections and building footprints in both samples with the [source extracts](#checks).
+- [ ] Ask residents which streets they recognize.
 
 ### 2. Simulate Level 2 traffic
 
@@ -34,7 +35,7 @@
 - [x] Accept coordinates and full map links, load optional city packs and fetch other areas from a configured map provider.
 - [x] Let users cancel a lookup or retry a failed request without losing the previous view.
 - [x] Test dense city centers, a saved response from Bend, Oregon, and an area with no drivable roads.
-- [ ] Test a rural location with sparse roads and check that the app shows only mapped streets.
+- [x] Check that the [rural Mekong Delta test](tests/map-fidelity.test.js) shows only mapped streets and keeps traffic on each bank of the canal.
 - [ ] Validate a production map provider for coverage, road connectivity, turn restrictions and caching permissions.
 
 ### Later ideas
@@ -92,6 +93,10 @@ npx playwright install chromium
 npm run test:browser
 ```
 
+The [map tests](tests/map-fidelity.test.js) compare the positions and connecting streets of intersections in each central 500 × 500 m neighborhood with the bundled OpenStreetMap extracts. They also check every closed building outline in the full 16-tile window, including the buffer. Hanoi has 128 intersections and 2,247 building footprints. Bangkok has 144 intersections and 1,004 footprints.
+
+The [Mekong Delta fixture](tests/fixtures/mekong.json) covers `10.11, 105.49` in Vietnam. It contains two residential streets, a canal and no buildings. The tests check each generated segment against its source way and verify that routes stay on the correct bank. To replay this fixture offline in Chromium and check the sparse coverage notice on both a fresh load and a cached visit, run `VITE_MAP_ENDPOINT=https://map.test/interpreter npm run test:browser`. The browser test intercepts that URL. Use the test endpoint only for this check.
+
 The rush-hour test runs each sample for 30 simulated minutes at maximum demand with seed 721. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires every admitted vehicle to finish within an hour of disabling arrivals.
 
 Across 11 [rush-hour runs](tests/rush-hour.mjs), all 7,512 vehicles finished their trips with no overlaps detected. The three custom pins were in Hanoi, Bangkok and Bend.
@@ -127,6 +132,8 @@ python -m pip install osmium==4.4.0
 python scripts/extract.py hanoi /path/to/vietnam-261224.osm.pbf
 python scripts/extract.py bangkok /path/to/thailand-261224.osm.pbf
 ```
+
+The rural test fixture uses the same Vietnam source and license. It stores ways `225076254`, `225076255` and `225077909` with their referenced nodes in Overpass JSON format.
 
 To build the optional city packs from the same downloads, run both commands before starting Vite or building the site.
 

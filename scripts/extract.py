@@ -34,6 +34,8 @@ for item in reader:
         if not any(abs(n.lat-lat)*111320 < extent and abs(n.lon-lon)*dx < extent for n in item.nodes):
             continue
         tags = {k:v for k,v in item.tags if k in fields}
+        if 'building' in tags and 'location' in item.tags:
+            tags['location'] = item.tags['location']
         if not any(k in tags for k in ('highway','building','leisure','natural','landuse','waterway')) and tags.get('amenity') != 'parking':
             continue
         ways.append([item.id, [n.ref for n in item.nodes], tags])

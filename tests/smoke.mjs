@@ -81,6 +81,30 @@ try {
     assert.equal((await ready()).builds, 0)
     assert.equal(await page.isChecked('#left'), false)
   }
+  if (process.env.VITE_MAP_ENDPOINT === 'https://map.test/interpreter') {
+    let requests = 0
+    await context.route('https://map.test/interpreter?*', (route) => {
+      requests++
+      return route.fulfill({
+        path: 'tests/fixtures/mekong.json',
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+      })
+    })
+    await search('10.11, 105.49')
+    for (const builds of [16, 0]) {
+      if (!builds) await page.reload()
+      const rural = await ready()
+      assert.equal(rural.source, 'remote')
+      assert.equal(rural.builds, builds)
+      assert.equal(rural.segments, 60) // 42 street and 18 canal segments
+      assert.equal(rural.buildings, 0)
+      assert.ok(rural.routes > 0 && rural.vehicles > 0)
+      assert.match(await page.innerText('#notice'), /Few buildings are mapped/)
+      assert.equal(requests, 1)
+    }
+    await context.unroute('https://map.test/interpreter?*')
+  }
   if (process.env.BEND_FIXTURE) {
     const current = page.url()
     await context.route('https://map.test/interpreter?*', (route) =>
