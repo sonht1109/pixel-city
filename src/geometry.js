@@ -717,6 +717,7 @@ export function scenery({
   trees,
   roads = [],
   water = [],
+  ground = [],
   approaches = [],
   nearby = roads,
 }) {
@@ -730,17 +731,19 @@ export function scenery({
     boxes = [],
     buildings = []
   // Each clipped triangle is convex. Reverse winding for the upward face.
-  for (const polygon of water) {
-    const vertices = polygon.map(([x, z]) => [x, 0.06, z])
+  function fill(polygon, y, color) {
+    const vertices = polygon.map(([x, z]) => [x, y, z])
     for (let i = 2; i < vertices.length; i++) {
       const a = vertices[0],
         b = vertices[i],
         c = vertices[i - 1]
       // Clipping through a vertex can leave a zero-area triangle.
       if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 1e-7)
-        solid.tri(a, b, c, 0x60c8e8)
+        solid.tri(a, b, c, color)
     }
   }
+  for (const polygon of water) fill(polygon, 0.06, 0x60c8e8)
+  for (const { polygon, style } of ground) fill(polygon, style.y, style.color)
   const clearances = roads.filter(isBridgeSegment).concat(approaches)
   const streetsAtGrade = nearby.filter((r) => r.base && !r.level && !isBridgeSegment(r))
   for (const p of trees) {
@@ -748,43 +751,42 @@ export function scenery({
     tree(boxes, p.x, p.z, rng(p.id))
   }
 
+  // Sample a fixed grid in projected coordinates. Clipped pieces share one
+  // candidate per cell, even on distant tiles and after independent rebuilds.
+  if (ground.some(({ style }) => style.trees)) {
+    const cover = new Map()
+    for (const { polygon, style } of ground) {
+      const path = polygon.map(([x, z]) => ({ x, z }))
+      const xs = polygon.map((p) => p[0]),
+        zs = polygon.map((p) => p[1])
+      const maxX = Math.max(...xs),
+        maxZ = Math.max(...zs)
+      for (let u = Math.floor(Math.min(...xs) / 10) * 10; u < maxX; u += 10)
+        for (let v = Math.floor(Math.min(...zs) / 10) * 10; v < maxZ; v += 10) {
+          const key = u + ',' + v
+          if (cover.get(key)?.style.y >= style.y) continue
+          const seed = Math.imul(u, 73856093) ^ Math.imul(v, 19349663)
+          const random = rng(seed)
+          const x = u + random() * 10,
+            z = v + random() * 10
+          if (inside(x, z, path)) cover.set(key, { x, z, style, seed })
+        }
+    }
+    for (const { x, z, style, seed } of cover.values()) {
+      if (
+        !style.trees ||
+        nearSegments(x, z, clearances, 4) ||
+        nearSegments(x, z, streetsAtGrade, 1.6)
+      )
+        continue
+      tree(boxes, x, z, rng(seed))
+    }
+  }
   const outlines = []
   const parts = []
   for (const shape of shapes) {
     const { id, path, tags: t } = shape
     const isPart = !!(t['building:part'] && t['building:part'] !== 'no')
-    const isBuilding = !!(t.building && t.building !== 'no')
-    if (!isBuilding && !isPart) {
-      const random = rng(id)
-      const water = t.natural === 'water' || t.leisure === 'swimming_pool' || t.waterway
-      const green =
-        ['park', 'garden', 'pitch', 'playground'].includes(t.leisure) ||
-        ['grass', 'forest', 'meadow', 'recreation_ground', 'flowerbed'].includes(t.landuse) ||
-        ['scrub', 'wood', 'grassland'].includes(t.natural)
-      if (water) solid.polygon(path, 0.06, 0x60c8e8)
-      else if (green) {
-        solid.polygon(path, 0.035, t.leisure === 'pitch' ? 0x7dcb8f : 0x9bd96c)
-        if (t.leisure === 'pitch') continue
-        const xs = path.map((p) => p.x),
-          zs = path.map((p) => p.z)
-        const x1 = Math.max(-1200, Math.min(...xs)),
-          z1 = Math.max(-1200, Math.min(...zs))
-        const x2 = Math.min(1200, Math.max(...xs)),
-          z2 = Math.min(1200, Math.max(...zs))
-        for (let u = x1; u < x2; u += 10)
-          for (let v = z1; v < z2; v += 10) {
-            const tx = u + random() * 9,
-              tz = v + random() * 9
-            if (
-              inside(tx, tz, path) &&
-              !nearSegments(tx, tz, clearances, 4) &&
-              !nearSegments(tx, tz, streetsAtGrade, 1.6)
-            )
-              tree(boxes, tx, tz, random)
-          }
-      } else if (t.amenity === 'parking' || t.highway) solid.polygon(path, 0.08, 0xd4d4c6)
-      continue
-    }
     const pts = path.map((p) => ({ x: p.x, z: p.z }))
     const signedArea = ShapeUtils.area(pts.map((p) => new Vector2(p.x, p.z)))
     if (Math.abs(signedArea) < 3) continue
@@ -1128,7 +1130,9 @@ export function scenery({
     }
   }
 
+  let footprint = 0
   for (const outline of outlines) {
+    footprint += outline.area
     buildings.push({ path: outline.path, h: outline.maxH })
     if (!outline.hasParts) renderBuilding(outline)
   }
@@ -1142,6 +1146,7 @@ export function scenery({
     industrial: facades.industrial.pack(),
     boxes: new Float32Array(boxes),
     buildings,
+    footprint,
   }
 }
 

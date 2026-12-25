@@ -79,7 +79,9 @@ try {
   downloads.length = 0
   page = await context.newPage()
   await page.goto(shared)
-  assert.equal((await ready()).builds, 0)
+  const cached = await ready()
+  assert.equal(cached.builds, 0)
+  assert.equal(cached.ground, first.ground)
   assert.deepEqual(downloads, [])
   assert.equal(await page.getAttribute('#pause', 'aria-label'), 'Play traffic')
   assert.equal(await page.inputValue('#weather'), 'rain')
@@ -240,6 +242,7 @@ try {
     await search('10.11, 105.49')
     const rural = await ready()
     assert.equal(rural.source, 'remote')
+    assert.notEqual(rural.ground, first.ground)
     assert.equal(rural.segments, 60)
     assert.deepEqual(providers, ['maps.vk.com', 'overpass.private.coffee'])
   }

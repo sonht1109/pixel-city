@@ -94,7 +94,9 @@ test('remote water preserves islands through chunk storage and independent tile 
   const tile = region.tiles.find(({ i, j }) => i * 250 === region.cx && j * 250 === region.cz)
   const chunk = sliced.get(remoteChunks([tile])[0].id)
   const part = splitMap(chunk, region, [tile]).get(tile.id)
-  const { positions, indices } = scenery(part).surface
+  // The island now also has a dry ground mesh. Measure water alone.
+  assert.ok(part.ground.length)
+  const { positions, indices } = scenery({ ...part, ground: [] }).surface
   let surface = 0
   for (let i = 0; i < indices.length; i += 3) {
     const [a, b, c] = Array.from(indices.slice(i, i + 3), (k) => 3 * k)

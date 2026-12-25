@@ -73,7 +73,7 @@ export function waterAreas(relation, ways, nodes) {
 
 // Triangulate with holes before clipping. A tile edge may cut through an
 // island or split a concave lake into multiple disconnected pieces.
-export function splitWater(path, holes, tiles) {
+export function splitArea(path, holes, tiles, emit) {
   const vector = (p) => new Vector2(p.x, p.z)
   const outer = path.map(vector)
   const inner = holes.map((ring) => ring.map(vector))
@@ -86,10 +86,10 @@ export function splitWater(path, holes, tiles) {
       x1 = Math.max(a[0], b[0], c[0])
     const z0 = Math.min(a[1], b[1], c[1]),
       z1 = Math.max(a[1], b[1], c[1])
-    for (const { bounds, water } of tiles) {
+    for (const { bounds, tile } of tiles) {
       if (x1 <= bounds[0] || z1 <= bounds[1] || x0 >= bounds[2] || z0 >= bounds[3]) continue
       const clipped = lineclip.polygon(triangle, bounds)
-      if (clipped.length >= 3) water.push(clipped)
+      if (clipped.length >= 3) emit(tile, clipped)
     }
   }
 }

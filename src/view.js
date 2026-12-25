@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { loadingGround } from './ground.js'
 import { boundary, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
@@ -308,7 +309,7 @@ export class View {
     this.scene.add(this.sky, sun, sun.target, this.fill, this.fill.target)
     this.base = new T.Mesh(
       new T.PlaneGeometry(2600, 2600),
-      new T.MeshStandardMaterial({ color: 0xb8db97, roughness: 0.95, metalness: 0 }),
+      new T.MeshStandardMaterial({ color: loadingGround, roughness: 0.95, metalness: 0 }),
     )
     this.base.rotation.x = -Math.PI / 2
     this.base.receiveShadow = true
@@ -475,6 +476,7 @@ export class View {
     }
     const { cx, cz } = region
     this.aimSun()
+    this.base.material.color.setHex(loadingGround)
     this.base.position.set(cx, 0, cz)
     this.resize()
   }

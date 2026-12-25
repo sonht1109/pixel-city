@@ -20,7 +20,8 @@ import {
   Check,
   X,
 } from 'lucide'
-import { area, parsePin, samples } from './map.js'
+import { baseGround } from './ground.js'
+import { area, parsePin, samples, size } from './map.js'
 import {
   clearSearches,
   displayLocation,
@@ -321,6 +322,8 @@ function advance(dt) {
 function startTraffic() {
   const data = [...tiles.values()]
   const roads = data.flatMap((t) => t.roads)
+  const ground = baseGround(data, size)
+  view.base.material.color.setHex(ground)
   const edges = graph(
     roads,
     data.flatMap((t) => t.turns),
@@ -347,6 +350,7 @@ function startTraffic() {
   view.dirty = true
   const buildings = data.reduce((n, t) => n + t.detail.buildings.length, 0)
   Object.assign(stats, {
+    ground,
     buildings,
     segments: roads.length,
     routes: simulation.paths.length,

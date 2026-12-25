@@ -1,4 +1,5 @@
-import { splitWater, waterAreas } from './water.js'
+import { groundStyle, islandGround } from './ground.js'
+import { splitArea, waterAreas } from './water.js'
 
 export const samples = [
   {
@@ -14,7 +15,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 11
+export const generator = 12
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -83,7 +84,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -397,12 +398,21 @@ export function splitMap(data, region, missing) {
   const buckets = new Map(
     missing.map((t) => [
       t.id,
-      { roads: [], shapes: [], trees: [], turns: [], water: [], approaches, nearby: [] },
+      {
+        roads: [],
+        shapes: [],
+        trees: [],
+        turns: [],
+        water: [],
+        ground: [],
+        approaches,
+        nearby: [],
+      },
     ]),
   )
-  const waterTiles = missing.map(({ id, i, j }) => ({
+  const areaTiles = missing.map(({ id, i, j }) => ({
     bounds: [i * size, j * size, (i + 1) * size, (j + 1) * size],
-    water: buckets.get(id).water,
+    tile: buckets.get(id),
   }))
   const bucket = (x, z) => buckets.get(Math.floor(x / size) + ',' + Math.floor(z / size))
   const points = new Map()
@@ -456,11 +466,24 @@ export function splitMap(data, region, missing) {
     if (closed && (!tags.highway || tags.area === 'yes' || building)) {
       path.pop()
       if (path.length < 3) continue
-      if (tags.natural === 'water' && !building) {
+      if (!building) {
+        const ground = groundStyle(tags)
+        if (!ground) continue
         const holes = (innerRings || []).map((ring) =>
           ring.slice(0, -1).map((ref) => points.get(ref)),
         )
-        if (!holes.some((ring) => ring.some((p) => !p))) splitWater(path, holes, waterTiles)
+        if (holes.some((ring) => ring.some((p) => !p))) continue
+        splitArea(path, holes, areaTiles, (tile, polygon) => {
+          if (tags.natural === 'water') tile.water.push(polygon)
+          else tile.ground.push({ polygon, style: ground })
+        })
+        // Give untagged islands an open-land base below any explicit surfaces.
+        if (tags.natural === 'water' && tags.amenity !== 'fountain') {
+          for (const ring of holes)
+            splitArea(ring, [], areaTiles, (tile, polygon) => {
+              tile.ground.push({ polygon, style: islandGround })
+            })
+        }
         continue
       }
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
