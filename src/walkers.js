@@ -417,8 +417,8 @@ export class Walkers {
         const { points } = sim.track(route, kind)
         for (let i = 0; i < points.length - 1; i++) {
           const rect = (points[i].rect ??= swept(points[i], points[i + 1], kind))
-          // Vehicles on a bridge pass above the ground.
-          if (rect.y < 2.2) ground.sweep(rect)
+          // Only approaching grade puts a bridge or tunnel in conflict with walkers.
+          if (rect.y < 2.2 && rect.top > -2.2) ground.sweep(rect)
         }
       }
     this.links = network(roads, edges, ground)

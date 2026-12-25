@@ -88,6 +88,8 @@ You can set multiple providers with a comma-separated list such as `VITE_MAP_END
 
 The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
+Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel City draws entrances where the tunnel ends meet surface roads at shared OpenStreetMap nodes. It estimates depth from `layer` using one to three underground levels. A negative layer alone does not identify a road tunnel.
+
 For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.

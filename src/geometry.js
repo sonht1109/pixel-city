@@ -336,6 +336,33 @@ function isBridgeSegment(r) {
   return !!(r.bridge || r.level > 0 || (r.yA ?? 0) > 0.05 || (r.yB ?? 0) > 0.05)
 }
 
+// The ground plane hides the bore. Frame the transition with concrete wing walls,
+// a shaded throat and a striped clearance beam, facing out toward the approach.
+function tunnelPortal(mesh, boxes, p, dx, dz, width, length) {
+  const angle = Math.atan2(dz, dx)
+  const at = (d) => ({ x: p.x + dx * d, z: p.z + dz * d })
+  const depth = Math.min(6, length)
+  const height = 4.2
+  const block = (d, side, y, l, h, w, color) =>
+    box(boxes, p.x + dx * d - dz * side, y, p.z + dz * d + dx * side, l, h, w, color, angle)
+  const end = at(depth)
+  const lip = at(-Math.min(16, width * 2))
+  mesh.slopedStrip(at(-3), end, dx, dz, 0.26, 0.26, 0, width, 0x202737)
+  block(depth, 0, 0, 0.2, height, width, 0x121928)
+  block(depth + 0.2, 0, 0, 0.2, height, width + 1.8, 0x959eaa)
+  for (const side of [-1, 1]) {
+    const offset = side * (width / 2 + 0.45)
+    mesh.prism(lip, p, dx, dz, offset, 0.9, 0.65, height, 0, 0, 0xb3bbc4, 0x929ba8)
+    mesh.prism(lip, p, dx, dz, offset, 1, 0.9, height + 0.25, 0.65, height, 0xf1eee2, 0xd2d7dc)
+    block(depth / 2, offset, 0, depth, height, 0.9, 0x858e9b)
+    block(-0.25, offset, 0, 0.7, height, 1.2, 0xe2e5e4)
+  }
+  block(depth / 2, 0, height, depth + 1, 0.65, width + 2.4, 0xd4d9de)
+  block(-0.6, 0, height, 0.24, 0.65, width + 2.4, 0x273040)
+  for (let s = -width / 2; s <= width / 2; s += 1.4)
+    block(-0.75, s, height, 0.12, 0.65, 0.72, 0xffc43d)
+}
+
 function nearSegments(x, z, list, margin) {
   for (const s of list) {
     const limit = s.width / 2 + margin
@@ -344,11 +371,94 @@ function nearSegments(x, z, list, margin) {
   return false
 }
 
-export function streets(roads) {
+// Work with directions pointing away from each node, regardless of way order.
+// The widest arm owns the paint. Resolve ties consistently across tile builds.
+function streetJoints(roads) {
+  const joints = new Map()
+  for (const road of roads) {
+    if (!road.base || road.level < 0) continue
+    for (const [p, q] of [
+      [road.a, road.b],
+      [road.b, road.a],
+    ]) {
+      if (!joints.has(p.id)) joints.set(p.id, [])
+      joints.get(p.id).push({
+        road,
+        dx: (q.x - p.x) / road.length,
+        dz: (q.z - p.z) / road.length,
+      })
+    }
+  }
+  for (const arms of joints.values())
+    arms.sort(
+      (a, b) =>
+        b.road.width - a.road.width || a.road.way - b.road.way || a.dx - b.dx || a.dz - b.dz,
+    )
+  return joints
+}
+
+function hasCrosswalk(p) {
+  return p.tag === 'crossing' || p.tag === 'traffic_signals'
+}
+
+function paintGap(p, arms, road) {
+  let crossing = 0
+  if (hasCrosswalk(p)) {
+    // Project the outer stripe onto the approach to clear sharper bends.
+    const [a, b] = arms
+    const dot = b ? a.dx * b.dx + a.dz * b.dz : -1
+    const sinHalf = Math.sqrt(Math.max(0, (1 + dot) / 2))
+    crossing = 2.4 + (road.width / 2) * sinHalf
+  }
+  if (arms.length <= 2) return crossing
+  return Math.max(crossing, arms[0].road.width / 2 + 0.6)
+}
+
+// At a shallow fork the edge line crosses the joining lane well beyond the
+// junction center. Trim only the side facing the branch up to its far edge.
+function edgeGap(arms, dx, dz, offset, gap) {
+  if (arms.length <= 2) return gap
+  for (const arm of arms) {
+    const sin = dx * arm.dz - dz * arm.dx
+    const cos = dx * arm.dx + dz * arm.dz
+    if (sin * offset <= 0 || cos <= 0 || Math.abs(sin) < 0.01) continue
+    const reach = (arm.road.width / 2 + Math.abs(offset) * cos) / Math.abs(sin)
+    gap = Math.max(gap, Math.min(reach, arm.road.length + arm.road.width / 2))
+  }
+  return gap
+}
+
+function crosswalk(mesh, p, arms, y) {
+  const first = arms[0]
+  let opposite,
+    best = 0.999
+  for (const arm of arms.slice(1)) {
+    const dot = first.dx * arm.dx + first.dz * arm.dz
+    if (dot < best) {
+      best = dot
+      opposite = arm
+    }
+  }
+  // Bisect the bend using unit vectors so a short arm gets equal weight.
+  const x = first.dx - (opposite?.dx ?? 0)
+  const z = first.dz - (opposite?.dz ?? 0)
+  const length = Math.hypot(x, z)
+  const dx = x / length,
+    dz = z / length
+  const width = Math.min(first.road.width, opposite?.road.width ?? Infinity)
+  const stripes = Math.max(1, Math.floor((width - 0.3) / 1.1))
+  for (let i = 0; i < stripes; i++) {
+    const k = (i - (stripes - 1) / 2) * 1.1
+    mesh.strip(p.x - dz * k, p.z + dx * k, dx, dz, y + 0.05, 3.1, 0.58, 0xfffdf6)
+  }
+}
+
+export function streets(roads, { approaches = [], nearby = roads } = {}) {
   const mesh = new Mesh(),
     boxes = []
-  const elevated = roads.filter(isBridgeSegment)
-  const lowerRoads = roads.filter((r) => !r.water && r.base > 0 && !isBridgeSegment(r))
+  const joints = streetJoints(nearby)
+  const clearances = roads.filter(isBridgeSegment).concat(approaches)
+  const lowerRoads = nearby.filter((r) => !r.water && r.base > 0 && !r.level && !isBridgeSegment(r))
   const placedPiers = []
 
   function ribbon(a, b, dx, dz, yA, yB, len, width, color) {
@@ -407,10 +517,16 @@ export function streets(roads) {
     const { a, b, width, base, major, way, lanes, length: len, one, level, water } = seg
     const dx = (b.x - a.x) / len,
       dz = (b.z - a.z) / len
+    if (level < 0) {
+      if (seg.yA === 0) tunnelPortal(mesh, boxes, a, dx, dz, width, len)
+      if (seg.yB === 0) tunnelPortal(mesh, boxes, b, -dx, -dz, width, len)
+      continue
+    }
     const angle = Math.atan2(dz, dx)
     const r = rng(way + Math.round(a.x * 100))
     const elevatedSeg = isBridgeSegment(seg)
-    const baseY = water ? 0.07 : base ? 0.2 : 0.12
+    // Different asphalt colors must not share a depth at merges and bends.
+    const baseY = water ? 0.07 : !base ? 0.12 : major || elevatedSeg ? 0.2 : 0.16
     const yA = baseY + (seg.yA ?? (level || 0) * levelHeight)
     const yB = baseY + (seg.yB ?? (level || 0) * levelHeight)
     const yAt = (dist) => yA + ((yB - yA) * dist) / len
@@ -526,19 +642,25 @@ export function streets(roads) {
         addPier((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, angle, deckW, yA - thickness, true, way)
       }
     } else {
-      ribbon(a, b, dx, dz, yA - 0.06, yB - 0.06, len, width + (major ? 4.7 : 1.8), 0xddd8c9)
+      ribbon(a, b, dx, dz, 0.14, 0.14, len, width + (major ? 4.7 : 1.8), 0xddd8c9)
       ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x606978 : 0x78808a)
     }
 
+    const atA = joints.get(a.id),
+      atB = joints.get(b.id)
+    const from = paintGap(a, atA, seg),
+      to = len - paintGap(b, atB, seg)
+    const pointAt = (d) => ({ x: a.x + dx * d, z: a.z + dz * d })
     for (let k = 1; k < lanes; k++) {
       const shift = width * (k / lanes - 0.5)
       const color = !one && k * 2 === lanes && major ? 0xffde87 : 0xfff9e7
       for (let j = 2; j < len - 1; j += 6) {
-        const j0 = Math.max(0, j - 1.45),
-          j1 = Math.min(len, j + 1.45)
+        const j0 = Math.max(from, j - 1.45),
+          j1 = Math.min(to, j + 1.45)
+        if (j1 - j0 < 1) continue
         mesh.slopedStrip(
-          { x: a.x + dx * j0, z: a.z + dz * j0 },
-          { x: a.x + dx * j1, z: a.z + dz * j1 },
+          pointAt(j0),
+          pointAt(j1),
           dx,
           dz,
           yAt(j0) + 0.033,
@@ -551,26 +673,32 @@ export function streets(roads) {
     }
     for (const side of [-1, 1]) {
       const off = side * (width * 0.5 - 0.32)
-      if (major) mesh.slopedStrip(a, b, dx, dz, yA + 0.02, yB + 0.02, off, 0.18, 0xeee9d9)
+      const start = edgeGap(atA, dx, dz, off, from)
+      const end = len - edgeGap(atB, -dx, -dz, -off, len - to)
+      if (major && end - start > 0.5)
+        mesh.slopedStrip(
+          pointAt(start),
+          pointAt(end),
+          dx,
+          dz,
+          yAt(start) + 0.02,
+          yAt(end) + 0.02,
+          off,
+          0.18,
+          0xeee9d9,
+        )
       if (elevatedSeg) continue
       for (let j = 5 + r() * 4; j < len - 4; j += 9 + r() * 6) {
         if (r() > (major ? 0.87 : 0.48)) continue
         const shift = side * (width / 2 + (major ? 2.4 : 1.8))
         const tx = a.x + dx * j - dz * shift
         const tz = a.z + dz * j + dx * shift
-        // Keep roadside trees out from beneath overhead bridge decks.
-        if (nearSegments(tx, tz, elevated, 5.5)) continue
+        if (nearSegments(tx, tz, clearances, 5.5) || nearSegments(tx, tz, lowerRoads, 1.6)) continue
         tree(boxes, tx, tz, r)
       }
     }
-    for (const [p, py] of [
-      [a, yA],
-      [b, yB],
-    ])
-      if (p.tag === 'crossing' || p.tag === 'traffic_signals') {
-        for (let k = -width / 2 + 0.65; k < width / 2 - 0.4; k += 1.1)
-          mesh.strip(p.x - dz * k, p.z + dx * k, dx, dz, py + 0.05, 3.1, 0.58, 0xfffdf6)
-      }
+    if (hasCrosswalk(a) && atA[0].road === seg) crosswalk(mesh, a, atA, yA)
+    if (hasCrosswalk(b) && atB[0].road === seg) crosswalk(mesh, b, atB, yB)
   }
   return { surface: mesh.pack(), boxes: new Float32Array(boxes) }
 }
@@ -584,7 +712,14 @@ function inside(x, z, path) {
   }
   return hit
 }
-export function scenery({ shapes, trees, roads = [], water = [] }) {
+export function scenery({
+  shapes,
+  trees,
+  roads = [],
+  water = [],
+  approaches = [],
+  nearby = roads,
+}) {
   const solid = new Mesh(),
     facades = {
       facade: new Mesh(),
@@ -606,9 +741,10 @@ export function scenery({ shapes, trees, roads = [], water = [] }) {
         solid.tri(a, b, c, 0x60c8e8)
     }
   }
-  const elevated = roads.filter(isBridgeSegment)
+  const clearances = roads.filter(isBridgeSegment).concat(approaches)
+  const streetsAtGrade = nearby.filter((r) => r.base && !r.level && !isBridgeSegment(r))
   for (const p of trees) {
-    if (nearSegments(p.x, p.z, elevated, 4)) continue
+    if (nearSegments(p.x, p.z, clearances, 4)) continue
     tree(boxes, p.x, p.z, rng(p.id))
   }
 
@@ -639,7 +775,11 @@ export function scenery({ shapes, trees, roads = [], water = [] }) {
           for (let v = z1; v < z2; v += 10) {
             const tx = u + random() * 9,
               tz = v + random() * 9
-            if (inside(tx, tz, path) && !nearSegments(tx, tz, elevated, 4))
+            if (
+              inside(tx, tz, path) &&
+              !nearSegments(tx, tz, clearances, 4) &&
+              !nearSegments(tx, tz, streetsAtGrade, 1.6)
+            )
               tree(boxes, tx, tz, random)
           }
       } else if (t.amenity === 'parking' || t.highway) solid.polygon(path, 0.08, 0xd4d4c6)

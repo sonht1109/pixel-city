@@ -14,7 +14,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 10
+export const generator = 11
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -374,7 +374,7 @@ export function placeName(data, region) {
     }
     if (minDist > 140) continue
     const bonus =
-      tags.bridge && tags.bridge !== 'no'
+      (tags.bridge && tags.bridge !== 'no') || (tags.tunnel === 'yes' && widths[tags.highway])
         ? 45
         : tags.building || tags.leisure || tags.natural === 'water'
           ? 35
@@ -391,8 +391,14 @@ export function placeName(data, region) {
 }
 
 export function splitMap(data, region, missing) {
+  // The approach and the portal can belong to different tiles. Share their
+  // clearance zones during mesh generation, including on single-tile rebuilds.
+  const approaches = []
   const buckets = new Map(
-    missing.map((t) => [t.id, { roads: [], shapes: [], trees: [], turns: [], water: [] }]),
+    missing.map((t) => [
+      t.id,
+      { roads: [], shapes: [], trees: [], turns: [], water: [], approaches, nearby: [] },
+    ]),
   )
   const waterTiles = missing.map(({ id, i, j }) => ({
     bounds: [i * size, j * size, (i + 1) * size, (j + 1) * size],
@@ -419,6 +425,7 @@ export function splitMap(data, region, missing) {
   const linearWays = []
   const drivableNodeLevel = new Map()
   const allNodeLevel = new Map()
+  const tunnelDepth = new Map()
   const buildingOutlines = []
   const buildingParts = []
   const recordLevel = (map, ref, lvl) => {
@@ -435,12 +442,14 @@ export function splitMap(data, region, missing) {
     return hit
   }
   for (const [id, refs, tags, innerRings] of data.ways) {
-    if (refs.length < 2 || tags.tunnel === 'yes') continue
+    if (refs.length < 2) continue
     // A building's layer orders overlaps and can be negative even for a tower.
     const isPart = !!(tags['building:part'] && tags['building:part'] !== 'no')
     const isBuilding = !!(tags.building && tags.building !== 'no')
     const building = isBuilding || isPart
-    if (building ? tags.location === 'underground' : +tags.layer < 0) continue
+    const tunnel = tags.tunnel === 'yes'
+    if (tunnel && (!tags.highway || tags.area === 'yes' || building)) continue
+    if (building ? tags.location === 'underground' : !tunnel && +tags.layer < 0) continue
     const path = refs.map((n) => points.get(n))
     if (path.some((p) => !p)) continue
     const closed = refs[0] === refs.at(-1)
@@ -491,9 +500,17 @@ export function splitMap(data, region, missing) {
           base: 0,
         }
       : roadInfo(tags)
-    const { bridge, level } = bridgeLevel(tags)
+    if (tunnel && !road.base) continue
+    const { bridge, level } = tunnel
+      ? {
+          bridge: false,
+          level: Math.max(-3, Math.min(-1, Math.round(parseFloat(tags.layer) || -1))),
+        }
+      : bridgeLevel(tags)
     if (road.reverse) path.reverse()
-    if (!water) {
+    if (tunnel) {
+      for (const p of path) recordLevel(tunnelDepth, p.id, -level)
+    } else if (!water) {
       for (const p of path) {
         recordLevel(allNodeLevel, p.id, level)
         if (road.base) recordLevel(drivableNodeLevel, p.id, level)
@@ -527,16 +544,38 @@ export function splitMap(data, region, missing) {
     const totalLen = cum.at(-1)
     if (totalLen < 0.01) continue
     const nodeLevels = road.base ? drivableNodeLevel : allNodeLevel
-    const startLvl = water ? 0 : (nodeLevels.get(path[0].id) ?? level)
-    const endLvl = water ? 0 : (nodeLevels.get(path.at(-1).id) ?? level)
-    const startY = startLvl * levelHeight
-    const endY = endLvl * levelHeight
-    const targetY = level * levelHeight
+    // Compute ramp distances as positive magnitudes for both bridges and tunnels.
+    // Only a shared surface road node opens a portal. Adjacent tunnel ways stay buried.
+    const tunnel = level < 0
+    const endpointHeight = (p) => {
+      if (water) return 0
+      if (tunnel) return nodeLevels.has(p.id) ? 0 : tunnelDepth.get(p.id) * levelHeight
+      return (nodeLevels.get(p.id) ?? level) * levelHeight
+    }
+    const startY = endpointHeight(path[0])
+    const endY = endpointHeight(path.at(-1))
+    if (tunnel) {
+      for (const [p, q, y] of [
+        [path[0], path[1], startY],
+        [path.at(-1), path.at(-2), endY],
+      ]) {
+        if (y !== 0) continue
+        const dx = p.x - q.x,
+          dz = p.z - q.z
+        const scale = 16 / (Math.hypot(dx, dz) || 1)
+        approaches.push({
+          a: p,
+          b: { x: p.x + dx * scale, z: p.z + dz * scale },
+          width: road.width,
+        })
+      }
+    }
+    const targetY = Math.abs(level) * levelHeight
     let peakY = targetY
     let rampStart = 0
     let rampEnd = 0
     if (targetY > startY || targetY > endY) {
-      if (startY < targetY && endY < targetY)
+      if (!tunnel && startY < targetY && endY < targetY)
         peakY = Math.min(targetY, Math.max(startY, endY) + Math.max(0.75, totalLen * 0.5 * 0.28))
       const both = startY < peakY && endY < peakY
       if (startY < peakY)
@@ -548,10 +587,11 @@ export function splitMap(data, region, missing) {
         rampEnd = Math.min((24 * (peakY - endY)) / levelHeight, both ? totalLen * 0.45 : totalLen)
     }
     const elevAt = (dist) => {
-      if (rampStart > 0 && dist < rampStart) return startY + ((peakY - startY) * dist) / rampStart
+      let y = peakY
+      if (rampStart > 0 && dist < rampStart) y = startY + ((peakY - startY) * dist) / rampStart
       if (rampEnd > 0 && dist > totalLen - rampEnd)
-        return endY + ((peakY - endY) * (totalLen - dist)) / rampEnd
-      return peakY
+        y = endY + ((peakY - endY) * (totalLen - dist)) / rampEnd
+      return tunnel && y ? -y : y
     }
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
@@ -593,7 +633,8 @@ export function splitMap(data, region, missing) {
                 x: a.x + (b.x - a.x) * t,
                 z: a.z + (b.z - a.z) * t,
               }
-        bucket((prev.x + next.x) / 2, (prev.z + next.z) / 2)?.roads.push({
+        const owner = bucket((prev.x + next.x) / 2, (prev.z + next.z) / 2)
+        const segment = {
           ...road,
           way: id,
           a: prev,
@@ -604,7 +645,20 @@ export function splitMap(data, region, missing) {
           level,
           yA: elevAt(prevD),
           yB: elevAt(curD),
-        })
+        }
+        owner?.roads.push(segment)
+        // Geometry needs the adjoining arms of a junction even when the next
+        // tile is cached. Only the owner stores or routes this segment.
+        if (road.base && !tunnel) {
+          // A 75 m segment can extend 37.5 m beyond its midpoint's tile.
+          const pad = chunkMargin
+          const minI = Math.floor((Math.min(prev.x, next.x) - pad) / size)
+          const maxI = Math.floor((Math.max(prev.x, next.x) + pad) / size)
+          const minJ = Math.floor((Math.min(prev.z, next.z) - pad) / size)
+          const maxJ = Math.floor((Math.max(prev.z, next.z) + pad) / size)
+          for (let ix = minI; ix <= maxI; ix++)
+            for (let iz = minJ; iz <= maxJ; iz++) buckets.get(ix + ',' + iz)?.nearby.push(segment)
+        }
         prev = next
         prevD = curD
       }

@@ -117,7 +117,7 @@ async function load({ region, id }, signal) {
       if (!complete) showHits()
       for (const { tile } of misses) {
         const b = buckets.get(tile.id)
-        b.street = streets(b.roads)
+        b.street = streets(b.roads, b)
         send({ type: 'street', key: tile.id, street: b.street })
       }
       const writes = []

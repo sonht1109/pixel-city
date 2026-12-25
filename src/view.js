@@ -621,7 +621,9 @@ export class View {
       shadow: (w, d) => put(this.shadows, x, y + 0.06, z, w, 1, d, angle, 0xffffff),
     }
     for (const v of sim.cars) {
-      if (beginModel(sim.position(v), 15)) vehicle(parts, v)
+      // Once inside the portal, even tall buses must disappear below the surface.
+      const position = sim.position(v)
+      if (position.y >= -1 && beginModel(position, 15)) vehicle(parts, v)
     }
     for (const w of walkers?.people ?? []) {
       if (beginModel(walkers.position(w), 3)) pedestrian(parts, w)
