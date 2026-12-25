@@ -16,6 +16,7 @@ export const endpoints = env.VITE_MAP_ENDPOINT
     : []
 
 export const endpoint = endpoints[0] || ''
+export const cacheScope = env.VITE_MAP_ENDPOINT ? endpoint : 'osm'
 
 export async function fetchOverpass(
   query,

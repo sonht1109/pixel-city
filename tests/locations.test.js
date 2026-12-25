@@ -15,8 +15,17 @@ import {
   saveSearch,
   supported,
 } from '../src/locations.js'
-import { area, metres, placeName, samples } from '../src/map.js'
-import { tileKey } from '../src/cache.js'
+import {
+  area,
+  chunkSize,
+  metres,
+  overpassChunkQuery,
+  placeName,
+  remoteChunks,
+  samples,
+  sliceChunks,
+} from '../src/map.js'
+import { ChunkCache, REMOTE_TTL_MS, chunkKey, tileKey } from '../src/cache.js'
 import { fetchOverpass } from '../src/provider.js'
 import { clampPitch, PITCH_MIN, PITCH_MAX, cameraBounds } from '../src/view.js'
 
@@ -183,4 +192,60 @@ test('saved searches persist, deduplicate, auto-name from OSM/URL, and support r
   assert.equal(list.length, 0)
   list = saveSearch(list, { lat: 13.7246, lon: 100.5387, name: 'Kronos', custom: true }, storage)
   assert.equal(clearSearches(storage).length, 0)
+})
+
+test('remote chunks align to a fixed global grid, preserve border features, and cache with TTL', async () => {
+  const region = area({ lat: 44.045, lon: -121.314 })
+  const list = remoteChunks(region.tiles)
+  assert.ok(list.length >= 4 && list.length <= 9)
+  assert.deepEqual(
+    remoteChunks([
+      { i: -1, j: 0 },
+      { i: 0, j: 0 },
+      { i: 1, j: 1 },
+    ]).map((c) => c.id),
+    ['-1_0', '0_0'],
+  )
+  const query = overpassChunkQuery(region, list)
+  assert.match(query, /^\[out:json\]\[timeout:25\]\[bbox:/)
+
+  // Place a road, tree, and turn restrictions across two adjacent chunks.
+  const c0 = list[0],
+    c1 = list[1]
+  const toLatLon = (x, z) => [region.lat - z / metres, region.lon + x / region.dx]
+  const p0 = toLatLon((c0.x + 0.5) * chunkSize, (c0.z + 0.5) * chunkSize)
+  const p1 = toLatLon((c1.x + 0.5) * chunkSize, (c1.z + 0.5) * chunkSize)
+  const data = {
+    nodes: {
+      1: [...p0, undefined],
+      2: [...p1, undefined],
+      3: [...p0, 'tree'],
+    },
+    ways: [[100, [1, 2], { highway: 'residential' }]],
+    turns: [
+      [100, 1, 101, 'no_left_turn'],
+      [100, [200], 102, 'only_straight_on'],
+    ],
+  }
+  const sliced = sliceChunks(data, region, [c0, c1])
+  assert.equal(sliced.size, 2)
+  assert.ok(sliced.get(c0.id).nodes[3])
+  const merged = combineChunks([...sliced.values()])
+  assert.equal(merged.ways.length, 1)
+  assert.equal(merged.turns.length, 2)
+  assert.equal(Object.keys(merged.nodes).length, 3)
+
+  const store = new ChunkCache({ memoryLimit: 2 })
+  const k0 = chunkKey(region, c0, 'osm')
+  const k1 = chunkKey(region, c1, 'osm')
+  assert.notEqual(k0, k1)
+  const t0 = 1_700_000_000_000
+  await store.write(k0, sliced.get(c0.id), t0)
+  const fresh = await store.read(k0, t0 + REMOTE_TTL_MS - 10)
+  assert.equal(fresh.stale, false)
+  assert.equal(fresh.data.ways.length, 1)
+  const stale = await store.read(k0, t0 + REMOTE_TTL_MS + 10)
+  assert.equal(stale.stale, true)
+  await store.clear()
+  assert.equal(store.memory.size, 0)
 })

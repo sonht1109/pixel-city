@@ -126,8 +126,9 @@ test('explicitly underground buildings stay hidden regardless of layer', () => {
 test('Mekong Delta roads follow the two mapped banks without a crossing', () => {
   const pin = { lat: 10.11, lon: 105.49 }
   const data = decode(JSON.parse(readFileSync('tests/fixtures/mekong.json')).elements)
-  const point = project(pin, data.nodes)
-  const parts = tiles(data, pin)
+  const region = area(pin)
+  const point = project(region, data.nodes)
+  const parts = [...splitMap(data, region, region.tiles).values()]
   const segments = parts.flatMap((p) => p.roads)
   const roads = segments.filter((r) => !r.water)
   assert.deepEqual(new Set(roads.map((r) => r.way)), new Set([225076254, 225076255]))
@@ -150,7 +151,7 @@ test('Mekong Delta roads follow the two mapped banks without a crossing', () => 
       )
     }
   }
-  const sim = new Traffic(graph(segments))
+  const sim = new Traffic(graph(segments), region.cx, region.cz)
   const routed = new Set()
   for (const { path } of sim.paths) {
     assert.ok(path.every((e) => e.way === path[0].way))

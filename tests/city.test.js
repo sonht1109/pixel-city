@@ -14,7 +14,7 @@ import {
 } from '../src/map.js'
 import { classifyBuilding, parseHeight, parseOsmColor, scenery, streets } from '../src/geometry.js'
 import { graph, Traffic } from '../src/traffic.js'
-import { tileKey, eviction, TileCache } from '../src/cache.js'
+import { tileKey, eviction, TileCache, REMOTE_TTL_MS } from '../src/cache.js'
 
 const point = (id, x, z, tag) => ({ id, x, z, tag })
 function road(way, a, b, one = true) {
@@ -331,6 +331,29 @@ test('a shift reuses 12 tiles, generator changes force misses, eviction keeps re
     assert.equal(await cache.read(tileKey(shifted, tile, null, 999), true), undefined)
   }
   assert.equal(hits, 12)
+
+  // Remote pins share a fixed global zone even across 0.01-degree boundaries.
+  const remoteA = area({ lat: 44.044, lon: -121.314 })
+  const remoteB = area({ lat: 44.044 + 250 / 111320, lon: -121.314 })
+  assert.equal(remoteA.zone, remoteB.zone)
+  const baseTime = 1_700_000_000_000
+  for (const tile of remoteA.tiles) await cache.write(tileKey(remoteA, tile, 'osm'), tile, baseTime)
+  let remoteHits = 0
+  for (const tile of remoteB.tiles) {
+    const res = await cache.read(tileKey(remoteB, tile, 'osm'), false, baseTime + REMOTE_TTL_MS - 1)
+    if (res) {
+      assert.equal(res.stale, false)
+      remoteHits++
+    }
+  }
+  assert.equal(remoteHits, 12)
+  const expired = await cache.read(
+    tileKey(remoteA, remoteA.tiles[0], 'osm'),
+    false,
+    baseTime + REMOTE_TTL_MS + 1,
+  )
+  assert.equal(expired.stale, true)
+
   assert.deepEqual(
     eviction(
       [

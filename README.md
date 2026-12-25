@@ -41,7 +41,7 @@
 
 - [x] Fetch arbitrary coordinates on demand from the public Overpass API in `npm run dev` and `npm run build:demo`.
 - [x] Fall back across public Overpass mirrors automatically when the primary instance is busy or times out.
-- [ ] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
+- [x] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
 - [ ] Support `type=multipolygon` relations for courtyards, large buildings, lakes and wide rivers, and enforce geometry budgets for dense city centers.
 - [ ] Add place name and address search (geocoding) so you can jump anywhere without pasting decimal coordinates.
 - [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
@@ -83,7 +83,7 @@ All builds include two sample areas extending about 370 metres from each sample 
 
 The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
-The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Memory and IndexedDB cache the mesh buffers, instance data and graph fragments. Sample revisions and a seven-day expiry for remote data trigger revalidation. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
+The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
 ### Level 2 simulation
 

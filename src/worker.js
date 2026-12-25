@@ -1,10 +1,26 @@
-import { decode, overpassQuery, placeName, splitMap, revision } from './map.js'
+import {
+  decode,
+  overpassChunkQuery,
+  placeName,
+  remoteChunks,
+  revision,
+  sliceChunks,
+  splitMap,
+} from './map.js'
 import { streets, scenery } from './geometry.js'
-import { TileCache, tileKey } from './cache.js'
-import { endpoint, endpoints, fetchOverpass } from './provider.js'
+import {
+  CHUNK_DISK_LIMIT,
+  ChunkCache,
+  TILE_DISK_LIMIT,
+  TileCache,
+  chunkKey,
+  tileKey,
+} from './cache.js'
+import { cacheScope, endpoints, fetchOverpass } from './provider.js'
 import { combineChunks, packCells } from './locations.js'
 
 const cache = new TileCache()
+const chunks = new ChunkCache()
 const sources = new Map()
 let mirror = 0
 
@@ -19,12 +35,59 @@ async function readChunk(pack, cell, signal) {
   return new Response(stream).json()
 }
 
-async function source(region, missing, signal) {
+async function remoteSource(region, missing, signal, send) {
+  const required = remoteChunks(missing)
+  const items = await Promise.all(
+    required.map(async (chunk) => {
+      const key = chunkKey(region, chunk, cacheScope)
+      return { chunk, key, hit: await chunks.read(key) }
+    }),
+  )
+  const fresh = items.filter((item) => item.hit && !item.hit.stale).map((item) => item.hit.data)
+  const staleOrMissing = items.filter((item) => !item.hit || item.hit.stale)
+  if (!staleOrMissing.length) return combineChunks(fresh)
+
+  const canFallback = items.every((item) => item.hit)
+  if (!endpoints.length) {
+    if (canFallback) {
+      send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
+      return combineChunks(items.map((item) => item.hit.data))
+    }
+    throw Error(
+      'This build covers Hanoi and Bangkok. Choose a sample or configure a map provider for other places.',
+    )
+  }
+
+  const fetchList = staleOrMissing.map((item) => item.chunk)
+  const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
+  try {
+    const { elements, url } = await fetchOverpass(overpassChunkQuery(region, fetchList), {
+      urls,
+      base: self.location.href,
+      signal,
+    })
+    if (signal.aborted) return
+    mirror = Math.max(0, endpoints.indexOf(url))
+    const decoded = decode(elements)
+    const sliced = sliceChunks(decoded, region, fetchList)
+    await Promise.all(
+      staleOrMissing.map(({ chunk, key }) => chunks.write(key, sliced.get(chunk.id))),
+    )
+    if (chunks.persistent) await chunks.prune(CHUNK_DISK_LIMIT).catch(() => {})
+    return combineChunks([...fresh, ...sliced.values()])
+  } catch (error) {
+    if (signal.aborted || !canFallback) throw error
+    send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
+    return combineChunks(items.map((item) => item.hit.data))
+  }
+}
+
+async function source(region, missing, signal, send) {
   if (region.pack) {
-    const chunks = await Promise.all(
+    const loaded = await Promise.all(
       packCells(region.pack, missing).map((id) => readChunk(region.pack, id, signal)),
     )
-    return combineChunks(chunks)
+    return combineChunks(loaded)
   }
   if (region.sample) {
     const id = region.sample.id
@@ -35,18 +98,7 @@ async function source(region, missing, signal) {
     }
     return sources.get(id)
   }
-  if (!endpoints.length)
-    throw Error(
-      'This build covers Hanoi and Bangkok. Choose a sample or configure a map provider for other places.',
-    )
-  const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
-  const { elements, url } = await fetchOverpass(overpassQuery(region, missing), {
-    urls,
-    base: self.location.href,
-    signal,
-  })
-  mirror = Math.max(0, endpoints.indexOf(url))
-  return decode(elements)
+  return remoteSource(region, missing, signal, send)
 }
 
 async function load({ region, id }, signal) {
@@ -55,7 +107,7 @@ async function load({ region, id }, signal) {
   }
   const items = await Promise.all(
     region.tiles.map(async (tile) => {
-      const key = tileKey(region, tile, endpoint)
+      const key = tileKey(region, tile, cacheScope)
       return { tile, key, hit: await cache.read(key, region.sample || region.pack) }
     }),
   )
@@ -71,7 +123,7 @@ async function load({ region, id }, signal) {
     const missing = misses.map((i) => i.tile)
     try {
       if (signal.aborted) return
-      const data = await source(region, missing, signal)
+      const data = await source(region, missing, signal, send)
       if (signal.aborted) return
       detectedName = placeName(data, region)
       const buckets = splitMap(data, region, missing)
@@ -90,7 +142,7 @@ async function load({ region, id }, signal) {
         built++
       }
       await Promise.all(writes)
-      if (cache.persistent) await cache.prune(80).catch(() => {})
+      if (cache.persistent) await cache.prune(TILE_DISK_LIMIT).catch(() => {})
     } catch (error) {
       if (items.some((i) => !i.hit)) throw error
       send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
@@ -103,7 +155,7 @@ let work = Promise.resolve()
 self.onmessage = ({ data }) => {
   if (data.type === 'clear') {
     work = work
-      .then(() => cache.clear())
+      .then(() => Promise.all([cache.clear(), chunks.clear()]))
       .then(() => {
         sources.clear()
         postMessage({ type: 'cleared' })

@@ -3,11 +3,14 @@ export const samples = [
   { id: 'bangkok', name: 'Bangkok, Thailand', lat: 13.7246073, lon: 100.5386843, left: true },
 ]
 export const size = 250
+export const chunkSize = 500
+export const zoneSize = 16000
 export const revision = '2026-12-24'
 export const generator = 7
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
+const chunkMargin = 60
 
 export function parsePin(input) {
   const parts = input.trim().split(/\s*[,;]\s*|\s+/)
@@ -16,14 +19,25 @@ export function parsePin(input) {
   if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon }
 }
 
+// Anchor remote regions to fixed global zones so nearby pins reuse cached tiles.
+export function globalOrigin(pin) {
+  const zj = Math.floor((-pin.lat * metres) / zoneSize) || 0
+  const lat = -((zj + 0.5) * zoneSize) / metres
+  const dx = metres * Math.cos((lat * Math.PI) / 180)
+  const zi = Math.floor((pin.lon * dx) / zoneSize) || 0
+  const lon = ((zi + 0.5) * zoneSize) / dx
+  return { lat, lon, zone: zi + ',' + zj }
+}
+
 export function area(pin, origin) {
   const sample = samples.find(
     (p) =>
       Math.abs(p.lat - pin.lat) * metres < 370 &&
       Math.abs(p.lon - pin.lon) * metres * Math.cos((p.lat * Math.PI) / 180) < 370,
   )
-  const lat = origin?.lat ?? sample?.lat ?? Math.round(pin.lat * 100) / 100
-  const lon = origin?.lon ?? sample?.lon ?? Math.round(pin.lon * 100) / 100
+  const global = origin || sample ? null : globalOrigin(pin)
+  const lat = origin?.lat ?? sample?.lat ?? global.lat
+  const lon = origin?.lon ?? sample?.lon ?? global.lon
   const dx = metres * Math.cos((lat * Math.PI) / 180)
   const x = (pin.lon - lon) * dx,
     z = (lat - pin.lat) * metres
@@ -40,19 +54,130 @@ export function area(pin, origin) {
       })
     }
   tiles.sort((a, b) => a.distance - b.distance)
-  return { sample, lat, lon, dx, x, z, tiles, cx: cx * size, cz: cz * size }
+  return { sample, zone: global?.zone, lat, lon, dx, x, z, tiles, cx: cx * size, cz: cz * size }
 }
 
-export function overpassQuery({ lat, lon, dx }, tiles) {
-  const xs = tiles.map((t) => t.i),
-    zs = tiles.map((t) => t.j)
+export function remoteChunks(tiles) {
+  const seen = new Map()
+  for (const { i, j } of tiles) {
+    const x = Math.floor((i * size) / chunkSize) || 0
+    const z = Math.floor((j * size) / chunkSize) || 0
+    const id = x + '_' + z
+    if (!seen.has(id)) seen.set(id, { x, z, id })
+  }
+  return [...seen.values()].sort((a, b) => a.x - b.x || a.z - b.z)
+}
+
+function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
   const bounds = [
-    lat - ((Math.max(...zs) + 1) * size + 90) / metres,
-    lon + (Math.min(...xs) * size - 90) / dx,
-    lat - (Math.min(...zs) * size - 90) / metres,
-    lon + ((Math.max(...xs) + 1) * size + 90) / dx,
+    Math.max(-85.05, lat - maxZ / metres),
+    Math.max(-180, lon + minX / dx),
+    Math.min(85.05, lat - minZ / metres),
+    Math.min(180, lon + maxX / dx),
   ]
   return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];);(._;>;);out body;`
+}
+
+export function overpassQuery(region, tiles) {
+  const xs = tiles.map((t) => t.i),
+    zs = tiles.map((t) => t.j)
+  return overpassBbox(
+    region,
+    Math.min(...xs) * size - 90,
+    (Math.max(...xs) + 1) * size + 90,
+    Math.min(...zs) * size - 90,
+    (Math.max(...zs) + 1) * size + 90,
+  )
+}
+
+export function overpassChunkQuery(region, chunks) {
+  const xs = chunks.map((c) => c.x),
+    zs = chunks.map((c) => c.z)
+  return overpassBbox(
+    region,
+    Math.min(...xs) * chunkSize - 90,
+    (Math.max(...xs) + 1) * chunkSize + 90,
+    Math.min(...zs) * chunkSize - 90,
+    (Math.max(...zs) + 1) * chunkSize + 90,
+  )
+}
+
+// Partition decoded OSM data into fixed global chunks with border overlap.
+export function sliceChunks(data, region, chunks) {
+  const coords = new Map()
+  for (const [id, [lat, lon, tag]] of Object.entries(data.nodes || {})) {
+    coords.set(Number(id), {
+      x: (lon - region.lon) * region.dx,
+      z: (region.lat - lat) * metres,
+      tag,
+    })
+  }
+  const boxes = chunks.map((c) => ({
+    id: c.id,
+    minX: c.x * chunkSize - chunkMargin,
+    maxX: (c.x + 1) * chunkSize + chunkMargin,
+    minZ: c.z * chunkSize - chunkMargin,
+    maxZ: (c.z + 1) * chunkSize + chunkMargin,
+    ways: [],
+    trees: [],
+    turns: [],
+  }))
+  const byId = new Map(boxes.map((b) => [b.id, b]))
+  for (const [id, p] of coords) {
+    if (p.tag !== 'tree') continue
+    for (const box of boxes) {
+      if (p.x >= box.minX && p.x <= box.maxX && p.z >= box.minZ && p.z <= box.maxZ)
+        box.trees.push(id)
+    }
+  }
+  const wayChunks = new Map()
+  for (const way of data.ways || []) {
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity
+    for (const ref of way[1]) {
+      const p = coords.get(ref)
+      if (!p) continue
+      if (p.x < minX) minX = p.x
+      if (p.x > maxX) maxX = p.x
+      if (p.z < minZ) minZ = p.z
+      if (p.z > maxZ) maxZ = p.z
+    }
+    if (minX === Infinity) continue
+    const hits = []
+    for (const box of boxes) {
+      if (maxX >= box.minX && minX <= box.maxX && maxZ >= box.minZ && minZ <= box.maxZ) {
+        box.ways.push(way)
+        hits.push(box.id)
+      }
+    }
+    if (hits.length) wayChunks.set(way[0], hits)
+  }
+  for (const turn of data.turns || []) {
+    if (Array.isArray(turn[1])) {
+      for (const id of wayChunks.get(turn[0]) || []) byId.get(id)?.turns.push(turn)
+    } else {
+      const p = coords.get(turn[1])
+      if (!p) continue
+      for (const box of boxes) {
+        if (p.x >= box.minX && p.x <= box.maxX && p.z >= box.minZ && p.z <= box.maxZ)
+          box.turns.push(turn)
+      }
+    }
+  }
+  const result = new Map()
+  for (const box of boxes) {
+    const ids = new Set(box.trees)
+    for (const [, refs] of box.ways) for (const ref of refs) ids.add(ref)
+    for (const turn of box.turns) if (!Array.isArray(turn[1])) ids.add(turn[1])
+    const nodes = {}
+    for (const id of ids) {
+      if (data.nodes[id]) nodes[id] = data.nodes[id]
+    }
+    result.set(box.id, { nodes, ways: box.ways, turns: box.turns })
+  }
+  return result
 }
 
 export function decode(elements) {
