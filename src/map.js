@@ -1,12 +1,26 @@
 export const samples = [
-  { id: 'hanoi', name: 'Hanoi, Vietnam', lat: 21.0409775, lon: 105.7901997, left: false },
-  { id: 'bangkok', name: 'Bangkok, Thailand', lat: 13.7246073, lon: 100.5386843, left: true },
+  {
+    id: 'hanoi',
+    name: 'Hanoi, Vietnam',
+    lat: 21.0409775,
+    lon: 105.7901997,
+    left: false,
+    regionCodes: ['VN', '035'],
+  },
+  {
+    id: 'bangkok',
+    name: 'Bangkok, Thailand',
+    lat: 13.7246073,
+    lon: 100.5386843,
+    left: true,
+    regionCodes: ['TH', '035'],
+  },
 ]
 export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 8
+export const generator = 9
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6

@@ -94,6 +94,8 @@ The **Classic**, **Blossom**, **Neon** and **Retro paper** themes set the scene 
 
 ### Level 2 simulation
 
+The [street models](docs/traffic.png) include animated pedestrians, helmeted riders, taxis, wagons, buses and three-lens signals. Pedestrian skin tones use [adjustable artistic presets](src/walkers.js) for regions worldwide. These weights are illustrative. The app looks up the pin locally, uses the most specific matching preset and gives all four shades equal weight for unknown locations. Presets leave walking routes and speeds unchanged.
+
 Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 
 A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. Buses are about 10 metres long. They use only routes where every street is a major road. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.

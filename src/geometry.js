@@ -570,13 +570,6 @@ export function streets(roads) {
       if (p.tag === 'crossing' || p.tag === 'traffic_signals') {
         for (let k = -width / 2 + 0.65; k < width / 2 - 0.4; k += 1.1)
           mesh.strip(p.x - dz * k, p.z + dx * k, dx, dz, py + 0.05, 3.1, 0.58, 0xfffdf6)
-        if ((p === b || !one) && p.tag === 'traffic_signals') {
-          const offset = (p === b ? 1 : -1) * (width / 2 + 0.6)
-          const x = p.x - dz * offset,
-            z = p.z + dx * offset
-          box(boxes, x, py - 0.2, z, 0.34, 4, 0.34, 0x333d4d)
-          box(boxes, x, py + 3.2, z, 0.8, 1.9, 0.8, 0x263042)
-        }
       }
   }
   return { surface: mesh.pack(), boxes: new Float32Array(boxes) }

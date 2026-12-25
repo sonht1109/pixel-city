@@ -11,6 +11,46 @@ const clearance = 0.72
 const SHARED = 1,
   CLOSED = 2
 
+// Artistic weights from light to deep, keyed by country-coder IDs. Look
+// through local overrides and UN M49 areas from narrowest to broadest.
+const skinWeights = new Map([
+  ['VN', [44, 38, 14, 4]],
+  ['TH', [32, 45, 18, 5]],
+  ['030', [51, 35, 10, 4]], // Eastern Asia
+  ['035', [32, 42, 20, 6]], // South-eastern Asia
+  ['034', [12, 30, 39, 19]], // Southern Asia
+  ['143', [34, 40, 20, 6]], // Central Asia
+  ['145', [24, 40, 26, 10]], // Western Asia
+  ['142', [38, 36, 18, 8]], // Asia
+  ['015', [17, 38, 31, 14]], // Northern Africa
+  ['202', [6, 12, 32, 50]], // Sub-Saharan Africa
+  ['002', [10, 20, 35, 35]], // Africa
+  ['150', [55, 26, 12, 7]], // Europe
+  ['021', [39, 27, 19, 15]], // Northern America
+  ['013', [19, 37, 32, 12]], // Central America
+  ['029', [13, 21, 33, 33]], // Caribbean
+  ['005', [24, 33, 29, 14]], // South America
+  ['019', [28, 29, 25, 18]], // Americas
+  ['053', [43, 29, 18, 10]], // Australia and New Zealand
+  ['009', [12, 25, 38, 25]], // Pacific islands
+])
+
+export function skinWeightsFor(codes = []) {
+  for (const code of codes) {
+    if (skinWeights.has(code)) return skinWeights.get(code)
+  }
+  return [1, 1, 1, 1]
+}
+
+function skinTone(weights, sample) {
+  let pick = sample * weights.reduce((sum, weight) => sum + weight, 0)
+  for (let i = 0; i < weights.length - 1; i++) {
+    if (pick < weights[i]) return i
+    pick -= weights[i]
+  }
+  return weights.length - 1
+}
+
 // Marks where vehicles sweep, and where buildings and highways stand.
 export class Ground {
   constructor(cx, cz) {
@@ -359,8 +399,9 @@ function network(roads, edges, ground) {
 }
 
 export class Walkers {
-  constructor({ roads, edges, sim, buildings = [], cx = 0, cz = 0, seed = 721 }) {
+  constructor({ roads, edges, sim, buildings = [], cx = 0, cz = 0, seed = 721, regionCodes }) {
     this.random = rng(seed)
+    this.skinWeights = skinWeightsFor(regionCodes)
     this.sim = sim
     const ground = new Ground(cx, cz)
     for (const b of buildings) ground.build(b.path)
@@ -397,10 +438,11 @@ export class Walkers {
       walker: true,
       link,
       d,
+      walked: d, // Keep the walk cycle continuous when d resets at a junction.
       speed: 1.1 + this.random() * 0.5,
       drift: this.random() * 0.4 - 0.2,
       color: Math.floor(this.random() * 8),
-      skin: Math.floor(this.random() * 4),
+      skin: skinTone(this.skinWeights, this.random()),
       claims: [],
       version: 0,
       wait: 0,
@@ -465,7 +507,9 @@ export class Walkers {
         }
       }
       w.wait = 0
-      w.d += dt * w.speed * (w.crossing ? 1.35 : 1)
+      const step = dt * w.speed * (w.crossing ? 1.35 : 1)
+      w.d += step
+      w.walked += step
       if (w.crossing) {
         const { rects, length } = w.link
         const passed = w.d >= length ? Infinity : rects.filter((r) => r.end <= w.d).length

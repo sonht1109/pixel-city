@@ -1,9 +1,8 @@
 import * as T from 'three'
-import { green } from './traffic.js'
-import { boundary, levelHeight, rng } from './map.js'
+import { boundary, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
-import { BIKE, BUS } from './vehicles.js'
+import { pedestrian, trafficLight, vehicle } from './models.js'
 
 const cube = new T.BoxGeometry()
 const pose = new T.Object3D(),
@@ -200,19 +199,23 @@ function lightPool() {
   return tex
 }
 
-function transform(mesh, i, x, y, z, w, h, d, angle, color) {
+function transform(mesh, i, x, y, z, w, h, d, angle, color, tilt = 0) {
   pose.position.set(x, y, z)
   pose.scale.set(w, h, d)
-  pose.rotation.y = -angle
+  pose.rotation.set(0, -angle, tilt)
   pose.updateMatrix()
   mesh.setMatrixAt(i, pose.matrix)
   mesh.setColorAt(i, tint.setHex(color))
 }
 
-const shirts = [0xff6b57, 0x3f7fd6, 0xffd24a, 0xf4f4ee, 0x44b58a, 0x8a5fc7, 0xf08bb0, 0x38424f]
-const skins = [0xf3c9a0, 0xd9a273, 0xa9744b, 0x74492d]
-const liveries = [0xf2b92e, 0x2f9e6e, 0xd8463c, 0x3b78c9]
-const cars = [0xff4e38, 0xffdf45, 0x42aaf7, 0xfaffff, 0xf7f7e9, 0x364581, 0xff8037, 0x39d6bb]
+// Pull in the top of the window band for pitched front and rear windscreens.
+function cabinGeometry() {
+  const geometry = new T.BoxGeometry()
+  const p = geometry.attributes.position
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setX(i, p.getX(i) * 0.64)
+  geometry.computeVertexNormals()
+  return geometry
+}
 
 export const PITCH_MIN = 0.42
 export const PITCH_MAX = 1.42
@@ -324,13 +327,39 @@ export class View {
     const instances = (geometry, material, count) => {
       const mesh = new T.InstancedMesh(geometry, material, count)
       mesh.count = 0
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
       mesh.frustumCulled = false
       this.scene.add(mesh)
       return mesh
     }
-    this.movers = instances(cube, this.paint, 6500)
+    const maxVehicles = 350,
+      maxWalkers = 240
+    const maxSignals = 600
+    this.movers = instances(cube, this.paint, maxVehicles * 32 + maxWalkers * 20 + maxSignals * 10)
+    this.wheels = instances(
+      new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateX(Math.PI / 2),
+      this.paint,
+      maxVehicles * 4,
+    )
+    this.cabins = instances(cabinGeometry(), this.paint, maxVehicles)
+    this.shadows = instances(
+      new T.CircleGeometry(0.5, 12).rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({
+        color: 0x101729,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      }),
+      maxVehicles + maxWalkers + maxSignals,
+    )
     // Lamps ignore scene light, so they stay bright at night.
-    this.lamps = instances(cube, new T.MeshBasicMaterial({ toneMapped: false }), 1600)
+    const lit = new T.MeshBasicMaterial({ toneMapped: false })
+    this.lamps = instances(cube, lit, maxVehicles * 5)
+    this.lenses = instances(
+      new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateZ(Math.PI / 2),
+      lit,
+      maxSignals * 4,
+    )
     this.pools = instances(
       new T.PlaneGeometry().rotateX(-Math.PI / 2),
       new T.MeshBasicMaterial({
@@ -340,8 +369,17 @@ export class View {
         depthWrite: false,
         fog: false,
       }),
-      1200,
+      maxVehicles * 2 + maxSignals,
     )
+    this.trafficMeshes = [
+      this.movers,
+      this.wheels,
+      this.cabins,
+      this.shadows,
+      this.lamps,
+      this.lenses,
+      this.pools,
+    ]
     this.precipitation = new Precipitation()
     this.scene.add(this.precipitation.mesh)
     this.signals = []
@@ -424,7 +462,7 @@ export class View {
   reset(region, camera = {}) {
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
-    this.movers.count = this.lamps.count = this.pools.count = 0
+    for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
     this.defaultPitch = region.sample?.id === 'bangkok' ? 0.93 : 0.72
     this.cam = {
@@ -538,115 +576,66 @@ export class View {
 
   traffic(sim, walkers) {
     this.clock = sim.time
-    const { movers, lamps, pools } = this
-    const counts = new Map([
-      [movers, 0],
-      [lamps, 0],
-      [pools, 0],
-    ])
-    const put = (mesh, ...pose) => {
-      const n = counts.get(mesh)
-      if (n >= mesh.instanceMatrix.count) return
-      transform(mesh, n, ...pose)
-      counts.set(mesh, n + 1)
+    const { camera, vector } = this
+    for (const mesh of this.trafficMeshes) mesh.count = 0
+    const put = (mesh, ...args) => {
+      if (mesh.count < mesh.instanceMatrix.count) transform(mesh, mesh.count++, ...args)
     }
-    for (const v of sim.cars) {
-      const { x, y, z, angle } = sim.position(v)
-      const c = cars[v.color]
-      const cos = Math.cos(angle),
-        sin = Math.sin(angle)
-      const place =
-        (mesh) =>
-        (offset, h, w, t, d, color, side = 0) =>
-          put(
-            mesh,
-            x + cos * offset - sin * side,
-            y + h,
-            z + sin * offset + cos * side,
-            w,
-            t,
-            d,
-            angle,
-            color,
-          )
-      const draw = place(movers),
-        lamp = place(lamps),
-        pool = place(pools)
-      const brake = v.speed < 1.2 ? 0xff3b30 : 0x9b2828
-      if (v.kind === BIKE) {
-        draw(0, 0.08, 2.55, 0.08, 1.05, 0x262e3a)
-        draw(0, 0.68, 2.4, 0.9, 0.8, 0x252739)
-        draw(0, 1.4, 1.45, 0.8, 0.8, c)
-        draw(0.1, 2.1, 0.8, 0.75, 0.8, 0xfff4dd)
-        lamp(1.2, 1.15, 0.12, 0.3, 0.34, 0xfff6c3)
-        lamp(-1.2, 0.95, 0.12, 0.24, 0.34, brake)
-        pool(3.4, 0.32, 5.4, 1, 2.2, 0xffe6a8)
-      } else if (v.kind === BUS) {
-        const livery = liveries[v.color % liveries.length]
-        draw(0, 0.08, 10.3, 0.08, 2.5, 0x262e3a)
-        for (const axle of [3.3, -3.1]) draw(axle, 0.42, 1.15, 0.84, 2.46, 0x1e2530)
-        draw(0, 0.98, 10.36, 0.95, 2.44, livery)
-        draw(0, 1.5, 10.38, 0.16, 2.46, 0xfffaf0)
-        draw(0, 2.05, 10.3, 0.98, 2.4, 0x2f4259)
-        for (const post of [-3.6, -1.2, 1.2, 3.6]) draw(post, 2.05, 0.2, 0.99, 2.44, livery)
-        draw(0, 2.72, 10.36, 0.4, 2.44, 0xfffaf0)
-        draw(-1.6, 3.06, 2.8, 0.32, 1.7, 0xc9d3da)
-        draw(2.4, 3.02, 1.7, 0.22, 1.5, 0xc9d3da)
-        lamp(5.18, 2.72, 0.08, 0.3, 1.7, 0xffc24a)
-        for (const side of [-0.85, 0.85]) {
-          lamp(5.18, 0.92, 0.1, 0.34, 0.5, 0xfff6c3, side)
-          lamp(-5.18, 1.02, 0.1, 0.42, 0.42, brake, side)
-        }
-        pool(9.2, 0.32, 9.6, 1, 4.6, 0xffe6a8)
-        pool(-6, 0.32, 3.2, 1, 3, brake)
-      } else {
-        draw(0, 0.08, 4.95, 0.08, 2.55, 0x262e3a)
-        draw(0, 0.45, 4.65, 0.48, 2.25, 0x2c3647)
-        draw(0, 1, 4.5, 0.84, 2.28, c)
-        draw(-0.18, 1.66, 2.9, 0.65, 2.1, 0x354962)
-        draw(-0.2, 2.05, 2.36, 0.27, 2.1, c)
-        lamp(2.26, 1, 0.12, 0.37, 1.72, 0xfff6c3)
-        lamp(-2.26, 1, 0.12, 0.34, 1.76, brake)
-        pool(5.9, 0.32, 8.4, 1, 4, 0xffe6a8)
-        pool(-3, 0.32, 2.6, 1, 2.8, brake)
-      }
+    // All parts of an actor share a heading. Cull the whole model at once,
+    // leaving room for headlight pools outside the vehicle footprint.
+    let x, y, z, angle, cos, sin
+    const beginModel = (position, margin) => {
+      vector.set(position.x, position.y, position.z).applyMatrix4(camera.matrixWorldInverse)
+      if (Math.abs(vector.x) > camera.right + margin || Math.abs(vector.y) > camera.top + margin)
+        return false
+      x = position.x
+      y = position.y + 0.2
+      z = position.z
+      angle = position.angle
+      cos = Math.cos(angle)
+      sin = Math.sin(angle)
+      return true
     }
-    for (const w of walkers?.people ?? []) {
-      const { x, y, z, angle } = walkers.position(w)
-      const cos = Math.cos(angle),
-        sin = Math.sin(angle)
-      const stride = w.wait ? 0 : Math.sin(w.d * 4.4 + w.speed * 40) * 0.3
-      const part = (offset, side, h, l, t, d, color) =>
+    const place =
+      (mesh) =>
+      (offset, height, w, h, d, color, side = 0, tilt = 0) =>
         put(
-          movers,
+          mesh,
           x + cos * offset - sin * side,
-          y + 0.14 + h,
+          y + height,
           z + sin * offset + cos * side,
-          l,
-          t,
+          w,
+          h,
           d,
           angle,
           color,
+          tilt,
         )
-      part(stride, 0.15, 0.38, 0.26, 0.76, 0.24, 0x2f3a4c)
-      part(-stride, -0.15, 0.38, 0.26, 0.76, 0.24, 0x2f3a4c)
-      part(0, 0, 1.13, 0.4, 0.78, 0.62, shirts[w.color])
-      part(0, 0, 1.76, 0.44, 0.44, 0.44, skins[w.skin])
-      part(-0.05, 0, 2.02, 0.5, 0.14, 0.48, 0x33251f)
+    const parts = {
+      box: place(this.movers),
+      wheel: place(this.wheels),
+      cabin: place(this.cabins),
+      lamp: place(this.lamps),
+      lens: place(this.lenses),
+      pool: place(this.pools),
+      shadow: (w, d) => put(this.shadows, x, y + 0.06, z, w, 1, d, angle, 0xffffff),
     }
-    for (const edge of this.signals) {
-      const { x, z } = edge.b
-      const baseY = edge.yB ?? (edge.level || 0) * levelHeight
-      const px = x - edge.dz * edge.post,
-        pz = z + edge.dx * edge.post
-      const color = green(edge, sim.time) ? 0x12ff7a : 0xff3e27
-      put(lamps, px, baseY + 5, pz, 1, 1, 1, 0, color)
-      put(pools, px, baseY + 0.34, pz, 9, 1, 9, 0, color)
+    for (const v of sim.cars) {
+      if (beginModel(sim.position(v), 15)) vehicle(parts, v)
     }
-    for (const [mesh, count] of counts) {
-      mesh.count = count
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    for (const w of walkers?.people ?? []) {
+      if (beginModel(walkers.position(w), 3)) pedestrian(parts, w)
+    }
+    for (const signal of this.signals) {
+      if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)
+    }
+    for (const mesh of this.trafficMeshes) {
+      if (!mesh.count) continue
+      for (const buffer of [mesh.instanceMatrix, mesh.instanceColor]) {
+        buffer.clearUpdateRanges()
+        buffer.addUpdateRange(0, mesh.count * buffer.itemSize)
+        buffer.needsUpdate = true
+      }
     }
   }
 

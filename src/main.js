@@ -41,6 +41,7 @@ import { Traffic, graph } from './traffic.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { View } from './view.js'
+import { signalPosition } from './models.js'
 
 const $ = (id) => document.getElementById(id)
 const icons = () =>
@@ -234,17 +235,14 @@ async function load(next, camera, push = false) {
   worker.postMessage({ type: 'cancel' })
   document.querySelectorAll('.menu').forEach(close)
   const target = locate(next)
+  const local = target.sample ?? samples.find((s) => s.id === target.pack?.id)
   pending = {
     next,
     camera,
     push,
     target,
     country: '',
-    left:
-      next.left ??
-      target.sample?.left ??
-      samples.find((s) => s.id === target.pack?.id)?.left ??
-      false,
+    left: next.left ?? local?.left ?? false,
   }
   retry = [next, camera, push]
   started = performance.now()
@@ -259,12 +257,16 @@ async function load(next, camera, push = false) {
     $('pin').value = next.lat + ', ' + next.lon
   }
   notice(target.pack || target.sample ? 'Loading streets…' : 'Looking up the neighborhood…')
-  if (!target.sample && !target.pack && endpoint) {
+  if (local?.regionCodes) {
+    target.regionCodes = local.regionCodes
+  } else if (target.pack || target.sample || endpoint) {
     try {
-      const { driveSide, feature } = await import('@rapideditor/country-coder')
+      const { driveSide, feature, featuresContaining } = await import('@rapideditor/country-coder')
       if (id !== request) return
-      if (next.left == null) pending.left = driveSide([next.lon, next.lat]) === 'left'
-      pending.country = feature([next.lon, next.lat])?.properties?.nameEn || ''
+      const point = [next.lon, next.lat]
+      if (next.left == null && local?.left == null) pending.left = driveSide(point) === 'left'
+      pending.country = feature(point)?.properties?.nameEn || ''
+      target.regionCodes = featuresContaining(point).map((f) => f.properties.id)
     } catch {
       if (id !== request) return
       if (next.left == null) pending.warning = 'Driving side unavailable. Check it in map settings.'
@@ -324,14 +326,15 @@ function startTraffic() {
     roads,
     data.flatMap((t) => t.turns),
   )
-  view.signals = edges.filter((e) => e.b.tag === 'traffic_signals')
   simulation = new Traffic(edges, region.cx, region.cz, $('left').checked)
+  view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // Walkers are decoration. Traffic must still run if they cannot be built.
   try {
     walkers = new Walkers({
       roads,
       edges,
       sim: simulation,
+      regionCodes: region.regionCodes,
       buildings: data.flatMap((t) => t.detail.buildings),
       cx: region.cx,
       cz: region.cz,
@@ -424,15 +427,19 @@ function frame(now) {
   requestAnimationFrame(frame)
   let elapsed = Math.min(0.25, (now - last) / 1000)
   last = now
-  if (simulation && !paused) {
+  const running = simulation && !paused
+  if (running) {
     while (elapsed > 0) {
       const dt = Math.min(0.05, elapsed)
       advance(dt)
       elapsed -= dt
     }
-    view.traffic(simulation, walkers)
+  }
+  // Camera moves change which models are visible even while paused.
+  if (view.dirty || running) {
+    if (simulation) view.traffic(simulation, walkers)
     view.draw()
-  } else if (view.dirty) view.draw()
+  }
 }
 
 function close(menu) {
