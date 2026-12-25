@@ -1,5 +1,3 @@
-const env = import.meta.env || {}
-
 import { overpassChunkQuery } from './map.js'
 
 export const defaultEndpoints = [
@@ -7,16 +5,13 @@ export const defaultEndpoints = [
   'https://overpass.private.coffee/api/interpreter',
 ]
 
-export const endpoints = env.VITE_MAP_ENDPOINT
-  ? env.VITE_MAP_ENDPOINT.split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-  : env.DEV || env.MODE === 'demo'
-    ? defaultEndpoints
-    : []
+const configured = (import.meta.env?.VITE_MAP_ENDPOINT || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
 
-export const endpoint = endpoints[0] || ''
-export const cacheScope = env.VITE_MAP_ENDPOINT ? endpoint : 'osm'
+export const endpoints = configured.length ? configured : defaultEndpoints
+export const cacheScope = configured[0] || 'osm'
 
 export async function fetchOverpass(
   query,

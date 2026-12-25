@@ -40,16 +40,6 @@ async function remoteSource(region, missing, signal, send) {
   if (!staleOrMissing.length) return combineChunks(fresh)
 
   const canFallback = items.every((item) => item.hit)
-  if (!endpoints.length) {
-    if (canFallback) {
-      send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
-      return combineChunks(items.map((item) => item.hit.data))
-    }
-    throw Error(
-      'This location is outside local coverage. Choose Hoàn Kiếm Lake or configure a map provider.',
-    )
-  }
-
   const fetchList = staleOrMissing.map((item) => item.chunk)
   const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
   try {

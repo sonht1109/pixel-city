@@ -32,8 +32,9 @@ compressed one-kilometre chunks. When installed, the indexes are at
 Download the chunks from the same directories as {x}_{z}.json.gz,
 with each index ranging from -radius to radius minus one.
 
-When an Overpass-compatible endpoint is enabled, pins outside local coverage use
-OpenStreetMap data from that endpoint. The app estimates missing heights,
+Pins outside local coverage use OpenStreetMap data from VK Maps and
+Private.coffee by default, or from the Overpass providers configured
+at build time. The app estimates missing heights,
 adds decorative trees and details, and simulates vehicles locally.
 
 The optional driving-side lookup uses @rapideditor/country-coder.

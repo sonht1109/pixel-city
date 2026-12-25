@@ -39,7 +39,7 @@
 
 ### 5. Render anywhere in the world (personal use)
 
-- [x] Fetch arbitrary coordinates on demand from the public Overpass API in `npm run dev` and `npm run build:demo`.
+- [x] Fetch arbitrary coordinates on demand from public Overpass providers in development and production.
 - [x] Fall back across public Overpass mirrors automatically when the primary instance is busy or times out.
 - [x] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
 - [x] Render water multipolygons with islands across tile boundaries.
@@ -78,10 +78,11 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
-All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The demo packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
+All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs, so a deployment built from Git uses remote providers beyond the sample unless you generate the packs before building. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
 
-- For occasional personal testing use `npm run dev`, or `npm run build:demo` followed by `npm run preview`. Outside local coverage, these modes send the requested bounding box to VK Maps and fall back to Private.coffee. See the [public Overpass instance list](https://wiki.openstreetmap.org/wiki/Overpass_API#Instances_with_global_data_coverage) for usage policies.
-- For a public site use `npm run build`. Set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. Without it this build serves only local coverage. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes, restriction relations and water multipolygons with their member ways. Use a CORS-enabled service or a same-origin path starting with a slash.
+Both `npm run dev` and `npm run build` use VK Maps by default and fall back to Private.coffee. Leave `VITE_MAP_ENDPOINT` unset to use these defaults. Outside local coverage, the browser sends a bounding box for missing map data to the provider. See the [public Overpass instance list](https://wiki.openstreetmap.org/wiki/Overpass_API#Instances_with_global_data_coverage) for usage policies.
+
+For sustained public traffic, set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes, restriction relations and water multipolygons with their member ways. Use a CORS-enabled service or a same-origin path starting with a slash.
 
 You can set multiple providers with a comma-separated list such as `VITE_MAP_ENDPOINT=/osm/primary,/osm/backup`. Configured providers replace the public defaults. The worker tries the last successful provider first. If the full query times out and no provider succeeds, the worker can split the missing chunks into two smaller requests. It caches each completed half so Retry can reuse it. The network budget for the whole operation is 45 seconds.
 

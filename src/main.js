@@ -21,7 +21,6 @@ import {
   X,
 } from 'lucide'
 import { area, parsePin, samples } from './map.js'
-import { endpoint } from './provider.js'
 import {
   clearSearches,
   displayLocation,
@@ -259,7 +258,7 @@ async function load(next, camera, push = false) {
   notice(target.pack || target.sample ? 'Loading streets…' : 'Looking up the neighborhood…')
   if (local?.regionCodes) {
     target.regionCodes = local.regionCodes
-  } else if (target.pack || target.sample || endpoint) {
+  } else {
     try {
       const { driveSide, feature, featuresContaining } = await import('@rapideditor/country-coder')
       if (id !== request) return
@@ -485,9 +484,7 @@ function updateHint() {
     ? 'Paste latitude, longitude or a link with coordinates from Google Maps, Apple Maps or OpenStreetMap.'
     : target.sample || target.pack
       ? 'Local map available for ' + displayLocation(target) + '.'
-      : endpoint
-        ? 'The map service receives a bounding box around this pin.'
-        : 'This location is outside the maps in this build.'
+      : 'The map service receives a bounding box around this pin.'
 }
 $('pin').oninput = updateHint
 window.onpopstate = () => restore()

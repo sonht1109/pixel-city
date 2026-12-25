@@ -224,9 +224,24 @@ try {
     await ready()
     assert.equal(await page.isChecked('#left'), false)
   } else if (!process.env.VITE_MAP_ENDPOINT) {
-    await page.goto(url + '?lat=0&lon=0')
-    await page.getByText(/outside local coverage/).waitFor()
-    assert.ok(await page.isVisible('#retry'))
+    // Exercise the production defaults without sending a request to either public mirror.
+    const providers = []
+    await context.route('**/api/interpreter?*', (route) => {
+      const { hostname } = new URL(route.request().url())
+      providers.push(hostname)
+      const headers = { 'access-control-allow-origin': '*' }
+      if (hostname === 'maps.vk.com') return route.fulfill({ status: 429, headers })
+      return route.fulfill({
+        path: 'tests/fixtures/mekong.json',
+        contentType: 'application/json',
+        headers,
+      })
+    })
+    await search('10.11, 105.49')
+    const rural = await ready()
+    assert.equal(rural.source, 'remote')
+    assert.equal(rural.segments, 60)
+    assert.deepEqual(providers, ['maps.vk.com', 'overpass.private.coffee'])
   }
   assert.deepEqual(errors, [])
 } finally {
