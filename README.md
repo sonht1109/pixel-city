@@ -36,7 +36,16 @@
 - [x] Let users cancel a lookup or retry a failed request without losing the previous view.
 - [x] Test dense city centers, a saved response from Bend, Oregon, and an area with no drivable roads.
 - [x] Check that the [rural Mekong Delta test](tests/map-fidelity.test.js) shows only mapped streets and keeps traffic on each bank of the canal.
-- [ ] Validate a production map provider for coverage, road connectivity, turn restrictions and caching permissions.
+
+### 5. Render anywhere in the world (personal use)
+
+- [x] Fetch arbitrary coordinates on demand from the public Overpass API in `npm run dev` and `npm run build:demo`.
+- [x] Fall back across public Overpass mirrors automatically when the primary instance is busy or times out.
+- [ ] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
+- [ ] Support `type=multipolygon` relations for courtyards, large buildings, lakes and wide rivers, and enforce geometry budgets for dense city centers.
+- [ ] Add place name and address search (geocoding) so you can jump anywhere without pasting decimal coordinates.
+- [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
+- [ ] *(If opened to public traffic later)* Self-host a worldwide OSM backend behind a Cloudflare Worker + R2 edge cache instead of relying on public Overpass.
 
 ### Later ideas
 

@@ -1,11 +1,12 @@
 import { decode, overpassQuery, splitMap, revision } from './map.js'
 import { streets, scenery } from './geometry.js'
 import { TileCache, tileKey } from './cache.js'
-import { endpoint } from './provider.js'
+import { endpoint, endpoints, fetchOverpass } from './provider.js'
 import { combineChunks, packCells } from './locations.js'
 
 const cache = new TileCache()
 const sources = new Map()
+let mirror = 0
 
 async function readChunk(pack, cell, signal) {
   const url = `/packs.local/${pack.id}/${cell}.json.gz?v=${encodeURIComponent(pack.date)}`
@@ -34,22 +35,18 @@ async function source(region, missing, signal) {
     }
     return sources.get(id)
   }
-  if (!endpoint)
+  if (!endpoints.length)
     throw Error(
       'This build covers Hanoi and Bangkok. Choose a sample or configure a map provider for other places.',
     )
-  const url = new URL(endpoint, self.location.href)
-  url.searchParams.set('data', overpassQuery(region, missing))
-  const response = await fetch(url, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(32000)]),
+  const urls = [...endpoints.slice(mirror), ...endpoints.slice(0, mirror)]
+  const { elements, url } = await fetchOverpass(overpassQuery(region, missing), {
+    urls,
+    base: self.location.href,
+    signal,
   })
-  if ([429, 502, 503, 504].includes(response.status))
-    throw Error('The map service is busy. Wait a moment and retry, or pick a sample.')
-  if (!response.ok) throw Error('The map provider is unavailable. Please retry or choose a sample.')
-  const json = await response.json()
-  if (json.remark || !Array.isArray(json.elements))
-    throw Error('The map provider returned incomplete data. Please retry.')
-  return decode(json.elements)
+  mirror = Math.max(0, endpoints.indexOf(url))
+  return decode(elements)
 }
 
 async function load({ region, id }, signal) {

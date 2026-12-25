@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { parseLocation, locate, packCells, combineChunks, supported } from '../src/locations.js'
 import { samples, metres } from '../src/map.js'
 import { tileKey } from '../src/cache.js'
+import { fetchOverpass } from '../src/provider.js'
 
 test('accept decimal pins and full map links, preferring a selected marker over the viewport', () => {
   for (const input of [
@@ -69,4 +70,45 @@ test('chunk merging retains shared nodes once and deduplicates ways and restrict
   assert.deepEqual(result.ways, b.ways)
   assert.deepEqual(result.turns, a.turns)
   assert.equal(Object.keys(result.nodes).length, 3)
+})
+
+test('fetchOverpass falls back across mirrors and stops immediately when cancelled', async () => {
+  const seen = []
+  const urls = [
+    'https://a.test/interpreter',
+    'https://b.test/interpreter',
+    'https://c.test/interpreter',
+  ]
+  const res = await fetchOverpass('[out:json];out;', {
+    urls,
+    fetchImpl: async (url) => {
+      seen.push(url.origin)
+      if (url.origin === 'https://a.test') return { ok: false, status: 429 }
+      if (url.origin === 'https://b.test')
+        return { ok: true, status: 200, json: async () => ({ remark: 'timeout' }) }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ elements: [{ type: 'node', id: 1, lat: 0, lon: 0 }] }),
+      }
+    },
+  })
+  assert.deepEqual(seen, ['https://a.test', 'https://b.test', 'https://c.test'])
+  assert.equal(res.url, 'https://c.test/interpreter')
+  assert.equal(res.elements.length, 1)
+
+  const controller = new AbortController()
+  const aborted = []
+  await assert.rejects(
+    fetchOverpass('[out:json];out;', {
+      urls,
+      signal: controller.signal,
+      fetchImpl: async (url) => {
+        aborted.push(url.origin)
+        controller.abort(new DOMException('Aborted', 'AbortError'))
+        throw new DOMException('Aborted', 'AbortError')
+      },
+    }),
+  )
+  assert.deepEqual(aborted, ['https://a.test'])
 })
