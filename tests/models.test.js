@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { pedestrian, signalPosition, trafficLight, vehicle } from '../src/models.js'
 import { phaseTime } from '../src/network.js'
-import { kinds, lampDepth } from '../src/vehicles.js'
+import { BIKE, kinds, lampDepth } from '../src/vehicles.js'
 import { featuresContaining } from '@rapideditor/country-coder'
 import { samples } from '../src/map.js'
 import { Walkers, skinWeightsFor } from '../src/walkers.js'
@@ -57,7 +57,41 @@ test('all vehicle variants fit the footprint reserved by traffic', () => {
       assert.ok(Math.abs(side) + depth / 2 <= width + 1e-6)
     }
     const parts = { box: check, wheel: check, cabin: check, lamp: check, pool() {}, shadow() {} }
-    for (let color = 0; color < 8; color++) vehicle(parts, { kind, color, speed: 5 })
+    for (let color = 0; color < 8; color++)
+      for (const clothing of [{}, { cold: true }, { rain: true }, { cold: true, rain: true }])
+        vehicle(parts, { kind, color, speed: 5 }, clothing)
+  }
+})
+
+test('only walkers carry umbrellas and both walkers and riders change outerwear', () => {
+  const render = (clothing) => {
+    const rider = [],
+      walker = [],
+      umbrellas = []
+    const parts = {
+      shadow() {},
+      pool() {},
+      wheel() {},
+      lamp() {},
+      umbrella: (...args) => umbrellas.push(args),
+      box: (...args) => rider.push(args),
+    }
+    vehicle(parts, { kind: BIKE, speed: 5, color: 0 }, clothing)
+    assert.equal(umbrellas.length, 0)
+    parts.box = (...args) => walker.push(args)
+    pedestrian(parts, { color: 0, skin: 1, speed: 1.2, walked: 1, wait: 0 }, clothing)
+    assert.equal(umbrellas.length, clothing.rain ? 1 : 0)
+    assert.ok(walker.length <= 26)
+    return { rider, walker }
+  }
+  const warm = render({})
+  const cold = render({ cold: true })
+  const rain = render({ rain: true })
+  const winterRain = render({ rain: true, cold: true })
+  for (const actor of ['walker', 'rider']) {
+    assert.notDeepEqual(cold[actor], warm[actor])
+    assert.notDeepEqual(rain[actor], cold[actor])
+    assert.notDeepEqual(winterRain[actor], rain[actor])
   }
 })
 

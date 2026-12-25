@@ -19,6 +19,19 @@ try {
     if (req.url().includes('/data/')) downloads.push(req.url())
   })
   context.on('weberror', (err) => errors.push(err.error().message))
+  const weatherPins = []
+  const reports = [[2, 20], [73, -2.7], [null], [95, 15.4]]
+  await context.route('https://api.open-meteo.com/v1/forecast?*', (route) => {
+    const query = new URL(route.request().url()).searchParams
+    weatherPins.push([query.get('latitude'), query.get('longitude')])
+    const headers = { 'access-control-allow-origin': '*' }
+    const [weather_code, temperature_2m] = reports.shift() ?? [0, 22]
+    if (weather_code === null) return route.fulfill({ status: 503, headers })
+    return route.fulfill({
+      json: { current: { weather_code, is_day: 1, temperature_2m } },
+      headers,
+    })
+  })
   let page = await context.newPage()
   const ready = async () => {
     await page.waitForFunction(() => window.pixelCityStats?.ready)
@@ -34,6 +47,12 @@ try {
   assert.equal(first.builds, 16)
   assert.ok(first.vehicles > 0)
   assert.ok(first.walkers > 0)
+  await page.locator('#weather-status').filter({ hasText: '20°C · Partly cloudy' }).waitFor()
+  assert.deepEqual(weatherPins, [['21.028', '105.852']])
+  assert.equal(await page.inputValue('#weather'), 'auto')
+  await page.click('#share')
+  assert.match(await page.inputValue('#link'), /time=auto&weather=auto/)
+  await page.click('#close')
   if (process.env.SAMPLE_SCREENSHOT) await page.screenshot({ path: process.env.SAMPLE_SCREENSHOT })
   await page.click('#pause')
   await page.click('#plus')
@@ -85,6 +104,7 @@ try {
   assert.deepEqual(downloads, [])
   assert.equal(await page.getAttribute('#pause', 'aria-label'), 'Play traffic')
   assert.equal(await page.inputValue('#weather'), 'rain')
+  assert.equal(weatherPins.length, 1, 'fixed settings skip the weather service')
   await page.click('#place')
   await page.fill('#pin', '90.1, -2')
   await page.press('#pin', 'Enter')
@@ -93,12 +113,21 @@ try {
   await page.fill('#pin', '21.027843412445435, 105.8547')
   await page.press('#pin', 'Enter')
   assert.equal((await ready()).builds, 4)
+  await page.click('#preferences')
+  await page.selectOption('#weather', 'auto')
+  await page.locator('#weather-status').filter({ hasText: '-2.7°C · Snow' }).waitFor()
+  assert.deepEqual(weatherPins.at(-1), ['21.028', '105.855'])
+  assert.equal(await page.inputValue('#time'), 'night')
+  await page.click('#preferences')
   await page.setViewportSize({ width: 390, height: 844 })
   await page.click('#place')
   await page.click('[data-city="0"]')
   const sample = await ready()
   assert.ok(sample.vehicles > 0)
   assert.equal(sample.source, 'sample')
+  await page.getByText('Live data unavailable').waitFor()
+  assert.doesNotMatch(await page.innerText('#weather-status'), /°C/)
+  assert.deepEqual(weatherPins[2], ['21.028', '105.852'])
   assert.equal(await page.inputValue('#pin'), lake)
   assert.equal(await page.isChecked('#left'), false)
   if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT })
@@ -115,8 +144,15 @@ try {
   )
   await page.click('#clear')
   await page.getByText('Saved maps cleared').waitFor()
+  await page.setViewportSize({ width: 320, height: 720 })
   await page.reload()
   assert.equal((await ready()).builds, 16)
+  await page.locator('#weather-status').filter({ hasText: '15.4°C · Thunderstorm' }).waitFor()
+  const footer = await page.locator('footer').boundingBox()
+  const traffic = await page.locator('.traffic').boundingBox()
+  assert.ok(footer.x >= 0 && footer.x + footer.width <= 320)
+  assert.ok(footer.y > traffic.y + traffic.height)
+  await page.setViewportSize({ width: 390, height: 844 })
   // The saved look returns without any look in the URL.
   assert.equal(new URL(page.url()).searchParams.has('theme'), false)
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'neon')

@@ -588,12 +588,14 @@ test('looks fall back per setting and change light, weather and theme independen
     },
   )
   const look = (change) => atmosphere({ ...defaultLook, ...change })
-  const [day, dusk, night] = looks.time.map((time) => look({ time }))
+  const [day, dusk, night] = ['day', 'dusk', 'night'].map((time) => look({ time }))
   assert.ok(day.sun.power > night.sun.power)
   assert.ok(dusk.sun.offset[1] < day.sun.offset[1], 'dusk shadows are longer')
   assert.equal(day.windows.power, 0)
   assert.ok(dusk.windows.power < night.windows.power && dusk.glow < night.glow)
-  const [clear, rain, fog, snow] = looks.weather.map((weather) => look({ weather }))
+  const [clear, rain, fog, snow] = ['clear', 'rain', 'fog', 'snow'].map((weather) =>
+    look({ weather }),
+  )
   assert.ok(!clear.fog && !clear.fall && rain.fall && snow.fall && !fog.fall)
   assert.ok(rain.wet === 1 && snow.snow > 0)
   assert.ok(fog.fog.far < rain.fog.far, 'fog is thicker than rain haze')

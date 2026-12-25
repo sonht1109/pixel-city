@@ -218,6 +218,21 @@ function cabinGeometry() {
   return geometry
 }
 
+// Eight fabric panels share one mesh across the crowd. Each walker supplies the tint.
+function umbrellaGeometry() {
+  const profile = [new T.Vector2(0.5, -0.5), new T.Vector2(0.34, 0.2), new T.Vector2(0, 0.5)]
+  const geometry = new T.LatheGeometry(profile, 8).toNonIndexed()
+  geometry.computeVertexNormals()
+  const colors = []
+  const panelSize = geometry.attributes.position.count / 8
+  for (let i = 0; i < 8; i++) {
+    const shade = i % 2 ? 0.55 : 1
+    for (let j = 0; j < panelSize; j++) colors.push(shade, shade, shade)
+  }
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  return geometry
+}
+
 export const PITCH_MIN = 0.42
 export const PITCH_MAX = 1.42
 
@@ -336,7 +351,12 @@ export class View {
     const maxVehicles = 350,
       maxWalkers = 240
     const maxSignals = 600
-    this.movers = instances(cube, this.paint, maxVehicles * 32 + maxWalkers * 20 + maxSignals * 10)
+    this.movers = instances(cube, this.paint, maxVehicles * 32 + maxWalkers * 26 + maxSignals * 10)
+    this.umbrellas = instances(
+      umbrellaGeometry(),
+      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.48 }),
+      maxWalkers,
+    )
     this.wheels = instances(
       new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateX(Math.PI / 2),
       this.paint,
@@ -374,6 +394,7 @@ export class View {
     )
     this.trafficMeshes = [
       this.movers,
+      this.umbrellas,
       this.wheels,
       this.cabins,
       this.shadows,
@@ -393,8 +414,8 @@ export class View {
   }
 
   // Change lights and uniforms only. Loaded tiles keep their buffers.
-  setLook(look) {
-    const a = (this.look = atmosphere(look))
+  setLook(look, current) {
+    const a = (this.look = atmosphere(look, current))
     this.sky.color.setHex(a.sky.color)
     this.sky.groundColor.setHex(a.sky.ground)
     this.sky.intensity = a.sky.power
@@ -615,6 +636,7 @@ export class View {
         )
     const parts = {
       box: place(this.movers),
+      umbrella: place(this.umbrellas),
       wheel: place(this.wheels),
       cabin: place(this.cabins),
       lamp: place(this.lamps),
@@ -625,10 +647,10 @@ export class View {
     for (const v of sim.cars) {
       // Once inside the portal, even tall buses must disappear below the surface.
       const position = sim.position(v)
-      if (position.y >= -1 && beginModel(position, 15)) vehicle(parts, v)
+      if (position.y >= -1 && beginModel(position, 15)) vehicle(parts, v, this.look.clothing)
     }
     for (const w of walkers?.people ?? []) {
-      if (beginModel(walkers.position(w), 3)) pedestrian(parts, w)
+      if (beginModel(walkers.position(w), 4)) pedestrian(parts, w, this.look.clothing)
     }
     for (const signal of this.signals) {
       if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)

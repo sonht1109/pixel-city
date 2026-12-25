@@ -51,7 +51,7 @@
 ### Later ideas
 
 - [x] Add walkers on quiet streets, footpaths and crossings, and buses on major roads.
-- [x] Switch between day, dusk and night, and between clear, rain, fog and snow.
+- [x] Follow local daylight and weather at the pin, or set either manually.
 - [x] Choose a visual theme for the city and the controls, and share it in the link.
 - [ ] Evaluate live congestion data as an optional layer.
 
@@ -97,6 +97,14 @@ For lakes and other areas tagged `natural=water`, the importer joins shoreline w
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
 ### Atmosphere and themes
+
+**Time of day** and **Weather** default to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
+
+When either setting is live, the browser sends the displayed pin’s latitude and longitude rounded to three decimal places to [Open-Meteo](https://open-meteo.com/), including for local maps. It checks temperature, daylight and weather every 15 minutes. Choose fixed values for both settings to stop these requests.
+
+The footer shows the temperature in °C when available. Below 20°C or in snow, walkers and motorbike riders wear coats. In rain, from drizzle to thunderstorms, walkers carry umbrellas and both wear raincoats. Manually selecting snow or rain also changes their clothing.
+
+If a check fails, the browser retries after five minutes. It keeps the last conditions for that pin and labels them **Last**. Until the first successful report, live weather defaults to clear and live lighting defaults to day.
 
 [Time, weather and theme settings](src/atmosphere.js) change lights, fog and shader uniforms. Loaded tiles stay as built. At night, some windows light up and lamps, signals and headlights glow. Rain darkens surfaces and adds puddles to paved ground. Snow settles on flat surfaces. Rain and snow are instanced particles.
 

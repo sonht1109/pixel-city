@@ -115,6 +115,7 @@
         <h3>Atmosphere</h3>
         <label
           >Time of day<select id="time">
+            <option value="auto">Live</option>
             <option value="day">Day</option>
             <option value="dusk">Dusk</option>
             <option value="night">Night</option>
@@ -122,12 +123,23 @@
         >
         <label
           >Weather<select id="weather">
+            <option value="auto">Live</option>
             <option value="clear">Clear</option>
-            <option value="rain">Rain</option>
+            <option value="partlyCloudy">Partly cloudy</option>
+            <option value="cloudy">Cloudy</option>
             <option value="fog">Fog</option>
+            <option value="lightRain">Light rain</option>
+            <option value="rain">Rain</option>
+            <option value="heavyRain">Heavy rain</option>
+            <option value="storm">Thunderstorm</option>
             <option value="snow">Snow</option>
           </select></label
         >
+        <p id="weather-info" hidden>
+          Live settings use the pin’s approximate location via
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a
+          >.
+        </p>
         <label
           >Theme<select id="theme">
             <option value="classic">Classic</option>
@@ -217,8 +229,16 @@
         ><button id="dismiss" aria-label="Dismiss"><i data-lucide="x"></i></button>
       </div>
       <footer>
-        <span id="scale">20 m</span
-        ><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+        <span id="scale">20 m</span>
+        <a
+          id="weather-status"
+          href="https://open-meteo.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-live="polite"
+          hidden
+        ></a>
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
           >© OpenStreetMap contributors</a
         >
       </footer>

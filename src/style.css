@@ -628,6 +628,13 @@ dialog p {
   display: block;
   margin-top: 12px;
 }
+#weather-info,
+#weather-info a {
+  font-size: 13px;
+}
+#weather-info a {
+  display: inline;
+}
 #invalid {
   color: var(--alert);
   margin: 8px 0;
@@ -665,12 +672,13 @@ dialog::backdrop {
   padding: 10px;
   border-radius: 9px;
 }
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   :root {
     --pad: 14px;
   }
   footer {
     bottom: 10px;
+    flex-direction: row;
     gap: 4px;
   }
   .traffic {
@@ -777,10 +785,26 @@ dialog::backdrop {
   }
   footer {
     left: 8px;
+    top: 92px;
+    bottom: auto;
+    flex-direction: column;
     transform: none;
   }
   .menu {
     max-height: calc(100dvh - 110px);
+  }
+}
+
+@media (max-width: 460px) and (min-height: 511px) {
+  footer {
+    flex-direction: column;
+    align-items: center;
+  }
+  main:has(#weather-status:not([hidden])) .traffic {
+    bottom: 69px;
+  }
+  main:has(#weather-status:not([hidden])) nav {
+    bottom: 180px;
   }
 }
 

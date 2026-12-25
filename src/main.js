@@ -40,6 +40,7 @@ import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
+import { watchWeather } from './weather.js'
 import { View } from './view.js'
 import { signalPosition } from './models.js'
 
@@ -312,6 +313,7 @@ function showLocation() {
   $('dismiss').hidden = false
   $('marker').hidden = true
   view.reset(region, camera)
+  syncWeather()
 }
 
 function advance(dt) {
@@ -484,11 +486,15 @@ function updateHint() {
   $('pin').removeAttribute('aria-invalid')
   const p = parseLocation($('pin').value)
   const target = p && supported(p) && locate(p)
-  $('hint').textContent = !target
+  const hint = !target
     ? 'Paste latitude, longitude or a link with coordinates from Google Maps, Apple Maps or OpenStreetMap.'
     : target.sample || target.pack
       ? 'Local map available for ' + displayLocation(target) + '.'
       : 'The map service receives a bounding box around this pin.'
+  $('hint').textContent =
+    target && usesLiveData()
+      ? hint + ' Open-Meteo receives the approximate pin for live conditions.'
+      : hint
 }
 $('pin').oninput = updateHint
 window.onpopstate = () => restore()
@@ -536,13 +542,60 @@ $('quality').onchange = () => {
     localStorage.setItem('pixel-city-quality', $('quality').value)
   } catch {}
 }
+let weatherPin, stopWeather, current, weatherFailed
+function usesLiveData() {
+  return look.time === 'auto' || look.weather === 'auto'
+}
+
+function syncWeather() {
+  const target = usesLiveData() ? pin : undefined
+  if (weatherPin !== target) {
+    stopWeather?.()
+    weatherPin = target
+    current = undefined
+    weatherFailed = false
+    stopWeather =
+      target &&
+      watchWeather(target, (report, failed) => {
+        current = report
+        weatherFailed = failed
+        displayWeather()
+      })
+  }
+  displayWeather()
+}
+
+function displayWeather() {
+  // Keep the chosen modes in storage and share links, even as conditions change.
+  view.setLook(look, current)
+  $('weather-info').hidden = !usesLiveData()
+  const status = $('weather-status')
+  status.hidden = !weatherPin
+  const labels = {}
+  for (const key of ['time', 'weather']) {
+    const select = $(key)
+    labels[key] = current && select.querySelector(`[value="${current[key]}"]`).textContent
+    select.querySelector('[value="auto"]').textContent = labels[key]
+      ? (weatherFailed ? 'Last' : 'Live') + ' · ' + labels[key]
+      : 'Live'
+  }
+  if (!weatherPin) return
+  const label = look.weather === 'auto' ? labels.weather : labels.time
+  const degrees = current?.temperature == null ? '' : current.temperature + '°C · '
+  status.textContent = label
+    ? (weatherFailed ? 'Last · ' : '') + degrees + label + ' · Open-Meteo'
+    : weatherFailed
+      ? 'Live data unavailable'
+      : 'Checking conditions…'
+}
+
 function applyLook(next) {
   look = next
   document.documentElement.dataset.theme = look.theme
   for (const key of Object.keys(looks)) $(key).value = look[key]
   const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper')
   document.querySelector('meta[name="theme-color"]').content = paper.trim()
-  view.setLook(look)
+  syncWeather()
 }
 for (const key of Object.keys(looks))
   $(key).onchange = () => {

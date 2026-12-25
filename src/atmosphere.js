@@ -1,10 +1,21 @@
 // Pure scene settings. View applies them to lights and uniforms, never to tiles.
 export const looks = {
-  time: ['day', 'dusk', 'night'],
-  weather: ['clear', 'rain', 'fog', 'snow'],
+  time: ['auto', 'day', 'dusk', 'night'],
+  weather: [
+    'auto',
+    'clear',
+    'partlyCloudy',
+    'cloudy',
+    'fog',
+    'lightRain',
+    'rain',
+    'heavyRain',
+    'storm',
+    'snow',
+  ],
   theme: ['classic', 'blossom', 'neon', 'retro'],
 }
-export const defaultLook = { time: 'day', weather: 'clear', theme: 'classic' }
+export const defaultLook = { time: 'auto', weather: 'auto', theme: 'classic' }
 
 // Unknown values can come from an edited link or old storage.
 export function pickLook(read, fallback = defaultLook) {
@@ -60,18 +71,38 @@ const times = {
 }
 
 // Fog distances are in half screens of ground depth from the view center.
+const clear = { sun: 1, sky: 1, shadow: 1, gray: 0, fog: null, wet: 0, snow: 0, fall: null }
+const rain = {
+  sun: 0.5,
+  sky: 0.92,
+  shadow: 0.6,
+  gray: 0.45,
+  fog: { near: -1.1, far: 4.6 },
+  wet: 1,
+  snow: 0,
+  fall: { count: 1000, color: 0xcfe2f5, opacity: 0.5, size: [1.5, 20], speed: 820, sway: 0 },
+}
+const heavyRain = {
+  ...rain,
+  sun: 0.32,
+  shadow: 0.25,
+  fog: { near: -1.2, far: 3.4 },
+  fall: { ...rain.fall, count: 1100, size: [1.8, 26], speed: 980 },
+}
 const weathers = {
-  clear: { sun: 1, sky: 1, shadow: 1, gray: 0, fog: null, wet: 0, snow: 0, fall: null },
-  rain: {
-    sun: 0.5,
-    sky: 0.92,
-    shadow: 0.6,
-    gray: 0.45,
-    fog: { near: -1.1, far: 4.6 },
-    wet: 1,
-    snow: 0,
-    fall: { count: 1000, color: 0xcfe2f5, opacity: 0.5, size: [1.5, 20], speed: 820, sway: 0 },
+  clear,
+  partlyCloudy: { ...clear, sun: 0.8, sky: 1.05, shadow: 0.7, gray: 0.23 },
+  cloudy: { ...clear, sun: 0.45, sky: 1.12, shadow: 0.25, gray: 0.65 },
+  lightRain: {
+    ...rain,
+    sun: 0.65,
+    wet: 0.5,
+    fog: { near: -1, far: 6 },
+    fall: { ...rain.fall, count: 340, size: [1.2, 12], speed: 580 },
   },
+  rain,
+  heavyRain,
+  storm: { ...heavyRain, sun: 0.18, sky: 0.72, gray: 0.75, fog: { near: -1.3, far: 2.7 } },
   fog: {
     sun: 0.55,
     sky: 1,
@@ -122,7 +153,9 @@ const themes = {
   },
 }
 
-export function atmosphere({ time, weather, theme }) {
+export function atmosphere({ time, weather, theme }, current) {
+  if (time === 'auto') time = current?.time ?? 'day'
+  if (weather === 'auto') weather = current?.weather ?? 'clear'
   const t = times[time],
     w = weathers[weather],
     style = themes[theme]
@@ -142,6 +175,10 @@ export function atmosphere({ time, weather, theme }) {
     wet: w.wet,
     snow: w.snow,
     fall: w.fall,
+    clothing: {
+      cold: weather === 'snow' || (current?.temperature ?? Infinity) < 20,
+      rain: ['lightRain', 'rain', 'heavyRain', 'storm'].includes(weather),
+    },
     grade: { shade: style.shade, light: style.light, amount: style.graded },
   }
 }
