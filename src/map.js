@@ -4,9 +4,10 @@ export const samples = [
 ]
 export const size = 250
 export const revision = '2026-12-24'
-export const generator = 5
+export const generator = 7
 export const boundary = 455
 export const metres = 111320
+export const levelHeight = 4.6
 
 export function parsePin(input) {
   const parts = input.trim().split(/\s*[,;]\s*|\s+/)
@@ -51,7 +52,7 @@ export function overpassQuery({ lat, lon, dx }, tiles) {
     lat - (Math.min(...zs) * size - 90) / metres,
     lon + ((Math.max(...xs) + 1) * size + 90) / dx,
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];);(._;>;);out body;`
 }
 
 export function decode(elements) {
@@ -89,6 +90,25 @@ const widths = {
   residential: 6,
   living_street: 5,
   service: 4.5,
+}
+const waterwayWidths = {
+  river: 28,
+  canal: 11,
+  stream: 4.5,
+  drain: 2.5,
+  ditch: 2.2,
+}
+export function bridgeLevel(tags) {
+  if (!tags?.highway) return { bridge: false, level: 0 }
+  const bridge = !!(tags.bridge && tags.bridge !== 'no')
+  const parsedLayer = Math.round(parseFloat(tags.layer) || 0)
+  const level = Math.min(3, Math.max(bridge ? 1 : 0, parsedLayer))
+  return { bridge, level }
+}
+export function waterwayWidth(tags) {
+  const parsed = parseFloat(tags?.width)
+  if (parsed > 0) return Math.min(80, Math.max(2, parsed))
+  return waterwayWidths[tags?.waterway] || 5
 }
 function speedLimit(value, base) {
   const number = parseFloat(value)
@@ -148,6 +168,60 @@ export function roadInfo(tags) {
   }
 }
 
+export function placeName(data, region) {
+  if (!data?.ways?.length || !data?.nodes) return ''
+  let bestName = ''
+  let bestScore = Infinity
+  for (const [, refs, tags] of data.ways) {
+    const raw =
+      tags?.['name:en'] || tags?.name || tags?.['addr:housename:en'] || tags?.['addr:housename']
+    if (!raw || typeof raw !== 'string') continue
+    const name = raw.trim()
+    if (!name || /^\d+$/.test(name)) continue
+    let minDist = Infinity
+    let prev = null
+    for (const ref of refs) {
+      const node = data.nodes[ref]
+      if (!node) {
+        prev = null
+        continue
+      }
+      const x = (node[1] - region.lon) * region.dx
+      const z = (region.lat - node[0]) * metres
+      let d = Math.hypot(x - region.x, z - region.z)
+      if (prev) {
+        const vx = x - prev.x,
+          vz = z - prev.z
+        const lenSq = vx * vx + vz * vz
+        if (lenSq > 1e-6) {
+          const t = Math.max(
+            0,
+            Math.min(1, ((region.x - prev.x) * vx + (region.z - prev.z) * vz) / lenSq),
+          )
+          d = Math.min(d, Math.hypot(region.x - (prev.x + vx * t), region.z - (prev.z + vz * t)))
+        }
+      }
+      if (d < minDist) minDist = d
+      prev = { x, z }
+    }
+    if (minDist > 140) continue
+    const bonus =
+      tags.bridge && tags.bridge !== 'no'
+        ? 45
+        : tags.building || tags.leisure || tags.natural === 'water'
+          ? 35
+          : tags.highway
+            ? 15
+            : 0
+    const score = minDist - bonus
+    if (score < bestScore) {
+      bestScore = score
+      bestName = name
+    }
+  }
+  return bestName.length > 48 ? bestName.slice(0, 47).trimEnd() + '…' : bestName
+}
+
 export function splitMap(data, region, missing) {
   const buckets = new Map(
     missing.map((t) => [t.id, { roads: [], shapes: [], trees: [], turns: [] }]),
@@ -170,52 +244,190 @@ export function splitMap(data, region, missing) {
       if (p) bucket(p.x, p.z)?.turns.push(turn)
     } else if (via) bucket(via.x, via.z)?.turns.push(turn)
   }
+  const linearWays = []
+  const drivableNodeLevel = new Map()
+  const allNodeLevel = new Map()
+  const buildingOutlines = []
+  const buildingParts = []
+  const recordLevel = (map, ref, lvl) => {
+    const prev = map.get(ref)
+    if (prev === undefined || lvl < prev) map.set(ref, lvl)
+  }
+  const insideRing = (x, z, ring) => {
+    let hit = false
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i],
+        b = ring[j]
+      if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) hit = !hit
+    }
+    return hit
+  }
   for (const [id, refs, tags] of data.ways) {
     if (refs.length < 2 || tags.tunnel === 'yes') continue
     // A building's layer orders overlaps and can be negative even for a tower.
-    const building = tags.building && tags.building !== 'no'
+    const isPart = !!(tags['building:part'] && tags['building:part'] !== 'no')
+    const isBuilding = !!(tags.building && tags.building !== 'no')
+    const building = isBuilding || isPart
     if (building ? tags.location === 'underground' : +tags.layer < 0) continue
     const path = refs.map((n) => points.get(n))
     if (path.some((p) => !p)) continue
     const closed = refs[0] === refs.at(-1)
-    if (closed && (!tags.highway || tags.area === 'yes' || tags.building)) {
+    if (closed && (!tags.highway || tags.area === 'yes' || building)) {
       path.pop()
       if (path.length < 3) continue
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
-      bucket(x, z)?.shapes.push({ id, path, tags, x, z })
+      const shape = { id, path, tags, x, z }
+      if (isPart) {
+        buildingParts.push(shape)
+      } else {
+        bucket(x, z)?.shapes.push(shape)
+        if (isBuilding) {
+          let minX = Infinity,
+            maxX = -Infinity,
+            minZ = Infinity,
+            maxZ = -Infinity
+          for (const p of path) {
+            if (p.x < minX) minX = p.x
+            if (p.x > maxX) maxX = p.x
+            if (p.z < minZ) minZ = p.z
+            if (p.z > maxZ) maxZ = p.z
+          }
+          buildingOutlines.push({ x, z, path, minX, maxX, minZ, maxZ })
+        }
+      }
       continue
     }
     if (!tags.highway && !tags.waterway) continue
     if (['proposed', 'construction', 'elevator', 'platform'].includes(tags.highway)) continue
-    const road = roadInfo(tags)
+    const water = !!tags.waterway && !tags.highway
+    const road = water
+      ? {
+          one: false,
+          reverse: false,
+          modes: 0,
+          width: waterwayWidth(tags),
+          lanes: 1,
+          major: false,
+          base: 0,
+        }
+      : roadInfo(tags)
+    const { bridge, level } = bridgeLevel(tags)
     if (road.reverse) path.reverse()
+    if (!water) {
+      for (const p of path) {
+        recordLevel(allNodeLevel, p.id, level)
+        if (road.base) recordLevel(drivableNodeLevel, p.id, level)
+      }
+    }
+    linearWays.push({ id, path, road, water, bridge, level })
+  }
+  for (const part of buildingParts) {
+    let targetX = part.x,
+      targetZ = part.z
+    // Keep building parts in the same tile as their parent outline.
+    for (const o of buildingOutlines) {
+      if (
+        part.x >= o.minX &&
+        part.x <= o.maxX &&
+        part.z >= o.minZ &&
+        part.z <= o.maxZ &&
+        insideRing(part.x, part.z, o.path)
+      ) {
+        targetX = o.x
+        targetZ = o.z
+        break
+      }
+    }
+    bucket(targetX, targetZ)?.shapes.push(part)
+  }
+  for (const { id, path, road, water, bridge, level } of linearWays) {
+    const cum = [0]
+    for (let i = 1; i < path.length; i++)
+      cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z))
+    const totalLen = cum.at(-1)
+    if (totalLen < 0.01) continue
+    const nodeLevels = road.base ? drivableNodeLevel : allNodeLevel
+    const startLvl = water ? 0 : (nodeLevels.get(path[0].id) ?? level)
+    const endLvl = water ? 0 : (nodeLevels.get(path.at(-1).id) ?? level)
+    const startY = startLvl * levelHeight
+    const endY = endLvl * levelHeight
+    const targetY = level * levelHeight
+    let peakY = targetY
+    let rampStart = 0
+    let rampEnd = 0
+    if (targetY > startY || targetY > endY) {
+      if (startY < targetY && endY < targetY)
+        peakY = Math.min(targetY, Math.max(startY, endY) + Math.max(0.75, totalLen * 0.5 * 0.28))
+      const both = startY < peakY && endY < peakY
+      if (startY < peakY)
+        rampStart = Math.min(
+          (24 * (peakY - startY)) / levelHeight,
+          both ? totalLen * 0.45 : totalLen,
+        )
+      if (endY < peakY)
+        rampEnd = Math.min((24 * (peakY - endY)) / levelHeight, both ? totalLen * 0.45 : totalLen)
+    }
+    const elevAt = (dist) => {
+      if (rampStart > 0 && dist < rampStart) return startY + ((peakY - startY) * dist) / rampStart
+      if (rampEnd > 0 && dist > totalLen - rampEnd)
+        return endY + ((peakY - endY) * (totalLen - dist)) / rampEnd
+      return peakY
+    }
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1],
         b = path[i]
-      const distance = Math.hypot(a.x - b.x, a.z - b.z)
+      const d0 = cum[i - 1],
+        d1 = cum[i]
+      const distance = d1 - d0
       if (distance < 0.01) continue
-      const count = Math.ceil(distance / 75)
+      const cuts = [d0]
+      if (rampStart > d0 + 0.5 && rampStart < d1 - 0.5) cuts.push(rampStart)
+      const rampEndAt = totalLen - rampEnd
+      if (
+        rampEnd > 0 &&
+        rampEndAt > d0 + 0.5 &&
+        rampEndAt < d1 - 0.5 &&
+        Math.abs(rampEndAt - rampStart) > 0.5
+      )
+        cuts.push(rampEndAt)
+      cuts.push(d1)
+      cuts.sort((u, v) => u - v)
+      // Subdivide each span into <= 75m pieces so tiles keep tight bounds.
+      const stops = [d0]
+      for (let c = 1; c < cuts.length; c++) {
+        const s0 = cuts[c - 1],
+          s1 = cuts[c]
+        const count = Math.ceil((s1 - s0) / 75)
+        for (let n = 1; n <= count; n++) stops.push(s0 + ((s1 - s0) * n) / count)
+      }
       let prev = a
-      for (let n = 1; n <= count; n++) {
+      let prevD = d0
+      for (let n = 1; n < stops.length; n++) {
+        const curD = stops[n]
+        const t = (curD - d0) / distance
         const next =
-          n === count
+          n === stops.length - 1
             ? b
             : {
                 id: id + '-' + i + '-' + n,
-                x: a.x + ((b.x - a.x) * n) / count,
-                z: a.z + ((b.z - a.z) * n) / count,
+                x: a.x + (b.x - a.x) * t,
+                z: a.z + (b.z - a.z) * t,
               }
         bucket((prev.x + next.x) / 2, (prev.z + next.z) / 2)?.roads.push({
           ...road,
           way: id,
           a: prev,
           b: next,
-          length: distance / count,
-          water: !!tags.waterway,
-          level: tags.bridge === 'yes' ? 1 : 0,
+          length: curD - prevD,
+          water,
+          bridge,
+          level,
+          yA: elevAt(prevD),
+          yB: elevAt(curD),
         })
         prev = next
+        prevD = curD
       }
     }
   }

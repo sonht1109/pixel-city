@@ -7,7 +7,7 @@ import {
   Color,
   SRGBColorSpace,
 } from 'three'
-import { rng } from './map.js'
+import { levelHeight, rng } from './map.js'
 
 const colorTable = Uint8Array.from({ length: 256 }, (_, i) =>
   Math.round(255 * ColorManagement.colorSpaceToWorking(new Color(i / 255, 0, 0), SRGBColorSpace).r),
@@ -17,8 +17,183 @@ const roofs = [
   0xff9260, 0xf47654, 0x71bec7, 0x91aecc, 0x95b5ca, 0xffcf83, 0x9cb9c8, 0xf7ba97, 0x71afbf,
 ]
 const walls = [0xffefd5, 0xffe5b5, 0xffbc90, 0xffefd8, 0xe3ecec, 0xffdbb5, 0xf9f5e7, 0xc4dce5]
+const glassTints = [0xdbeff9, 0xd0e6f3, 0xdfebf2, 0xcceae6, 0xe6f1f7]
+const commercialWalls = [0xf7f1e6, 0xeee8dd, 0xe6ebf0, 0xf4e8d6, 0xe0e5ec, 0xf9f5eb]
+const industrialWalls = [0xe4e8ec, 0xdbe1e8, 0xedeae2, 0xd6dfe7]
+const templeRoofs = [0xe86b42, 0xdc5d3a, 0xe8aa48, 0x4ba38c]
 const greens = [0x74c958, 0x98d84f, 0x4fbc72, 0x6ac765, 0xafda52, 0x43b578]
 const pick = (r, list) => list[Math.floor(r() * list.length)]
+
+const namedColors = {
+  white: 0xf7f5ef,
+  ivory: 0xfbf6e6,
+  cream: 0xf7ebd2,
+  beige: 0xeadbc0,
+  sand: 0xe6d3ae,
+  tan: 0xd8bd94,
+  khaki: 0xd4c694,
+  lightgrey: 0xd9dde2,
+  lightgray: 0xd9dde2,
+  silver: 0xc9d0d8,
+  grey: 0xa7b0ba,
+  gray: 0xa7b0ba,
+  darkgrey: 0x6f7a87,
+  darkgray: 0x6f7a87,
+  charcoal: 0x4f5a68,
+  black: 0x3b4452,
+  brown: 0x9f765a,
+  chocolate: 0x855c42,
+  terracotta: 0xd97452,
+  brick: 0xc96c53,
+  red: 0xd96152,
+  darkred: 0x9e453e,
+  maroon: 0x8d4248,
+  orange: 0xea9050,
+  amber: 0xe8ab4f,
+  yellow: 0xf2d36b,
+  ochre: 0xd8aa57,
+  gold: 0xe8be5a,
+  green: 0x6ab06e,
+  lightgreen: 0x9bd186,
+  darkgreen: 0x497d57,
+  olive: 0x8c9658,
+  blue: 0x6ba2d1,
+  lightblue: 0xa9d1ec,
+  skyblue: 0x95cbe8,
+  darkblue: 0x4b6e94,
+  navy: 0x445d80,
+  cyan: 0x72c2d4,
+  teal: 0x569ea6,
+  turquoise: 0x6bc4be,
+  pink: 0xeab0ba,
+  purple: 0x997db5,
+  violet: 0xa088c4,
+}
+
+export function parseOsmColor(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  const s = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '')
+  if (namedColors[s] != null) return namedColors[s]
+  const hex = s.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/)
+  if (!hex) return null
+  let h = hex[1]
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]
+  const n = parseInt(h, 16)
+  // Keep very dark OSM colors legible in sunlit isometric shading.
+  const r = Math.max(54, Math.min(248, (n >> 16) & 255))
+  const g = Math.max(60, Math.min(248, (n >> 8) & 255))
+  const b = Math.max(70, Math.min(248, n & 255))
+  return (r << 16) | (g << 8) | b
+}
+
+export function parseHeight(value) {
+  if (value == null) return NaN
+  const s = String(value).trim()
+  const ftIn = s.match(/^(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)?\s*"?$/)
+  if (ftIn) return parseFloat(ftIn[1]) * 0.3048 + (ftIn[2] ? parseFloat(ftIn[2]) * 0.0254 : 0)
+  const num = parseFloat(s)
+  if (!(num > 0)) return NaN
+  return /\bft\b|feet|foot/i.test(s) ? num * 0.3048 : num
+}
+
+export function classifyBuilding(t, h, levels, random) {
+  const kind = t['building:part'] && t['building:part'] !== 'yes' ? t['building:part'] : t.building
+  const mat = (t['building:material'] || '').toLowerCase()
+  const tall = h >= 42 || levels >= 12
+  const mid = h >= 18 || levels >= 6
+  const industrialType = [
+    'warehouse',
+    'industrial',
+    'factory',
+    'manufacture',
+    'garage',
+    'garages',
+    'hangar',
+    'depot',
+    'service',
+    'silo',
+  ].includes(kind)
+  const commercialType = [
+    'office',
+    'commercial',
+    'government',
+    'civic',
+    'retail',
+    'mall',
+    'train_station',
+    'station',
+  ].includes(kind)
+  const sacredType = [
+    'temple',
+    'church',
+    'chapel',
+    'cathedral',
+    'mosque',
+    'pagoda',
+    'shrine',
+    'pavilion',
+  ].includes(kind)
+  const towerType = ['apartments', 'office', 'commercial', 'hotel'].includes(kind) || tall
+
+  let style = 'facade'
+  if (/glass|mirror/.test(mat)) style = 'glass'
+  else if (/metal|steel|alumin|tin|corrugat/.test(mat)) style = tall ? 'glass' : 'industrial'
+  else if (/concrete|stone|limestone|marble|granite|sandstone|cement/.test(mat)) style = 'ribbon'
+  else if (/brick|plaster|stucco|wood|timber|clay/.test(mat)) style = 'facade'
+  else if (industrialType) style = 'industrial'
+  else if (commercialType)
+    style = tall ? (random() < 0.58 ? 'glass' : 'ribbon') : mid ? 'ribbon' : 'facade'
+  else if (tall && ['apartments', 'hotel', 'hospital'].includes(kind))
+    style = random() < 0.45 ? 'glass' : 'ribbon'
+  else if (tall) style = random() < 0.5 ? 'glass' : 'ribbon'
+
+  const wallColor =
+    parseOsmColor(t['building:colour']) ??
+    (style === 'glass'
+      ? pick(random, glassTints)
+      : style === 'industrial'
+        ? pick(random, industrialWalls)
+        : style === 'ribbon'
+          ? pick(random, commercialWalls)
+          : sacredType
+            ? pick(random, [0xfff2dc, 0xfbe9c8, 0xf5e2be])
+            : pick(random, walls))
+
+  const roofColor =
+    parseOsmColor(t['roof:colour']) ??
+    (sacredType
+      ? pick(random, templeRoofs)
+      : style === 'industrial'
+        ? pick(random, [0x8e9ba8, 0x7d8f9e, 0xa3adb8])
+        : style === 'glass'
+          ? pick(random, [0x8da6bc, 0x7d9bb2, 0xa8bccb])
+          : towerType
+            ? pick(random, [0xabbdcc, 0x88bdc2, 0xe5d8c7])
+            : pick(random, roofs))
+
+  const rawRoof = (t['roof:shape'] || '').trim().toLowerCase()
+  const roofShape =
+    rawRoof ||
+    (['temple', 'pagoda', 'church', 'chapel', 'pavilion', 'chalet', 'barn'].includes(kind)
+      ? 'hipped'
+      : kind === 'mosque'
+        ? 'dome'
+        : 'flat')
+
+  const cornice =
+    style === 'glass'
+      ? 0x6e859c
+      : style === 'industrial'
+        ? 0xb7c0ca
+        : style === 'ribbon'
+          ? 0xf2eee6
+          : 0xfff3dd
+
+  return { style, wall: wallColor, roof: roofColor, cornice, roofShape, tower: towerType, kind }
+}
 
 class Mesh {
   positions = []
@@ -34,9 +209,28 @@ class Mesh {
     for (const v of [a, b, c, d]) this.vertex(...v, color)
     this.indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
+  tri(a, b, c, color) {
+    const i = this.positions.length / 3
+    for (const v of [a, b, c]) this.vertex(...v, color)
+    this.indices.push(i, i + 1, i + 2)
+  }
   polygon(path, y, color) {
     const offset = this.positions.length / 3
     for (const p of path) this.vertex(p.x, y, p.z, color)
+    const points = path.map((p) => new Vector2(p.x, p.z))
+    for (const [a, b, c] of ShapeUtils.triangulateShape(points, []))
+      this.indices.push(offset + a, offset + c, offset + b)
+  }
+  polygonDown(path, y, color) {
+    const offset = this.positions.length / 3
+    for (const p of path) this.vertex(p.x, y, p.z, color)
+    const points = path.map((p) => new Vector2(p.x, p.z))
+    for (const [a, b, c] of ShapeUtils.triangulateShape(points, []))
+      this.indices.push(offset + a, offset + b, offset + c)
+  }
+  polygonY(path, color) {
+    const offset = this.positions.length / 3
+    for (const p of path) this.vertex(p.x, p.y, p.z, color)
     const points = path.map((p) => new Vector2(p.x, p.z))
     for (const [a, b, c] of ShapeUtils.triangulateShape(points, []))
       this.indices.push(offset + a, offset + c, offset + b)
@@ -54,6 +248,49 @@ class Mesh {
       [x + a - c, y, z + b - d],
       color,
     )
+  }
+  slopedStrip(a, b, dx, dz, yA, yB, shift, width, color) {
+    const rx = -dz,
+      rz = dx
+    const sx = rx * shift,
+      sz = rz * shift
+    const hx = (rx * width) / 2,
+      hz = (rz * width) / 2
+    this.quad(
+      [a.x + sx - hx, yA, a.z + sz - hz],
+      [a.x + sx + hx, yA, a.z + sz + hz],
+      [b.x + sx + hx, yB, b.z + sz + hz],
+      [b.x + sx - hx, yB, b.z + sz - hz],
+      color,
+    )
+  }
+  prism(a, b, dx, dz, shift, width, topA, topB, botA, botB, topColor, sideColor, bottomColor) {
+    const rx = -dz,
+      rz = dx
+    const sx = rx * shift,
+      sz = rz * shift
+    const hx = (rx * width) / 2,
+      hz = (rz * width) / 2
+    const ax = a.x + sx,
+      az = a.z + sz,
+      bx = b.x + sx,
+      bz = b.z + sz
+    const alt = [ax - hx, topA, az - hz],
+      art = [ax + hx, topA, az + hz],
+      brt = [bx + hx, topB, bz + hz],
+      blt = [bx - hx, topB, bz - hz]
+    const alb = [ax - hx, botA, az - hz],
+      arb = [ax + hx, botA, az + hz],
+      brb = [bx + hx, botB, bz + hz],
+      blb = [bx - hx, botB, bz - hz]
+    this.quad(alt, art, brt, blt, topColor)
+    if (bottomColor != null) this.quad(arb, alb, blb, brb, bottomColor)
+    if (topA > botA + 0.01 || topB > botB + 0.01) {
+      this.quad(art, arb, brb, brt, sideColor)
+      this.quad(alb, alt, blt, blb, sideColor)
+      if (topA > botA + 0.01) this.quad(alt, alb, arb, art, sideColor)
+      if (topB > botB + 0.01) this.quad(brt, brb, blb, blt, sideColor)
+    }
   }
   pack() {
     const positions = new Float32Array(this.positions),
@@ -85,75 +322,260 @@ function tree(boxes, x, z, r) {
   box(boxes, x + 1.8 * s, 2.9 * s, z + 0.6 * s, 2.1 * s, 2.3 * s, 2.6 * s, c)
 }
 
+function pointToSegmentDistSq(px, pz, a, b) {
+  const vx = b.x - a.x,
+    vz = b.z - a.z
+  const lenSq = vx * vx + vz * vz
+  if (lenSq < 1e-6) return (px - a.x) ** 2 + (pz - a.z) ** 2
+  const t = Math.max(0, Math.min(1, ((px - a.x) * vx + (pz - a.z) * vz) / lenSq))
+  return (px - (a.x + vx * t)) ** 2 + (pz - (a.z + vz * t)) ** 2
+}
+
+function isBridgeSegment(r) {
+  if (r.water) return false
+  return !!(r.bridge || r.level > 0 || (r.yA ?? 0) > 0.05 || (r.yB ?? 0) > 0.05)
+}
+
+function nearSegments(x, z, list, margin) {
+  for (const s of list) {
+    const limit = s.width / 2 + margin
+    if (pointToSegmentDistSq(x, z, s.a, s.b) < limit * limit) return true
+  }
+  return false
+}
+
 export function streets(roads) {
   const mesh = new Mesh(),
     boxes = []
-  function ribbon(a, b, dx, dz, y, len, width, color) {
-    mesh.strip((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, y, len, width, color)
-    for (const p of [a, b]) {
-      const ring = Array.from({ length: 8 }, (_, i) => ({
-        x: p.x + (Math.sin((i * Math.PI) / 4) * width) / 2,
-        z: p.z + (Math.cos((i * Math.PI) / 4) * width) / 2,
-      }))
-      mesh.polygon(ring, y, color)
+  const elevated = roads.filter(isBridgeSegment)
+  const lowerRoads = roads.filter((r) => !r.water && r.base > 0 && !isBridgeSegment(r))
+  const placedPiers = []
+
+  function ribbon(a, b, dx, dz, yA, yB, len, width, color) {
+    mesh.slopedStrip(a, b, dx, dz, yA, yB, 0, width, color)
+    const slope = (yB - yA) / len
+    for (const [p, py] of [
+      [a, yA],
+      [b, yB],
+    ]) {
+      const ring = Array.from({ length: 8 }, (_, i) => {
+        const ox = (Math.sin((i * Math.PI) / 4) * width) / 2
+        const oz = (Math.cos((i * Math.PI) / 4) * width) / 2
+        const y = Math.abs(slope) < 1e-4 ? py : py + (ox * dx + oz * dz) * slope
+        return { x: p.x + ox, y, z: p.z + oz }
+      })
+      mesh.polygonY(ring, color)
     }
   }
-  for (const { a, b, width, base, major, way, lanes, length: len, one, level, water } of roads) {
+
+  function deckJoint(p, width, topY, botY, topColor, sideColor) {
+    const r = width / 2
+    const ring = Array.from({ length: 8 }, (_, i) => ({
+      x: p.x + Math.sin((i * Math.PI) / 4) * r,
+      z: p.z + Math.cos((i * Math.PI) / 4) * r,
+    }))
+    mesh.polygon(ring, topY, topColor)
+    if (topY > botY + 0.02) {
+      for (let i = 0; i < 8; i++) {
+        const u = ring[i],
+          v = ring[(i + 1) % 8]
+        mesh.quad([u.x, topY, u.z], [u.x, botY, u.z], [v.x, botY, v.z], [v.x, topY, v.z], sideColor)
+      }
+    }
+  }
+
+  function addPier(px, pz, dx, dz, angle, deckW, botY, base, way) {
+    if (botY <= 1.1) return
+    if (placedPiers.some((p) => p.way === way && Math.hypot(p.x - px, p.z - pz) < 20)) return
+    const capH = base ? Math.min(0.65, botY * 0.3) : Math.min(0.4, botY * 0.3)
+    const colH = botY - capH
+    if (colH <= 0.4) return
+    const offsets = base && deckW >= 10 ? [-deckW * 0.27, deckW * 0.27] : [0]
+    const colPositions = offsets.map((off) => [px - dz * off, pz + dx * off])
+    // Skip piers that would stand inside a lower drivable road.
+    if (colPositions.some(([cx, cz]) => nearSegments(cx, cz, lowerRoads, 1.8))) return
+    placedPiers.push({ x: px, z: pz, way })
+    box(boxes, px, colH, pz, base ? 1.2 : 0.75, capH, Math.max(1.2, deckW - 0.8), 0xc2c8d0, angle)
+    const colSize = base ? 1.3 : 0.65
+    for (const [cx, cz] of colPositions) {
+      box(boxes, cx, 0, cz, colSize, colH, colSize, 0xb0b8c2, angle)
+      box(boxes, cx, 0, cz, colSize + 0.42, Math.min(0.55, colH), colSize + 0.42, 0x8f99a6, angle)
+    }
+  }
+
+  for (const seg of roads) {
+    const { a, b, width, base, major, way, lanes, length: len, one, level, water } = seg
     const dx = (b.x - a.x) / len,
-      dz = (b.z - a.z) / len,
-      y = 0.2 + level * 0.55
+      dz = (b.z - a.z) / len
+    const angle = Math.atan2(dz, dx)
     const r = rng(way + Math.round(a.x * 100))
+    const elevatedSeg = isBridgeSegment(seg)
+    const baseY = water ? 0.07 : base ? 0.2 : 0.12
+    const yA = baseY + (seg.yA ?? (level || 0) * levelHeight)
+    const yB = baseY + (seg.yB ?? (level || 0) * levelHeight)
+    const yAt = (dist) => yA + ((yB - yA) * dist) / len
+
     if (!base) {
-      ribbon(a, b, dx, dz, water ? 0.07 : 0.12, len, water ? 5 : width, water ? 0x68c8e5 : 0xefe3ce)
+      if (water || !elevatedSeg) {
+        ribbon(a, b, dx, dz, yA, yB, len, width, water ? 0x60c8e8 : 0xefe3ce)
+        continue
+      }
+      const deckW = width + 0.9
+      const thickness = 0.52
+      const botA = yA - thickness <= 0.8 ? 0.04 : yA - thickness
+      const botB = yB - thickness <= 0.8 ? 0.04 : yB - thickness
+      mesh.prism(a, b, dx, dz, 0, deckW, yA, yB, botA, botB, 0xf0e9dc, 0xc2c8d0, 0x7c8591)
+      if (Math.abs(yB - yA) < 0.05) {
+        deckJoint(a, deckW, yA, botA, 0xf0e9dc, 0xc2c8d0)
+        deckJoint(b, deckW, yB, botB, 0xf0e9dc, 0xc2c8d0)
+      }
+      const railOff = deckW / 2 - 0.15
+      for (const side of [-1, 1]) {
+        mesh.prism(
+          a,
+          b,
+          dx,
+          dz,
+          side * railOff,
+          0.24,
+          yA + 0.9,
+          yB + 0.9,
+          yA,
+          yB,
+          0xf4f2eb,
+          0xd6d9de,
+        )
+      }
+      for (let j = Math.min(len * 0.5, 14); j < len - 4; j += 24) {
+        const y = yAt(j)
+        addPier(a.x + dx * j, a.z + dz * j, dx, dz, angle, deckW, y - thickness, false, way)
+      }
       continue
     }
-    ribbon(a, b, dx, dz, y - 0.06, len, width + (major ? 4.7 : 1.8), 0xddd8c9)
-    ribbon(a, b, dx, dz, y, len, width, major ? 0x606978 : 0x78808a)
+
+    if (elevatedSeg) {
+      const deckW = width + (major ? 2.2 : 1.5)
+      const thickness = major ? 1.05 : 0.9
+      const deckTopA = yA - 0.04
+      const deckTopB = yB - 0.04
+      // Extend low ramp walls to the ground to form solid abutments.
+      const botA = deckTopA - thickness <= 1.05 ? 0.04 : deckTopA - thickness
+      const botB = deckTopB - thickness <= 1.05 ? 0.04 : deckTopB - thickness
+      mesh.prism(
+        a,
+        b,
+        dx,
+        dz,
+        0,
+        deckW,
+        deckTopA,
+        deckTopB,
+        botA,
+        botB,
+        0xe5e3dc,
+        0xc2c8d0,
+        0x7c8591,
+      )
+      if (Math.abs(yB - yA) < 0.05) {
+        deckJoint(a, deckW, deckTopA, botA, 0xe5e3dc, 0xc2c8d0)
+        deckJoint(b, deckW, deckTopB, botB, 0xe5e3dc, 0xc2c8d0)
+      }
+      ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x5d6778 : 0x747e8c)
+
+      const parapetW = 0.46
+      const parapetH = 0.86
+      const parapetOff = deckW / 2 - parapetW / 2
+      for (const side of [-1, 1]) {
+        mesh.prism(
+          a,
+          b,
+          dx,
+          dz,
+          side * parapetOff,
+          parapetW,
+          yA + parapetH,
+          yB + parapetH,
+          deckTopA,
+          deckTopB,
+          0xf4f2eb,
+          0xd6d9de,
+        )
+        for (let j = 5; j < len - 3; j += 10) {
+          const py = yAt(j)
+          if (py < 0.7) continue
+          const px = a.x + dx * j - dz * (side * parapetOff)
+          const pz = a.z + dz * j + dx * (side * parapetOff)
+          box(boxes, px, py, pz, 0.56, 1.02, 0.56, 0xebeae3, angle)
+          box(boxes, px, py + 1.02, pz, 0.6, 0.16, 0.6, 0x4c5d73, angle)
+        }
+      }
+
+      // Add subtle expansion joints along flat elevated spans.
+      if (Math.abs(yB - yA) < 0.05 && yA > 1.2) {
+        for (let j = 12; j < len - 6; j += 24)
+          mesh.strip(a.x + dx * j, a.z + dz * j, dx, dz, yA + 0.015, 0.36, width - 0.2, 0x9aa3b0)
+      }
+
+      if (len >= 12) {
+        const start = len < 26 ? len * 0.5 : 13
+        for (let j = start; j <= len - 4; j += 26) {
+          const py = yAt(j)
+          addPier(a.x + dx * j, a.z + dz * j, dx, dz, angle, deckW, py - thickness, true, way)
+        }
+      } else if (Math.abs(yB - yA) < 0.05) {
+        addPier((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, angle, deckW, yA - thickness, true, way)
+      }
+    } else {
+      ribbon(a, b, dx, dz, yA - 0.06, yB - 0.06, len, width + (major ? 4.7 : 1.8), 0xddd8c9)
+      ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x606978 : 0x78808a)
+    }
+
     for (let k = 1; k < lanes; k++) {
       const shift = width * (k / lanes - 0.5)
       const color = !one && k * 2 === lanes && major ? 0xffde87 : 0xfff9e7
-      for (let j = 2; j < len - 1; j += 6)
-        mesh.strip(
-          a.x + dx * j - dz * shift,
-          a.z + dz * j + dx * shift,
+      for (let j = 2; j < len - 1; j += 6) {
+        const j0 = Math.max(0, j - 1.45),
+          j1 = Math.min(len, j + 1.45)
+        mesh.slopedStrip(
+          { x: a.x + dx * j0, z: a.z + dz * j0 },
+          { x: a.x + dx * j1, z: a.z + dz * j1 },
           dx,
           dz,
-          y + 0.033,
-          2.9,
+          yAt(j0) + 0.033,
+          yAt(j1) + 0.033,
+          shift,
           0.27,
           color,
         )
+      }
     }
     for (const side of [-1, 1]) {
       const off = side * (width * 0.5 - 0.32)
-      if (major)
-        mesh.strip(
-          (a.x + b.x) / 2 - dz * off,
-          (a.z + b.z) / 2 + dx * off,
-          dx,
-          dz,
-          y + 0.02,
-          len,
-          0.18,
-          0xeee9d9,
-        )
-      if (level) continue
+      if (major) mesh.slopedStrip(a, b, dx, dz, yA + 0.02, yB + 0.02, off, 0.18, 0xeee9d9)
+      if (elevatedSeg) continue
       for (let j = 5 + r() * 4; j < len - 4; j += 9 + r() * 6) {
         if (r() > (major ? 0.87 : 0.48)) continue
         const shift = side * (width / 2 + (major ? 2.4 : 1.8))
-        tree(boxes, a.x + dx * j - dz * shift, a.z + dz * j + dx * shift, r)
+        const tx = a.x + dx * j - dz * shift
+        const tz = a.z + dz * j + dx * shift
+        // Keep roadside trees out from beneath overhead bridge decks.
+        if (nearSegments(tx, tz, elevated, 5.5)) continue
+        tree(boxes, tx, tz, r)
       }
     }
-    for (const p of [a, b])
+    for (const [p, py] of [
+      [a, yA],
+      [b, yB],
+    ])
       if (p.tag === 'crossing' || p.tag === 'traffic_signals') {
         for (let k = -width / 2 + 0.65; k < width / 2 - 0.4; k += 1.1)
-          mesh.strip(p.x - dz * k, p.z + dx * k, dx, dz, y + 0.05, 3.1, 0.58, 0xfffdf6)
+          mesh.strip(p.x - dz * k, p.z + dx * k, dx, dz, py + 0.05, 3.1, 0.58, 0xfffdf6)
         if ((p === b || !one) && p.tag === 'traffic_signals') {
           const offset = (p === b ? 1 : -1) * (width / 2 + 0.6)
           const x = p.x - dz * offset,
             z = p.z + dx * offset
-          box(boxes, x, 0, z, 0.34, 4, 0.34, 0x333d4d)
-          box(boxes, x, 3.4, z, 0.8, 1.9, 0.8, 0x263042)
+          box(boxes, x, py - 0.2, z, 0.34, 4, 0.34, 0x333d4d)
+          box(boxes, x, py + 3.2, z, 0.8, 1.9, 0.8, 0x263042)
         }
       }
   }
@@ -169,15 +591,30 @@ function inside(x, z, path) {
   }
   return hit
 }
-export function scenery({ shapes, trees }) {
+export function scenery({ shapes, trees, roads = [] }) {
   const solid = new Mesh(),
-    facade = new Mesh(),
+    facades = {
+      facade: new Mesh(),
+      glass: new Mesh(),
+      ribbon: new Mesh(),
+      industrial: new Mesh(),
+    },
     boxes = [],
     buildings = []
-  for (const p of trees) tree(boxes, p.x, p.z, rng(p.id))
-  for (const { id, path, tags: t, x, z } of shapes) {
-    const random = rng(id)
-    if (!t.building || t.building === 'no') {
+  const elevated = roads.filter(isBridgeSegment)
+  for (const p of trees) {
+    if (nearSegments(p.x, p.z, elevated, 4)) continue
+    tree(boxes, p.x, p.z, rng(p.id))
+  }
+
+  const outlines = []
+  const parts = []
+  for (const shape of shapes) {
+    const { id, path, tags: t } = shape
+    const isPart = !!(t['building:part'] && t['building:part'] !== 'no')
+    const isBuilding = !!(t.building && t.building !== 'no')
+    if (!isBuilding && !isPart) {
+      const random = rng(id)
       const water = t.natural === 'water' || t.leisure === 'swimming_pool' || t.waterway
       const green =
         ['park', 'garden', 'pitch', 'playground'].includes(t.leisure) ||
@@ -197,30 +634,211 @@ export function scenery({ shapes, trees }) {
           for (let v = z1; v < z2; v += 10) {
             const tx = u + random() * 9,
               tz = v + random() * 9
-            if (inside(tx, tz, path)) tree(boxes, tx, tz, random)
+            if (inside(tx, tz, path) && !nearSegments(tx, tz, elevated, 4))
+              tree(boxes, tx, tz, random)
           }
       } else if (t.amenity === 'parking' || t.highway) solid.polygon(path, 0.08, 0xd4d4c6)
       continue
     }
-    const area = ShapeUtils.area(path.map((p) => new Vector2(p.x, p.z)))
-    if (Math.abs(area) < 3) continue
-    if (area < 0) path.reverse()
-    const tower = ['apartments', 'office', 'commercial', 'hotel'].includes(t.building)
+    const pts = path.map((p) => ({ x: p.x, z: p.z }))
+    const signedArea = ShapeUtils.area(pts.map((p) => new Vector2(p.x, p.z)))
+    if (Math.abs(signedArea) < 3) continue
+    if (signedArea < 0) pts.reverse()
+    const random = rng(id)
+    const kind = isPart && t['building:part'] !== 'yes' ? t['building:part'] : t.building
+    const tower = ['apartments', 'office', 'commercial', 'hotel'].includes(kind)
     const estimated =
-      (tower ? 6 : Math.abs(area) > 450 ? 4 : 2) + Math.floor(random() * (tower ? 6 : 3))
+      (tower ? 6 : Math.abs(signedArea) > 450 ? 4 : 2) + Math.floor(random() * (tower ? 6 : 3))
     const floors = parseInt(t['building:levels'])
-    const height = parseFloat(t.height)
+    const height = parseHeight(t.height)
     const h = Math.min(
-      220,
+      260,
       Math.max(
         2,
         height && (!floors || height > floors * 2) ? height : (floors || estimated) * 3.4,
       ),
     )
-    const levels = Math.max(1, Math.min(60, floors || Math.round(h / 3.4)))
-    const wall = pick(random, walls),
-      roof = tower ? pick(random, [0xabbdcc, 0x88bdc2, 0xe5d8c7]) : pick(random, roofs)
-    buildings.push({ path: path.map(({ x, z }) => ({ x, z })), h })
+    const minHeightTag = parseHeight(t.min_height)
+    const minLevels = parseFloat(t['building:min_level'])
+    const minH = Math.max(
+      0,
+      Math.min(h - 1, minHeightTag > 0 ? minHeightTag : minLevels > 0 ? minLevels * 3.4 : 0),
+    )
+    const entry = {
+      id,
+      path: pts,
+      tags: t,
+      x: shape.x,
+      z: shape.z,
+      area: Math.abs(signedArea),
+      h,
+      minH,
+      maxH: h,
+      floors,
+      isPart,
+      hasParts: false,
+    }
+    if (isPart) parts.push(entry)
+    else outlines.push(entry)
+  }
+
+  for (const part of parts) {
+    let parent = null
+    for (const outline of outlines) {
+      if (inside(part.x, part.z, outline.path) && (!parent || outline.area < parent.area))
+        parent = outline
+    }
+    if (parent) {
+      parent.hasParts = true
+      if (part.h > parent.maxH) parent.maxH = part.h
+      part.parent = parent
+    }
+  }
+
+  function addRoof(path, cx, cz, wallTop, h, roofShape, angle, across, roof, wall) {
+    const roofH = h - wallTop
+    if (roofShape === 'pyramidal' || roofShape === 'cone') {
+      if (!inside(cx, cz, path)) return false
+      for (let i = 0; i < path.length; i++) {
+        const a = path[i],
+          b = path[(i + 1) % path.length]
+        solid.tri([a.x, wallTop, a.z], [cx, h, cz], [b.x, wallTop, b.z], roof)
+      }
+      return true
+    }
+    if (roofShape === 'dome' || roofShape === 'onion' || roofShape === 'half-dome') {
+      if (!inside(cx, cz, path)) return false
+      const scaleRing = (k, y) =>
+        path.map((p) => ({ x: p.x + (cx - p.x) * k, y, z: p.z + (cz - p.z) * k }))
+      const r1 = scaleRing(0.35, wallTop + roofH * 0.56)
+      const r2 = scaleRing(0.72, wallTop + roofH * 0.88)
+      for (let i = 0; i < path.length; i++) {
+        const j = (i + 1) % path.length
+        const a = path[i],
+          b = path[j]
+        solid.quad(
+          [a.x, wallTop, a.z],
+          [r1[i].x, r1[i].y, r1[i].z],
+          [r1[j].x, r1[j].y, r1[j].z],
+          [b.x, wallTop, b.z],
+          roof,
+        )
+        solid.quad(
+          [r1[i].x, r1[i].y, r1[i].z],
+          [r2[i].x, r2[i].y, r2[i].z],
+          [r2[j].x, r2[j].y, r2[j].z],
+          [r1[j].x, r1[j].y, r1[j].z],
+          roof,
+        )
+        solid.tri([r2[i].x, r2[i].y, r2[i].z], [cx, h, cz], [r2[j].x, r2[j].y, r2[j].z], roof)
+      }
+      return true
+    }
+    if (roofShape === 'mansard') {
+      if (!inside(cx, cz, path)) return false
+      const inset = path.map((p) => ({ x: p.x + (cx - p.x) * 0.25, z: p.z + (cz - p.z) * 0.25 }))
+      for (let i = 0; i < path.length; i++) {
+        const j = (i + 1) % path.length
+        const a = path[i],
+          b = path[j]
+        solid.quad(
+          [a.x, wallTop, a.z],
+          [inset[i].x, h, inset[i].z],
+          [inset[j].x, h, inset[j].z],
+          [b.x, wallTop, b.z],
+          roof,
+        )
+      }
+      solid.polygon(inset, h, roof)
+      return true
+    }
+    if (['gabled', 'hipped', 'gambrel', 'round'].includes(roofShape)) {
+      if (path.length === 4) {
+        const rAngle = angle + (across ? Math.PI / 2 : 0)
+        const rdx = Math.cos(rAngle),
+          rdz = Math.sin(rAngle)
+        const px = -rdz,
+          pz = rdx
+        const proj = path.map((p) => ({
+          u: (p.x - cx) * rdx + (p.z - cz) * rdz,
+          v: (p.x - cx) * px + (p.z - cz) * pz,
+        }))
+        const us = proj.map((p) => p.u),
+          vs = proj.map((p) => p.v)
+        const uMin = Math.min(...us),
+          uMax = Math.max(...us)
+        const vMin = Math.min(...vs),
+          vMax = Math.max(...vs)
+        const vMid = (vMin + vMax) / 2
+        const hipped = roofShape === 'hipped'
+        const inset = hipped ? Math.min((uMax - uMin) * 0.32, (vMax - vMin) * 0.45) : 0
+        const worldPt = (u, v) => [cx + rdx * u + px * v, h, cz + rdz * u + pz * v]
+        const clampU = (u) => Math.max(uMin + inset, Math.min(uMax - inset, u))
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4
+          const a = path[i],
+            b = path[j]
+          const sa = proj[i].v - vMid,
+            sb = proj[j].v - vMid
+          if (sa * sb < -0.01) {
+            const endU = clampU((proj[i].u + proj[j].u) / 2)
+            solid.tri(
+              [a.x, wallTop, a.z],
+              worldPt(endU, vMid),
+              [b.x, wallTop, b.z],
+              hipped ? roof : wall,
+            )
+          } else {
+            solid.quad(
+              [a.x, wallTop, a.z],
+              worldPt(clampU(proj[i].u), vMid),
+              worldPt(clampU(proj[j].u), vMid),
+              [b.x, wallTop, b.z],
+              roof,
+            )
+          }
+        }
+        return true
+      }
+      if (!inside(cx, cz, path)) return false
+      const inset = path.map((p) => ({ x: p.x + (cx - p.x) * 0.62, z: p.z + (cz - p.z) * 0.62 }))
+      for (let i = 0; i < path.length; i++) {
+        const j = (i + 1) % path.length
+        const a = path[i],
+          b = path[j]
+        solid.quad(
+          [a.x, wallTop, a.z],
+          [inset[i].x, h, inset[i].z],
+          [inset[j].x, h, inset[j].z],
+          [b.x, wallTop, b.z],
+          roof,
+        )
+      }
+      solid.polygon(inset, h, roof)
+      return true
+    }
+    return false
+  }
+
+  function renderBuilding(entry) {
+    const { id, path, x, z, area, h, minH, floors, isPart, parent } = entry
+    const pt = parent?.tags || {}
+    const t = {
+      ...entry.tags,
+      building: entry.tags.building || pt.building,
+      'building:colour': entry.tags['building:colour'] || pt['building:colour'],
+      'building:material': entry.tags['building:material'] || pt['building:material'],
+      'roof:colour': entry.tags['roof:colour'] || pt['roof:colour'],
+    }
+    const random = rng(id)
+    const levels = Math.max(1, Math.min(80, floors || Math.round(h / 3.4)))
+    const { style, wall, roof, cornice, roofShape, tower, kind } = classifyBuilding(
+      t,
+      h,
+      levels,
+      random,
+    )
+
     let longest = 0,
       angle = 0
     for (let i = 0; i < path.length; i++) {
@@ -231,54 +849,155 @@ export function scenery({ shapes, trees }) {
         longest = len
         angle = Math.atan2(b.z - a.z, b.x - a.x)
       }
-      const windows = len > 2.5 && h > 3 && t.building !== 'roof'
-      const m = windows ? facade : solid
-      m.quad([a.x, 0, a.z], [a.x, h, a.z], [b.x, h, b.z], [b.x, 0, b.z], wall)
-      if (windows) {
-        const n = Math.max(1, Math.round(len / (tower ? 3.25 : 3.8)))
-        m.uv.push(0, 0, 0, levels, n, levels, n, 0)
-      }
-      // Parapet and projecting cornice follow the mapped outline.
-      if (len > 1)
-        box(
-          boxes,
-          (a.x + b.x) / 2,
-          h - 0.42,
-          (a.z + b.z) / 2,
-          len + 0.36,
-          0.85,
-          0.62,
-          0xfff3dd,
-          Math.atan2(b.z - a.z, b.x - a.x),
-        )
     }
-    solid.polygon(path, h, roof)
-    if (inside(x, z, path) && Math.abs(area) > 42) {
-      const s = Math.min(6, Math.sqrt(Math.abs(area)) * 0.32)
-      box(boxes, x, h, z, s * 1.25, 1.65, s, 0xf1eadb, angle)
-      box(boxes, x, h + 1.65, z, s * 1.31, 0.35, s + 0.23, roof, angle)
-      if (s > 3) {
-        box(boxes, x, h + 2, z, 1.9, 1.25, 1.7, 0x91a8b3, angle)
-        box(boxes, x, h + 3.25, z, 2, 0.25, 1.8, 0xe5eeee, angle)
-        const dx = Math.cos(angle),
-          dz = Math.sin(angle)
-        for (let i = 0; i < Math.min(4, Math.floor(longest / 7)); i++) {
-          const u = (i - 1.5) * 3.3,
-            v = s * 0.5 + 2.3
-          const px = x + dx * u - dz * v,
-            pz = z + dz * u + dx * v
-          if (!inside(px, pz, path) || !inside(px - dz * 2, pz + dx * 2, path)) continue
-          box(boxes, px, h, pz, 2.65, 1.12, 2.6, 0xe9e6d5, angle)
-          box(boxes, px, h + 1.12, pz, 1.65, 0.15, 1.6, 0x748999, angle)
+    const dx = Math.cos(angle),
+      dz = Math.sin(angle)
+    const px = -dz,
+      pz = dx
+    let uMin = Infinity,
+      uMax = -Infinity,
+      vMin = Infinity,
+      vMax = -Infinity
+    for (const p of path) {
+      const u = (p.x - x) * dx + (p.z - z) * dz
+      const v = (p.x - x) * px + (p.z - z) * pz
+      if (u < uMin) uMin = u
+      if (u > uMax) uMax = u
+      if (v < vMin) vMin = v
+      if (v > vMax) vMax = v
+    }
+    const shortSide = Math.min(uMax - uMin, vMax - vMin)
+    const explicitRoofH =
+      parseHeight(t['roof:height']) ||
+      (parseFloat(t['roof:levels']) > 0 ? parseFloat(t['roof:levels']) * 2.8 : 0)
+    const wantsRoof = roofShape && roofShape !== 'flat' && (h - minH >= 3.4 || explicitRoofH > 0)
+    const defaultRoofH = Math.min(
+      roofShape === 'dome' || roofShape === 'onion' ? 7 : 5.5,
+      Math.max(1.8, shortSide * (roofShape === 'pyramidal' || roofShape === 'dome' ? 0.36 : 0.26)),
+    )
+    const roofH = wantsRoof
+      ? explicitRoofH > 0
+        ? Math.min(h - minH, Math.max(0.5, explicitRoofH))
+        : Math.min(Math.max(0.8, h - minH - 1.6), Math.max(0.8, defaultRoofH))
+      : 0
+    const wallTop = h - roofH
+    const skillion = wantsRoof && roofShape === 'skillion'
+    const vSpan = Math.max(0.01, vMax - vMin)
+    const vertexTop = (p) =>
+      skillion ? wallTop + roofH * (((p.x - x) * px + (p.z - z) * pz - vMin) / vSpan) : wallTop
+
+    const wallLevels = Math.max(1, Math.min(80, Math.round((wallTop - minH) / 3.4)))
+    const facadeMesh = facades[style] || facades.facade
+    const bayWidth =
+      style === 'glass'
+        ? 3.1
+        : style === 'ribbon'
+          ? 3.4
+          : style === 'industrial'
+            ? 4.4
+            : tower
+              ? 3.25
+              : 3.8
+    const openStructure = kind === 'roof' || kind === 'carport'
+
+    if (minH > 0.2) solid.polygonDown(path, minH, 0x8f98a3)
+
+    let slopedRoof = false
+    if (skillion) {
+      solid.polygonY(
+        path.map((p) => ({ x: p.x, y: vertexTop(p), z: p.z })),
+        roof,
+      )
+      slopedRoof = true
+    } else if (wantsRoof) {
+      slopedRoof = addRoof(
+        path,
+        x,
+        z,
+        wallTop,
+        h,
+        roofShape,
+        angle,
+        t['roof:orientation'] === 'across',
+        roof,
+        wall,
+      )
+    }
+    const effectiveWallTop = slopedRoof ? wallTop : h
+
+    if (effectiveWallTop - minH > 0.05 || skillion) {
+      for (let i = 0; i < path.length; i++) {
+        const a = path[i],
+          b = path[(i + 1) % path.length],
+          len = Math.hypot(b.x - a.x, b.z - a.z)
+        const topA = skillion ? vertexTop(a) : effectiveWallTop
+        const topB = skillion ? vertexTop(b) : effectiveWallTop
+        const hasWindows = len > 2.5 && effectiveWallTop - minH > 3 && !openStructure
+        const m = hasWindows ? facadeMesh : solid
+        m.quad([a.x, minH, a.z], [a.x, topA, a.z], [b.x, topB, b.z], [b.x, minH, b.z], wall)
+        if (hasWindows) {
+          const n = Math.max(1, Math.round(len / bayWidth))
+          m.uv.push(0, 0, 0, wallLevels, n, wallLevels, n, 0)
         }
-        if (tower && random() > 0.35) {
-          box(boxes, x + dx * 2, h + 2, z + dz * 2, 0.4, 5, 0.4, 0xfff2dd)
-          box(boxes, x + dx * 2, h + 7, z + dz * 2, 0.4, 1, 0.4, 0xff715b)
+        // Parapet and projecting cornice follow flat-roofed outlines.
+        if (!slopedRoof && len > 1)
+          box(
+            boxes,
+            (a.x + b.x) / 2,
+            effectiveWallTop - 0.42,
+            (a.z + b.z) / 2,
+            len + 0.36,
+            0.85,
+            0.62,
+            cornice,
+            Math.atan2(b.z - a.z, b.x - a.x),
+          )
+      }
+    }
+
+    if (!slopedRoof) {
+      solid.polygon(path, h, roof)
+      const isHighestPart = !isPart || !parent || h >= parent.maxH - 0.5
+      if (isHighestPart && !openStructure && inside(x, z, path) && area > 42) {
+        const s = Math.min(6, Math.sqrt(area) * 0.32)
+        box(boxes, x, h, z, s * 1.25, 1.65, s, style === 'glass' ? 0xcfdbe6 : 0xf1eadb, angle)
+        box(boxes, x, h + 1.65, z, s * 1.31, 0.35, s + 0.23, roof, angle)
+        if (s > 3) {
+          box(boxes, x, h + 2, z, 1.9, 1.25, 1.7, 0x91a8b3, angle)
+          box(boxes, x, h + 3.25, z, 2, 0.25, 1.8, 0xe5eeee, angle)
+          for (let i = 0; i < Math.min(4, Math.floor(longest / 7)); i++) {
+            const u = (i - 1.5) * 3.3,
+              v = s * 0.5 + 2.3
+            const px2 = x + dx * u - dz * v,
+              pz2 = z + dz * u + dx * v
+            if (!inside(px2, pz2, path) || !inside(px2 - dz * 2, pz2 + dx * 2, path)) continue
+            box(boxes, px2, h, pz2, 2.65, 1.12, 2.6, 0xe9e6d5, angle)
+            box(boxes, px2, h + 1.12, pz2, 1.65, 0.15, 1.6, 0x748999, angle)
+          }
+          if (tower && random() > 0.35) {
+            box(boxes, x + dx * 2, h + 2, z + dz * 2, 0.4, 5, 0.4, 0xfff2dd)
+            box(boxes, x + dx * 2, h + 7, z + dz * 2, 0.4, 1, 0.4, 0xff715b)
+          }
         }
       }
     }
   }
-  return { surface: solid.pack(), facade: facade.pack(), boxes: new Float32Array(boxes), buildings }
+
+  for (const outline of outlines) {
+    buildings.push({ path: outline.path, h: outline.maxH })
+    if (!outline.hasParts) renderBuilding(outline)
+  }
+  for (const part of parts) renderBuilding(part)
+
+  return {
+    surface: solid.pack(),
+    facade: facades.facade.pack(),
+    glass: facades.glass.pack(),
+    ribbon: facades.ribbon.pack(),
+    industrial: facades.industrial.pack(),
+    boxes: new Float32Array(boxes),
+    buildings,
+  }
 }
 
 export function pinHeight(tiles, x, z) {

@@ -73,6 +73,113 @@ export function combineChunks(chunks) {
   return { nodes, ways: [...ways.values()], turns: [...turns.values()] }
 }
 
+export const RECENT_KEY = 'pixel-city-searches'
+const MAX_RECENT = 12
+
+// Extract a human-readable place label from a pasted map URL when present.
+export function parseLocationName(text) {
+  const value = text.trim()
+  if (!/^https?:\/\//i.test(value)) return ''
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    return ''
+  }
+  const match = url.pathname.match(/\/maps\/place\/([^/@]+)/i)
+  if (!match) return ''
+  try {
+    const decoded = decodeURIComponent(match[1].replaceAll('+', ' ')).trim()
+    return decoded && !parsePin(decoded) ? decoded.slice(0, 60) : ''
+  } catch {
+    return ''
+  }
+}
+
+export function formatPlaceName(primary, fallback) {
+  const a = (primary || '').trim()
+  const b = (fallback || '').trim()
+  if (a && b && !a.toLowerCase().includes(b.toLowerCase())) return `${a}, ${b}`
+  return a || b || 'Custom location'
+}
+
+function sameSpot(a, b) {
+  const dx = metres * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180)
+  return Math.hypot((a.lon - b.lon) * dx, (a.lat - b.lat) * metres) < 40
+}
+
+export function loadSearches(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem(RECENT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          typeof item.name === 'string' &&
+          Number.isFinite(item.lat) &&
+          Number.isFinite(item.lon),
+      )
+      .slice(0, MAX_RECENT)
+  } catch {
+    return []
+  }
+}
+
+function writeSearches(list, storage = globalThis.localStorage) {
+  try {
+    storage?.setItem(RECENT_KEY, JSON.stringify(list))
+  } catch {}
+  return list
+}
+
+export function findSearch(list, pin) {
+  if (!pin) return null
+  return list.find((item) => sameSpot(item, pin)) || null
+}
+
+export function saveSearch(list, entry, storage = globalThis.localStorage) {
+  const existing = findSearch(list, entry)
+  const cleanName = (entry.name || '').trim().slice(0, 60)
+  const custom = Boolean(entry.custom || (existing?.custom && !entry.forceName))
+  const name =
+    entry.custom && cleanName
+      ? cleanName
+      : existing?.custom && !entry.forceName
+        ? existing.name
+        : cleanName || existing?.name || `${entry.lat.toFixed(5)}, ${entry.lon.toFixed(5)}`
+  const item = {
+    id: existing?.id || `${entry.lat.toFixed(5)},${entry.lon.toFixed(5)}`,
+    lat: entry.lat,
+    lon: entry.lon,
+    name,
+    custom,
+    updatedAt: Date.now(),
+  }
+  const next = [item, ...list.filter((x) => x !== existing)].slice(0, MAX_RECENT)
+  return writeSearches(next, storage)
+}
+
+export function renameSearch(list, id, name, storage = globalThis.localStorage) {
+  const clean = name.trim().slice(0, 60)
+  if (!clean) return list
+  const next = list.map((item) => (item.id === id ? { ...item, name: clean, custom: true } : item))
+  return writeSearches(next, storage)
+}
+
+export function removeSearch(list, id, storage = globalThis.localStorage) {
+  return writeSearches(
+    list.filter((item) => item.id !== id),
+    storage,
+  )
+}
+
+export function clearSearches(storage = globalThis.localStorage) {
+  return writeSearches([], storage)
+}
+
 export function supported(pin) {
   return (
     Math.abs(pin.lat) <= 85 &&

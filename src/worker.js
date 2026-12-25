@@ -1,4 +1,4 @@
-import { decode, overpassQuery, splitMap, revision } from './map.js'
+import { decode, overpassQuery, placeName, splitMap, revision } from './map.js'
 import { streets, scenery } from './geometry.js'
 import { TileCache, tileKey } from './cache.js'
 import { endpoint, endpoints, fetchOverpass } from './provider.js'
@@ -66,12 +66,14 @@ async function load({ region, id }, signal) {
   const complete = items.every((i) => i.hit)
   if (complete) showHits()
   let built = 0
+  let detectedName = ''
   if (misses.length) {
     const missing = misses.map((i) => i.tile)
     try {
       if (signal.aborted) return
       const data = await source(region, missing, signal)
       if (signal.aborted) return
+      detectedName = placeName(data, region)
       const buckets = splitMap(data, region, missing)
       if (!complete) showHits()
       for (const { tile } of misses) {
@@ -94,7 +96,7 @@ async function load({ region, id }, signal) {
       send({ type: 'warning', message: 'Using saved map data. Refresh failed.' })
     }
   }
-  send({ type: 'ready', built, persistent: cache.persistent })
+  send({ type: 'ready', built, persistent: cache.persistent, placeName: detectedName })
 }
 let active
 let work = Promise.resolve()

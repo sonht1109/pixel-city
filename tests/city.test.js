@@ -1,7 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { area, parsePin, samples, roadInfo, splitMap, decode } from '../src/map.js'
+import {
+  area,
+  bridgeLevel,
+  levelHeight,
+  parsePin,
+  samples,
+  roadInfo,
+  splitMap,
+  decode,
+  waterwayWidth,
+} from '../src/map.js'
+import { classifyBuilding, parseHeight, parseOsmColor, scenery, streets } from '../src/geometry.js'
 import { graph, Traffic } from '../src/traffic.js'
 import { tileKey, eviction, TileCache } from '../src/cache.js'
 
@@ -93,6 +104,145 @@ test('four simultaneous arrivals can drain a ring with one-car blocks', () => {
   for (let i = 0; i < 1200 && sim.cars.length; i++) sim.step(0.05, 0)
   assert.equal(sim.finished, 4)
   for (const car of cars) assert.equal(car.d, car.track.total)
+})
+
+test('bridges, viaducts, layers, ramps, waterway widths and 3D bridge geometry work globally', () => {
+  assert.deepEqual(bridgeLevel({ highway: 'trunk', bridge: 'yes', layer: '1' }), {
+    bridge: true,
+    level: 1,
+  })
+  assert.deepEqual(bridgeLevel({ highway: 'motorway', bridge: 'viaduct', layer: '2' }), {
+    bridge: true,
+    level: 2,
+  })
+  assert.deepEqual(bridgeLevel({ highway: 'cycleway', layer: '1' }), { bridge: false, level: 1 })
+  assert.deepEqual(bridgeLevel({ highway: 'primary', bridge: 'no' }), { bridge: false, level: 0 })
+  assert.equal(waterwayWidth({ waterway: 'river' }), 28)
+  assert.equal(waterwayWidth({ waterway: 'canal', width: '16' }), 16)
+
+  const data = {
+    nodes: {
+      1: [0, 0],
+      2: [0, 0.0005],
+      3: [0, 0.0025],
+      4: [0, 0.003],
+      5: [-0.0005, 0.0015],
+      6: [0.0005, 0.0015],
+    },
+    ways: [
+      [10, [1, 2], { highway: 'trunk', oneway: 'yes', lanes: '2' }],
+      [11, [2, 3], { highway: 'trunk', bridge: 'viaduct', layer: '1', oneway: 'yes', lanes: '2' }],
+      [12, [3, 4], { highway: 'trunk', oneway: 'yes', lanes: '2' }],
+      [13, [5, 6], { highway: 'secondary', lanes: '2' }],
+    ],
+    turns: [],
+  }
+  const region = area({ lat: 0, lon: 0 })
+  const segments = [...splitMap(data, region, region.tiles).values()].flatMap((t) => t.roads)
+  const span = segments.filter((r) => r.way === 11)
+  assert.ok(span.length >= 3)
+  assert.equal(span[0].yA, 0)
+  assert.equal(span[0].yB, levelHeight)
+  assert.equal(span.at(-1).yA, levelHeight)
+  assert.equal(span.at(-1).yB, 0)
+
+  const edges = graph(segments)
+  const route = edges.filter((e) => [10, 11, 12].includes(e.way))
+  const sim = new Traffic([])
+  const car = sim.spawn({ path: route, modes: 1 })
+  const midRamp = sim.position({ ...car, index: 1, s: route[1].length / 2 })
+  assert.ok(midRamp.y > 0.5 && midRamp.y < levelHeight - 0.5)
+
+  const built = streets(segments)
+  let maxY = 0
+  for (let i = 1; i < built.surface.positions.length; i += 3)
+    if (built.surface.positions[i] > maxY) maxY = built.surface.positions[i]
+  assert.ok(maxY > levelHeight + 0.8)
+  assert.ok(built.boxes.length > 0)
+})
+
+test('OSM 3D building parts, roof shapes, colors and facade styles render cleanly', () => {
+  assert.equal(parseOsmColor('white'), 0xf7f5ef)
+  assert.equal(parseOsmColor('#4b6e94'), 0x4b6e94)
+  assert.equal(parseOsmColor('#000'), (54 << 16) | (60 << 8) | 70)
+  assert.equal(parseOsmColor('notacolor'), null)
+  assert.ok(Math.abs(parseHeight('100 ft') - 30.48) < 0.01)
+  assert.ok(Math.abs(parseHeight(`30'6"`) - 9.2964) < 0.01)
+
+  const glassStyle = classifyBuilding(
+    { building: 'office', 'building:material': 'glass', 'building:colour': '#8ec7e8' },
+    60,
+    18,
+    () => 0.5,
+  )
+  assert.equal(glassStyle.style, 'glass')
+  assert.equal(glassStyle.wall, 0x8ec7e8)
+  assert.equal(classifyBuilding({ building: 'warehouse' }, 10, 2, () => 0.5).style, 'industrial')
+  assert.equal(classifyBuilding({ building: 'temple' }, 12, 3, () => 0.5).roofShape, 'hipped')
+
+  const rect = (cx, cz, w, d) => [
+    { x: cx - w / 2, z: cz - d / 2 },
+    { x: cx + w / 2, z: cz - d / 2 },
+    { x: cx + w / 2, z: cz + d / 2 },
+    { x: cx - w / 2, z: cz + d / 2 },
+  ]
+  const out = scenery({
+    trees: [],
+    shapes: [
+      {
+        id: 1,
+        x: 0,
+        z: 0,
+        path: rect(0, 0, 30, 30),
+        tags: { building: 'office', height: '40', 'building:material': 'glass' },
+      },
+      {
+        id: 2,
+        x: 0,
+        z: 0,
+        path: rect(0, 0, 30, 30),
+        tags: { 'building:part': 'retail', height: '12', 'building:material': 'concrete' },
+      },
+      {
+        id: 3,
+        x: 0,
+        z: 0,
+        path: rect(0, 0, 16, 16),
+        tags: {
+          'building:part': 'office',
+          min_height: '12',
+          height: '55',
+          'roof:shape': 'pyramidal',
+          'roof:height': '8',
+        },
+      },
+      {
+        id: 4,
+        x: 40,
+        z: 0,
+        path: rect(40, 0, 14, 10),
+        tags: { building: 'house', height: '10', 'roof:shape': 'gabled', 'roof:colour': 'red' },
+      },
+      {
+        id: 5,
+        x: 70,
+        z: 0,
+        path: rect(70, 0, 16, 12),
+        tags: { building: 'warehouse', height: '9', 'roof:shape': 'skillion' },
+      },
+    ],
+  })
+  // Outline footprint is preserved with the tallest child part height.
+  assert.equal(out.buildings.length, 3)
+  assert.equal(out.buildings[0].h, 55)
+  assert.ok(out.glass.indices.length > 0)
+  assert.ok(out.ribbon.indices.length > 0)
+  assert.ok(out.facade.indices.length > 0)
+  assert.ok(out.industrial.indices.length > 0)
+  let maxY = 0
+  for (let i = 1; i < out.surface.positions.length; i += 3)
+    if (out.surface.positions[i] > maxY) maxY = out.surface.positions[i]
+  assert.ok(Math.abs(maxY - 55) < 0.01)
 })
 
 test('a bike stopped just onto a bridge protects the end of the approach', () => {

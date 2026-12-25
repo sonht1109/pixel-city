@@ -2,7 +2,8 @@
 export function intersects(a, b) {
   const x = b.x - a.x,
     z = b.z - a.z
-  if (a.y > (b.top ?? b.y) || b.y > (a.top ?? a.y)) return false
+  // Require vehicle height clearance before two levels can pass independently.
+  if (a.y >= (b.top ?? b.y) + 2.2 || b.y >= (a.top ?? a.y) + 2.2) return false
   const c = Math.abs(a.c * b.c + a.s * b.s),
     s = Math.abs(a.s * b.c - a.c * b.s)
   return (

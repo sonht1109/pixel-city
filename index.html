@@ -12,7 +12,7 @@
       <canvas
         id="city"
         tabindex="0"
-        aria-label="3D neighborhood. Drag to pan, right-drag to rotate, scroll to zoom. Arrow keys pan and Q and E rotate."
+        aria-label="3D neighborhood. Drag to pan, right-drag or toggle Rotate to orbit and tilt, scroll to zoom. Arrow keys pan, Q and E rotate, R and F tilt."
       ></canvas>
       <div id="marker" hidden>
         <svg width="44" height="54" viewBox="0 0 44 54" shape-rendering="crispEdges">
@@ -78,11 +78,26 @@
             />
             <button class="card yellow" aria-label="Load location">Go</button>
           </div>
+          <input
+            id="pin-name"
+            type="text"
+            placeholder="Name this place (optional)"
+            maxlength="60"
+            autocomplete="off"
+            aria-label="Name this place (optional)"
+          />
           <p id="hint"></p>
           <p id="invalid" role="alert" hidden>
             Use decimal latitude (−90 to 90) and longitude (−180 to 180).
           </p>
         </form>
+        <div id="recent-wrap" hidden>
+          <div class="section-head">
+            <h3>Recent searches</h3>
+            <button type="button" id="clear-recent">Clear</button>
+          </div>
+          <ul id="recent-list"></ul>
+        </div>
         <h3>Sample locations</h3>
         <button data-city="0"><i data-lucide="map-pin"></i>Hanoi, Vietnam</button>
         <button data-city="1"><i data-lucide="map-pin"></i>Bangkok, Thailand</button>
@@ -91,12 +106,18 @@
         <h2>Map settings</h2>
         <label>Show map pin<input type="checkbox" id="show-pin" checked /></label>
         <label>Shadows<input type="checkbox" id="shadows" checked /></label>
+        <label
+          >Graphics quality<select id="quality">
+            <option value="high" selected>High (HiDPI)</option>
+            <option value="standard">Standard (Pixel)</option>
+          </select></label
+        >
         <label>Drive on the left<input type="checkbox" id="left" /></label>
         <button id="clear"><i data-lucide="trash-2"></i>Clear saved maps</button>
         <h3>Map controls</h3>
         <p>
-          Drag to pan. Scroll or pinch to zoom. Right-drag, twist with two fingers, or use Q and E
-          to rotate.
+          Drag to pan. Scroll or pinch to zoom. Toggle the orbit button, or right-drag / Shift-drag
+          / Ctrl-drag to rotate and tilt. Use Q and E to rotate, R and F to tilt.
         </p>
         <a href="/data/README.txt" target="_blank">Map sources and licenses</a>
       </section>
@@ -140,6 +161,23 @@
             />
           </svg>
         </button>
+        <button
+          class="card"
+          id="orbit"
+          aria-pressed="false"
+          title="Toggle drag to rotate & tilt"
+          aria-label="Toggle rotate mode"
+        >
+          <i data-lucide="orbit"></i>
+        </button>
+        <div class="card zoom">
+          <button id="rotate-left" title="Rotate left (Q)" aria-label="Rotate left">
+            <i data-lucide="rotate-ccw"></i>
+          </button>
+          <button id="rotate-right" title="Rotate right (E)" aria-label="Rotate right">
+            <i data-lucide="rotate-cw"></i>
+          </button>
+        </div>
         <div class="card zoom">
           <button id="plus" title="Zoom in" aria-label="Zoom in"><i data-lucide="plus"></i></button>
           <button id="minus" title="Zoom out" aria-label="Zoom out">

@@ -33,9 +33,16 @@ try {
   await page.click('#pause')
   await page.click('#plus')
   await page.keyboard.press('q')
+  await page.keyboard.press('r')
+  await page.click('#rotate-right')
+  await page.click('#orbit')
+  assert.equal(await page.getAttribute('#orbit', 'aria-pressed'), 'true')
+  await page.click('#orbit')
+  assert.equal(await page.getAttribute('#orbit', 'aria-pressed'), 'false')
   await page.click('#share')
   const shared = await page.inputValue('#link')
   assert.match(shared, /zoom=1.25/)
+  assert.match(shared, /pitch=0\.8/)
   assert.match(shared, /paused=1/)
   await page.close()
   downloads.length = 0
@@ -59,6 +66,16 @@ try {
   assert.equal(await page.isChecked('#left'), true)
   if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT })
   await page.click('#preferences')
+  await page.selectOption('#quality', 'standard')
+  assert.equal(
+    await page.evaluate(() => document.querySelector('#city').classList.contains('pixelated')),
+    true,
+  )
+  await page.selectOption('#quality', 'high')
+  assert.equal(
+    await page.evaluate(() => document.querySelector('#city').classList.contains('pixelated')),
+    false,
+  )
   await page.click('#clear')
   await page.getByText('Saved maps cleared').waitFor()
   await page.reload()

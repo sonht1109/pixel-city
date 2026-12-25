@@ -10,13 +10,32 @@ import {
   Plus,
   Minus,
   LocateFixed,
+  Orbit,
+  RotateCcw,
+  RotateCw,
   Trash2,
   Copy,
+  Clock,
+  Pencil,
+  Check,
   X,
 } from 'lucide'
 import { area, parsePin, samples } from './map.js'
 import { endpoint } from './provider.js'
-import { displayLocation, locate, parseLocation, supported } from './locations.js'
+import {
+  clearSearches,
+  displayLocation,
+  findSearch,
+  formatPlaceName,
+  loadSearches,
+  locate,
+  parseLocation,
+  parseLocationName,
+  removeSearch,
+  renameSearch,
+  saveSearch,
+  supported,
+} from './locations.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
 import { View } from './view.js'
@@ -34,9 +53,14 @@ const icons = () =>
       Plus,
       Minus,
       LocateFixed,
+      Orbit,
+      RotateCcw,
+      RotateCw,
       Trash2,
       Copy,
-
+      Clock,
+      Pencil,
+      Check,
       X,
     },
   })
@@ -51,7 +75,10 @@ let view,
   timer,
   started,
   firstStreet,
-  warning
+  warning,
+  activeCountry = '',
+  recent = loadSearches(),
+  editingId = null
 const stats = (window.pixelCityStats = {})
 function notice(message, retry = false, timeout = 0) {
   clearTimeout(timer)
@@ -75,6 +102,129 @@ function cancel() {
 }
 $('cancel').onclick = cancel
 
+function currentLabel(target, next, country) {
+  if (next.name) return next.name
+  const saved = findSearch(recent, next)
+  if (saved?.name) return saved.name
+  if (target.sample || target.pack) return displayLocation(target)
+  return country || displayLocation(target)
+}
+
+function renderRecent() {
+  const wrap = $('recent-wrap')
+  const list = $('recent-list')
+  wrap.hidden = !recent.length
+  list.innerHTML = ''
+  for (const item of recent) {
+    const li = document.createElement('li')
+    li.className = 'recent-item'
+    if (editingId === item.id) {
+      const form = document.createElement('form')
+      form.className = 'recent-edit'
+      const input = document.createElement('input')
+      input.type = 'text'
+      input.maxLength = 60
+      input.value = item.name
+      input.setAttribute('aria-label', 'Rename saved location')
+      const saveBtn = document.createElement('button')
+      saveBtn.type = 'submit'
+      saveBtn.className = 'yellow'
+      saveBtn.title = 'Save name'
+      saveBtn.setAttribute('aria-label', 'Save name')
+      saveBtn.innerHTML = '<i data-lucide="check"></i>'
+      const cancelBtn = document.createElement('button')
+      cancelBtn.type = 'button'
+      cancelBtn.title = 'Cancel'
+      cancelBtn.setAttribute('aria-label', 'Cancel rename')
+      cancelBtn.innerHTML = '<i data-lucide="x"></i>'
+      const commit = () => {
+        editingId = null
+        recent = renameSearch(recent, item.id, input.value)
+        if (pin && findSearch(recent, pin)?.id === item.id) {
+          const updated = findSearch(recent, pin)
+          if (updated) $('place-name').textContent = updated.name
+        }
+        renderRecent()
+      }
+      form.onsubmit = (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        commit()
+      }
+      cancelBtn.onclick = (e) => {
+        e.stopPropagation()
+        editingId = null
+        renderRecent()
+      }
+      input.onkeydown = (e) => {
+        if (e.code === 'Escape') {
+          e.stopPropagation()
+          editingId = null
+          renderRecent()
+        }
+      }
+      input.onclick = (e) => e.stopPropagation()
+      form.append(input, saveBtn, cancelBtn)
+      li.append(form)
+      list.append(li)
+      queueMicrotask(() => {
+        input.focus()
+        input.select()
+      })
+      continue
+    }
+
+    const pickBtn = document.createElement('button')
+    pickBtn.type = 'button'
+    pickBtn.className = 'recent-pick'
+    const icon = document.createElement('i')
+    icon.setAttribute('data-lucide', 'clock')
+    const text = document.createElement('span')
+    const strong = document.createElement('strong')
+    strong.textContent = item.name
+    const small = document.createElement('small')
+    small.textContent = item.lat.toFixed(5) + ', ' + item.lon.toFixed(5)
+    text.append(strong, small)
+    pickBtn.append(icon, text)
+    pickBtn.onclick = () =>
+      load({ lat: item.lat, lon: item.lon, name: item.name, custom: item.custom }, undefined, true)
+
+    const actions = document.createElement('div')
+    actions.className = 'recent-actions'
+    const editBtn = document.createElement('button')
+    editBtn.type = 'button'
+    editBtn.title = 'Rename'
+    editBtn.setAttribute('aria-label', 'Rename ' + item.name)
+    editBtn.innerHTML = '<i data-lucide="pencil"></i>'
+    editBtn.onclick = (e) => {
+      e.stopPropagation()
+      editingId = item.id
+      renderRecent()
+    }
+    const delBtn = document.createElement('button')
+    delBtn.type = 'button'
+    delBtn.title = 'Remove'
+    delBtn.setAttribute('aria-label', 'Remove ' + item.name)
+    delBtn.innerHTML = '<i data-lucide="x"></i>'
+    delBtn.onclick = (e) => {
+      e.stopPropagation()
+      recent = removeSearch(recent, item.id)
+      renderRecent()
+    }
+    actions.append(editBtn, delBtn)
+    li.append(pickBtn, actions)
+    list.append(li)
+  }
+  icons()
+}
+
+$('clear-recent').onclick = (e) => {
+  e.stopPropagation()
+  editingId = null
+  recent = clearSearches()
+  renderRecent()
+}
+
 async function load(next, camera, push = false) {
   const id = ++request
   worker.postMessage({ type: 'cancel' })
@@ -85,6 +235,7 @@ async function load(next, camera, push = false) {
     camera,
     push,
     target,
+    country: '',
     left:
       next.left ??
       target.sample?.left ??
@@ -99,19 +250,20 @@ async function load(next, camera, push = false) {
   $('share').disabled = true
   if (!region) {
     view.reset(target, camera)
-    $('place-name').textContent = displayLocation(target)
+    $('place-name').textContent = currentLabel(target, next, '')
     $('coords').textContent = next.lat.toFixed(5) + ', ' + next.lon.toFixed(5)
     $('pin').value = next.lat + ', ' + next.lon
   }
   notice(target.pack || target.sample ? 'Loading streets…' : 'Looking up the neighborhood…')
-  if (next.left == null && !target.sample && !target.pack && endpoint) {
+  if (!target.sample && !target.pack && endpoint) {
     try {
-      const { driveSide } = await import('@rapideditor/country-coder')
+      const { driveSide, feature } = await import('@rapideditor/country-coder')
       if (id !== request) return
-      pending.left = driveSide([next.lon, next.lat]) === 'left'
+      if (next.left == null) pending.left = driveSide([next.lon, next.lat]) === 'left'
+      pending.country = feature([next.lon, next.lat])?.properties?.nameEn || ''
     } catch {
       if (id !== request) return
-      pending.warning = 'Driving side unavailable. Check it in map settings.'
+      if (next.left == null) pending.warning = 'Driving side unavailable. Check it in map settings.'
     }
   }
   worker.postMessage({ region: target, id })
@@ -119,10 +271,11 @@ async function load(next, camera, push = false) {
 
 // Keep the current map interactive until the replacement data arrives.
 function showLocation() {
-  const { next, camera, push, target, left } = pending
+  const { next, camera, push, target, left, country } = pending
   if (push) history.pushState({}, '', `?lat=${next.lat}&lon=${next.lon}`)
   pin = next
   region = target
+  activeCountry = country
   tiles = new Map()
   simulation = null
   warning = pending.warning || ''
@@ -134,7 +287,17 @@ function showLocation() {
     builds: null,
     source: target.sample ? 'sample' : target.pack ? 'pack' : 'remote',
   })
-  $('place-name').textContent = displayLocation(region)
+  const label = currentLabel(region, pin, activeCountry)
+  if (!region.sample || pin.custom) {
+    recent = saveSearch(recent, {
+      lat: pin.lat,
+      lon: pin.lon,
+      name: label,
+      custom: Boolean(pin.custom),
+    })
+    renderRecent()
+  }
+  $('place-name').textContent = findSearch(recent, pin)?.name || label
   $('coords').textContent = pin.lat.toFixed(5) + ', ' + pin.lon.toFixed(5)
   $('pin').value = pin.lat + ', ' + pin.lon
   $('left').checked = left
@@ -197,6 +360,22 @@ worker.onmessage = ({ data }) => {
     startTraffic()
     view.render.shadowMap.needsUpdate = true
     view.draw()
+    if (data.placeName && pin && !region.sample) {
+      const existing = findSearch(recent, pin)
+      if (!pin.custom && !existing?.custom) {
+        const contextName = region.pack ? displayLocation(region).split(',')[0] : activeCountry
+        const resolved = formatPlaceName(data.placeName, contextName)
+        recent = saveSearch(recent, {
+          lat: pin.lat,
+          lon: pin.lon,
+          name: resolved,
+          custom: false,
+          forceName: true,
+        })
+        $('place-name').textContent = resolved
+        renderRecent()
+      }
+    }
     Object.assign(stats, {
       ready: true,
       trafficMs: performance.now() - started,
@@ -219,7 +398,6 @@ worker.onerror = () => loadFailed('Map generation failed. Please try again.')
 let last = 0
 function frame(now) {
   requestAnimationFrame(frame)
-  if (now - last < 30 && !view.dirty) return
   let elapsed = Math.min(0.25, (now - last) / 1000)
   last = now
   if (simulation && !paused) {
@@ -235,6 +413,10 @@ function frame(now) {
 
 function close(menu) {
   menu.hidden = true
+  if (menu.id === 'locations' && editingId) {
+    editingId = null
+    renderRecent()
+  }
   document.querySelector(`[aria-controls="${menu.id}"]`).setAttribute('aria-expanded', 'false')
 }
 for (const menu of document.querySelectorAll('.menu')) {
@@ -282,13 +464,23 @@ document
   .forEach((el) => (el.onclick = () => load(samples[el.dataset.city], undefined, true)))
 $('search').onsubmit = (e) => {
   e.preventDefault()
-  const p = parseLocation($('pin').value)
+  const raw = $('pin').value
+  const p = parseLocation(raw)
   if (!p)
     return invalid(
       'Enter latitude, longitude (for example 21.0285, 105.8542) or a full map link containing coordinates.',
     )
   if (!supported(p))
     return invalid('Choose a point between 85° S and 85° N, away from the international date line.')
+  const customName = $('pin-name').value.trim()
+  const urlName = parseLocationName(raw)
+  if (customName) {
+    p.name = customName
+    p.custom = true
+  } else if (urlName) {
+    p.name = urlName
+  }
+  $('pin-name').value = ''
   load(p, undefined, true)
 }
 $('clear').onclick = () => {
@@ -305,12 +497,19 @@ $('shadows').onchange = () => {
   view.render.shadowMap.enabled = $('shadows').checked
   view.render.shadowMap.needsUpdate = view.dirty = true
 }
+$('quality').onchange = () => {
+  view.setQuality($('quality').value)
+  try {
+    localStorage.setItem('pixel-city-quality', $('quality').value)
+  } catch {}
+}
 function pause(value) {
   paused = value
   $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
   $('pause').innerHTML = paused ? '<i data-lucide="play"></i>' : '<i data-lucide="pause"></i>'
   $('status').classList.toggle('off', paused)
   icons()
+  renderRecent()
 }
 $('pause').onclick = () => pause(!paused)
 $('demand').oninput = () => {
@@ -355,7 +554,7 @@ function restore() {
   const p =
     q.has('lat') || q.has('lon') ? parsePin(q.get('lat') + ',' + q.get('lon')) : { ...samples[0] }
   const camera = {}
-  for (const key of ['x', 'z', 'rotation', 'zoom'])
+  for (const key of ['x', 'z', 'rotation', 'pitch', 'zoom'])
     if (q.has(key) && Number.isFinite(+q.get(key))) camera[key] = +q.get(key)
   pause(q.get('paused') === '1')
   $('demand').value = q.get('traffic') ?? 55
@@ -379,8 +578,14 @@ function restore() {
   }
 }
 icons()
+renderRecent()
 try {
   view = new View($('city'))
+  try {
+    const saved = localStorage.getItem('pixel-city-quality')
+    if (saved === 'high' || saved === 'standard') $('quality').value = saved
+  } catch {}
+  view.setQuality($('quality').value)
 } catch (error) {
   notice('WebGL 2 is unavailable. Enable hardware acceleration and reload Pixel City.')
   throw error

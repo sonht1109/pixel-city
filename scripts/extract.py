@@ -16,9 +16,9 @@ lat, lon = {'hanoi': (21.0409775, 105.7901997), 'bangkok': (13.7246073, 100.5386
 dx = 111320 * math.cos(math.radians(lat))
 node_bounds = (extent / 111320, extent / dx) if pack else (.009, .009)
 first_bounds = ((extent + 5500) / 111320, (extent + 5500) / dx) if pack else (.06, .06)
-fields = set('highway name name:en lanes lanes:forward lanes:backward turn:lanes turn:lanes:forward turn:lanes:backward maxspeed maxspeed:forward maxspeed:backward width oneway junction motor_vehicle vehicle access motorcar motorcycle bridge layer tunnel building building:levels height natural leisure landuse waterway amenity surface area'.split())
+fields = set('highway name name:en lanes lanes:forward lanes:backward turn:lanes turn:lanes:forward turn:lanes:backward maxspeed maxspeed:forward maxspeed:backward width oneway junction motor_vehicle vehicle access motorcar motorcycle bridge layer tunnel building building:part building:levels building:min_level building:colour building:material height min_height roof:shape roof:height roof:levels roof:colour roof:material roof:orientation natural leisure landuse waterway amenity surface area'.split())
 nodes, ways, turns = {}, [], []
-reader = osm.FileProcessor(source).with_locations().with_filter(osm.filter.KeyFilter('highway','building','leisure','natural','landuse','waterway','restriction','amenity'))
+reader = osm.FileProcessor(source).with_locations().with_filter(osm.filter.KeyFilter('highway','building','building:part','leisure','natural','landuse','waterway','restriction','amenity'))
 date = reader.header.get('osmosis_replication_timestamp')
 for item in reader:
     if item.is_node():
@@ -34,9 +34,9 @@ for item in reader:
         if not any(abs(n.lat-lat)*111320 < extent and abs(n.lon-lon)*dx < extent for n in item.nodes):
             continue
         tags = {k:v for k,v in item.tags if k in fields}
-        if 'building' in tags and 'location' in item.tags:
+        if ('building' in tags or 'building:part' in tags) and 'location' in item.tags:
             tags['location'] = item.tags['location']
-        if not any(k in tags for k in ('highway','building','leisure','natural','landuse','waterway')) and tags.get('amenity') != 'parking':
+        if not any(k in tags for k in ('highway','building','building:part','leisure','natural','landuse','waterway')) and tags.get('amenity') != 'parking':
             continue
         ways.append([item.id, [n.ref for n in item.nodes], tags])
         for n in item.nodes:

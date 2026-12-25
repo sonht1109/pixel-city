@@ -1,4 +1,4 @@
-import { boundary } from './map.js'
+import { boundary, levelHeight } from './map.js'
 
 const dot = (a, b) => a.dx * b.dx + a.dz * b.dz
 export function turn(a, b) {
@@ -37,8 +37,11 @@ export function graph(roads, turns = []) {
       nodes.set(p.id, { ...p, out: [], neighbors: new Set(), rules: [], radius: 0 })
     return nodes.get(p.id)
   }
-  function connect(a, b, r, dir) {
+  function connect(a, b, r, dir, reverse = false) {
     const count = dir?.count ?? 1
+    const baseY = (r.level || 0) * levelHeight
+    const yA = reverse ? (r.yB ?? baseY) : (r.yA ?? baseY)
+    const yB = reverse ? (r.yA ?? baseY) : (r.yB ?? baseY)
     const edge = {
       a,
       b,
@@ -46,6 +49,8 @@ export function graph(roads, turns = []) {
       modes: r.modes,
       major: r.major,
       level: r.level || 0,
+      yA,
+      yB,
       priority: r.base ?? 6,
       one: r.one,
       post: r.width / 2 + 0.6,
@@ -69,8 +74,8 @@ export function graph(roads, turns = []) {
     b.neighbors.add(a.id)
     a.radius = Math.max(a.radius, r.width / 2)
     b.radius = Math.max(b.radius, r.width / 2)
-    connect(a, b, r, r.forward)
-    if (!r.one) connect(b, a, r, r.backward)
+    connect(a, b, r, r.forward, false)
+    if (!r.one) connect(b, a, r, r.backward, true)
   }
   const chains = turns.filter((t) => Array.isArray(t[1]))
   for (const rule of turns) nodes.get(rule[1])?.rules.push(rule)

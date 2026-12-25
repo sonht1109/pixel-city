@@ -1,3 +1,4 @@
+import { levelHeight } from './map.js'
 import { turn } from './network.js'
 
 // Lanes are indexed left to right in the direction of travel.
@@ -93,10 +94,15 @@ export function makeTrack(path, variant, side, bike) {
       x += p.x * (5 - Math.abs(k))
       z += p.z * (5 - Math.abs(k))
     }
+    const s = d - starts[i]
+    const yA = edge.yA ?? edge.level * levelHeight
+    const yB = edge.yB ?? edge.level * levelHeight
+    const y =
+      edge.length > 0 ? yA + ((yB - yA) * Math.min(Math.max(s, 0), edge.length)) / edge.length : yA
     points.push({
       x: x / 25,
       z: z / 25,
-      y: edge.level * 0.55,
+      y,
       d,
       gate,
       limit: Math.min(edge.limit, lanes[i].filter ? 7 : Infinity),
@@ -138,6 +144,6 @@ export function interpolate(points, i, d) {
     x: a.x + (b.x - a.x) * t,
     z: a.z + (b.z - a.z) * t,
     angle: a.angle + a.delta * t,
-    y: a.y,
+    y: a.y + (b.y - a.y) * t,
   }
 }
