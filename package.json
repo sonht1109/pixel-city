@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "node --test --test-isolation=none tests/*.test.js",
     "test:browser": "npm run build && node tests/smoke.mjs",
-    "test:rush": "node tests/rush-hour.mjs"
+    "test:rush": "node tests/rush-hour.mjs",
+    "build:demo": "vite build --mode demo"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",

@@ -2,7 +2,9 @@ import { createStore, get, keys, set, delMany, clear } from 'idb-keyval'
 import { generator, revision } from './map.js'
 
 export function tileKey(region, tile, source, version = generator) {
-  const scope = region.sample?.id ?? [source, region.lat, region.lon].join('/')
+  const scope = region.pack
+    ? ['pack', region.pack.id, region.pack.date].join('/')
+    : (region.sample?.id ?? [source, region.lat, region.lon].join('/'))
   return [version, scope, tile.id].join(':')
 }
 

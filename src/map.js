@@ -15,14 +15,14 @@ export function parsePin(input) {
   if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon }
 }
 
-export function area(pin) {
+export function area(pin, origin) {
   const sample = samples.find(
     (p) =>
       Math.abs(p.lat - pin.lat) * metres < 370 &&
       Math.abs(p.lon - pin.lon) * metres * Math.cos((p.lat * Math.PI) / 180) < 370,
   )
-  const lat = sample?.lat ?? Math.round(pin.lat * 100) / 100
-  const lon = sample?.lon ?? Math.round(pin.lon * 100) / 100
+  const lat = origin?.lat ?? sample?.lat ?? Math.round(pin.lat * 100) / 100
+  const lon = origin?.lon ?? sample?.lon ?? Math.round(pin.lon * 100) / 100
   const dx = metres * Math.cos((lat * Math.PI) / 180)
   const x = (pin.lon - lon) * dx,
     z = (lat - pin.lat) * metres

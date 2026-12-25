@@ -63,7 +63,52 @@ try {
   await page.getByText('Saved maps cleared').waitFor()
   await page.reload()
   assert.equal((await ready()).builds, 16)
+  async function search(value) {
+    await page.click('#place')
+    await page.fill('#pin', value)
+    await page.click('#search button')
+  }
+  if (process.env.TEST_PACKS) {
+    await search('21.0285, 105.8542')
+    const oldQuarter = await ready()
+    assert.equal(oldQuarter.source, 'pack')
+    assert.ok(oldQuarter.routes && oldQuarter.buildings)
+    await search('https://www.openstreetmap.org/#map=17/13.7467/100.5328')
+    assert.equal((await ready()).source, 'pack')
+    assert.equal(await page.isChecked('#left'), true)
+    assert.equal(new URL(page.url()).searchParams.get('lat'), '13.7467')
+    await page.goBack()
+    assert.equal((await ready()).builds, 0)
+    assert.equal(await page.isChecked('#left'), false)
+  }
   if (process.env.BEND_FIXTURE) {
+    const current = page.url()
+    await context.route('https://map.test/interpreter?*', (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    )
+    await search('44.045, -121.314')
+    await page.getByText(/map service is busy/).waitFor()
+    assert.equal(page.url(), current)
+    assert.equal(await page.isEnabled('#share'), true)
+    await context.unroute('https://map.test/interpreter?*')
+    let release
+    const held = new Promise((resolve) => {
+      release = resolve
+    })
+    await context.route('https://map.test/interpreter?*', async (route) => {
+      await held
+      await route.abort()
+    })
+    await page.click('#retry')
+    await page.click('#cancel')
+    release()
+    assert.equal(page.url(), current)
+    assert.equal(await page.isVisible('#notice'), false)
+    await context.unroute('https://map.test/interpreter?*')
+
     await context.route('https://map.test/interpreter?*', (route) =>
       route.fulfill({
         path: process.env.BEND_FIXTURE,
@@ -71,8 +116,9 @@ try {
         headers: { 'access-control-allow-origin': '*' },
       }),
     )
-    await page.goto(url + '?lat=44.045&lon=-121.314&paused=1')
+    await search('https://maps.google.com/?q=44.045%2C-121.314')
     const bend = await ready()
+    assert.equal(bend.source, 'remote')
     assert.ok(bend.routes > 0 && bend.vehicles > 0 && bend.buildings > 0)
     await context.route('https://map.test/interpreter?*', (route) =>
       route.fulfill({ json: { elements: [] }, headers: { 'access-control-allow-origin': '*' } }),

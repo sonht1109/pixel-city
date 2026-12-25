@@ -13,7 +13,9 @@ npm run dev
 
 Open the URL printed by Vite. To share a built preview on your network, use `npm run preview -- --host 0.0.0.0 --port 5174 --strictPort` after building. This binds all IPv4 interfaces.
 
-Use the location control next to **Pixel City** to paste decimal coordinates or choose a sample. The default is Hanoi. For Bangkok, open `/?lat=13.7246073&lon=100.5386843`.
+Select **Search** next to the city name, paste a latitude and longitude such as `21.0285, 105.8542`, then press **Go** or Enter. On mobile, tap the magnifying glass. You can also paste a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link that contains decimal coordinates. The browser reads coordinates directly from the text. Short links and street addresses need to be expanded to coordinates first.
+
+The form shows whether the pin is covered locally. During a new search the previous scene stays available until map data arrives. **Cancel** stops a pending lookup. **Retry** repeats a failed lookup. For a direct link use `/?lat=13.7246073&lon=100.5386843`.
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side and saved maps.
@@ -23,9 +25,12 @@ Use the location control next to **Pixel City** to paste decimal coordinates or 
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
-Production builds work without a backend for pins within about 370 metres on each axis of either sample center. To support other places set `VITE_MAP_ENDPOINT` at build time to a browser-accessible Overpass-compatible interpreter that permits caching. The URL is public. Keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes and via-node restriction relations. Use a CORS-enabled service or a same-origin path starting with a slash.
+All builds include two sample areas extending about 370 metres from each sample center. Optional local packs extend coverage across central Hanoi and Bangkok. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The demo packs cover about 11.4 km in each direction from each sample center, allowing room for the routing buffer.
 
-During local development only, the default for other pins is the public Overpass API. It receives the requested bounding box and can time out. Sample pins use local files. The custom importer supports latitudes through ±85° and excludes boxes near the antimeridian. For custom pins, the browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
+- For occasional personal testing use `npm run dev`, or `npm run build:demo` followed by `npm run preview`. Outside local coverage, these modes query the public Overpass API from your browser. It receives the requested bounding box and may time out or reject requests during busy periods. See [Overpass usage guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html).
+- For a public site use `npm run build`. Set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. Without it this build serves only local coverage. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes and restriction relations. Use a CORS-enabled service or a same-origin path starting with a slash.
+
+The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Memory and IndexedDB cache the mesh buffers, instance data and graph fragments. Sample revisions and a seven-day expiry for remote data trigger revalidation. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
@@ -61,6 +66,15 @@ python -m pip install osmium==4.4.0
 python scripts/extract.py hanoi /path/to/vietnam-261224.osm.pbf
 python scripts/extract.py bangkok /path/to/thailand-261224.osm.pbf
 ```
+
+To build the optional city packs from the same downloads, run both commands before starting Vite or building the site.
+
+```sh
+python scripts/extract.py hanoi /path/to/vietnam-261224.osm.pbf --pack
+python scripts/extract.py bangkok /path/to/thailand-261224.osm.pbf --pack
+```
+
+Generated chunks and their indexes live under `public/packs.local/` and are excluded from Git. Vite detects the indexes at startup. Set `TEST_PACKS=1` for the browser suite to exercise both extended areas.
 
 Update the source notices and the revision in `src/map.js` when replacing these extracts.
 

@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.osm.pbf
 *.local
+
+__pycache__/

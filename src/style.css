@@ -152,12 +152,45 @@ h1 img {
   width: 22px;
   height: 22px;
 }
-#place > svg:last-child {
-  margin-left: 10px;
-  width: 17px;
+.search-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  padding: 8px 10px;
+  background: #fff1ae;
+  border-radius: 8px;
+  font-size: 14px;
 }
-#place[aria-expanded='true'] > svg:last-child {
-  transform: rotate(180deg);
+.search-label svg {
+  width: 17px;
+  height: 17px;
+}
+#place[aria-expanded='true'] .search-label,
+#place:hover .search-label {
+  background: var(--gold);
+}
+#hint {
+  font-size: 13px;
+  margin-top: 10px;
+}
+#pin[aria-invalid='true'] {
+  border-color: #b42d21;
+}
+#cancel {
+  text-decoration: underline;
+}
+#notice button {
+  flex-shrink: 0;
+}
+@media (max-width: 810px) {
+  .search-label span {
+    display: none;
+  }
+  .search-label {
+    padding: 7px;
+    margin: 0;
+  }
 }
 strong,
 small {
@@ -458,7 +491,7 @@ dialog::backdrop {
     display: none;
   }
 }
-@media (max-width: 680px) {
+@media (max-width: 710px) {
   :root {
     --pad: 10px;
   }
@@ -484,8 +517,8 @@ dialog::backdrop {
   #share span {
     display: none;
   }
-  #place > svg:last-child {
-    margin: 0;
+  .search-label {
+    padding: 5px;
   }
   strong {
     font-size: 14px;
@@ -556,5 +589,11 @@ dialog::backdrop {
   }
   .menu {
     max-height: calc(100dvh - 110px);
+  }
+}
+
+@media (max-width: 350px) {
+  h1 {
+    display: none;
   }
 }

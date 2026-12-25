@@ -1,14 +1,30 @@
 import { decode, overpassQuery, splitMap, revision } from './map.js'
 import { streets, scenery } from './geometry.js'
 import { TileCache, tileKey } from './cache.js'
+import { endpoint } from './provider.js'
+import { combineChunks, packCells } from './locations.js'
 
 const cache = new TileCache()
 const sources = new Map()
-const endpoint =
-  import.meta.env.VITE_MAP_ENDPOINT ||
-  (import.meta.env.DEV ? 'https://overpass-api.de/api/interpreter' : '')
+
+async function readChunk(pack, cell, signal) {
+  const url = `/packs.local/${pack.id}/${cell}.json.gz?v=${encodeURIComponent(pack.date)}`
+  const res = await fetch(url, { signal })
+  if (!res.ok) throw Error('Local map data could not be loaded. Please retry.')
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  // Some static hosts decode the gzip content encoding automatically.
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(bytes))
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+  return new Response(stream).json()
+}
 
 async function source(region, missing, signal) {
+  if (region.pack) {
+    const chunks = await Promise.all(
+      packCells(region.pack, missing).map((id) => readChunk(region.pack, id, signal)),
+    )
+    return combineChunks(chunks)
+  }
   if (region.sample) {
     const id = region.sample.id
     if (!sources.has(id)) {
@@ -22,13 +38,13 @@ async function source(region, missing, signal) {
     throw Error(
       'This build covers Hanoi and Bangkok. Choose a sample or configure a map provider for other places.',
     )
-  if (Math.abs(region.lat) > 85 || Math.abs(region.lon) > 179.98)
-    throw Error('This pin is outside the supported map bounds.')
   const url = new URL(endpoint, self.location.href)
   url.searchParams.set('data', overpassQuery(region, missing))
   const response = await fetch(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(32000)]),
   })
+  if ([429, 502, 503, 504].includes(response.status))
+    throw Error('The map service is busy. Wait a moment and retry, or pick a sample.')
   if (!response.ok) throw Error('The map provider is unavailable. Please retry or choose a sample.')
   const json = await response.json()
   if (json.remark || !Array.isArray(json.elements))
@@ -43,18 +59,24 @@ async function load({ region, id }, signal) {
   const items = await Promise.all(
     region.tiles.map(async (tile) => {
       const key = tileKey(region, tile, endpoint)
-      return { tile, key, hit: await cache.read(key, region.sample) }
+      return { tile, key, hit: await cache.read(key, region.sample || region.pack) }
     }),
   )
   const misses = items.filter((i) => !i.hit || i.hit.stale)
-  for (const { tile, hit } of items) if (hit) send({ type: 'tile', key: tile.id, ...hit.tile })
+  function showHits() {
+    for (const { tile, hit } of items) if (hit) send({ type: 'tile', key: tile.id, ...hit.tile })
+  }
+  const complete = items.every((i) => i.hit)
+  if (complete) showHits()
   let built = 0
   if (misses.length) {
     const missing = misses.map((i) => i.tile)
     try {
+      if (signal.aborted) return
       const data = await source(region, missing, signal)
       if (signal.aborted) return
       const buckets = splitMap(data, region, missing)
+      if (!complete) showHits()
       for (const { tile } of misses) {
         const b = buckets.get(tile.id)
         b.street = streets(b.roads)
@@ -93,6 +115,7 @@ self.onmessage = ({ data }) => {
     return
   }
   active?.abort()
+  if (data.type === 'cancel') return
   active = new AbortController()
   const { signal } = active
   work = work

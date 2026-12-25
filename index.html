@@ -36,10 +36,15 @@
       <header>
         <div class="card brand">
           <h1><img src="/logo.svg" alt="" />Pixel City</h1>
-          <button id="place" aria-expanded="false" aria-controls="locations">
+          <button
+            id="place"
+            title="Change location"
+            aria-expanded="false"
+            aria-controls="locations"
+          >
             <i data-lucide="map-pin"></i>
             <span><strong id="place-name"></strong><small id="coords"></small></span>
-            <i data-lucide="chevron-down"></i>
+            <span class="search-label"><i data-lucide="search"></i><span>Search</span></span>
           </button>
         </div>
         <div class="actions">
@@ -58,15 +63,22 @@
         </div>
       </header>
       <section id="locations" class="card menu" hidden>
-        <h2>Explore a location</h2>
+        <h2>Find a neighborhood</h2>
         <form id="search">
-          <label for="pin">Latitude, longitude</label>
+          <label for="pin">Coordinates or map link</label>
           <div>
-            <input id="pin" placeholder="21.0409775, 105.7901997" required autocomplete="off" />
-            <button class="card yellow" aria-label="Load location">
-              <i data-lucide="arrow-right"></i>
-            </button>
+            <input
+              id="pin"
+              placeholder="Latitude, longitude"
+              required
+              autocomplete="off"
+              spellcheck="false"
+              enterkeyhint="go"
+              aria-describedby="hint invalid"
+            />
+            <button class="card yellow" aria-label="Load location">Go</button>
           </div>
+          <p id="hint"></p>
           <p id="invalid" role="alert" hidden>
             Use decimal latitude (−90 to 90) and longitude (−180 to 180).
           </p>
@@ -139,7 +151,8 @@
         </button>
       </nav>
       <div id="notice" class="card" role="status" hidden>
-        <span></span><button id="retry" hidden>Retry</button
+        <span></span><button id="cancel" hidden>Cancel</button
+        ><button id="retry" hidden>Retry</button
         ><button id="dismiss" aria-label="Dismiss"><i data-lucide="x"></i></button>
       </div>
       <footer>

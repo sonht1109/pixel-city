@@ -27,7 +27,14 @@ when redistributing the data. Share publicly used adapted databases under
 the ODbL and offer recipients the database or a qualifying change set.
 See the license for the full terms.
 
-When an Overpass-compatible endpoint is enabled, custom locations use
+Optional city packs use the same Geofabrik extracts and ODbL terms.
+scripts/packs.py groups complete ways and their referenced nodes into
+compressed one-kilometre chunks. When installed, the indexes are at
+/packs.local/hanoi/index.json and /packs.local/bangkok/index.json.
+Download the chunks from the same directories as {x}_{z}.json.gz,
+with each index ranging from -radius to radius minus one.
+
+When an Overpass-compatible endpoint is enabled, pins outside local coverage use
 OpenStreetMap data from that endpoint. The app estimates missing heights,
 adds decorative trees and details, and simulates vehicles locally.
 
