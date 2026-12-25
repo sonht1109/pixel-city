@@ -70,6 +70,8 @@ test('pack coverage includes the buffer and has a separate revisioned cache', ()
   assert.equal(locate({ lat: pack.lat + 11900 / metres, lon: pack.lon }, [pack]).pack, undefined)
   const cells = packCells(pack, target.tiles)
   assert.ok(cells.length >= 1 && cells.length <= 4)
+  assert.deepEqual(packCells(pack, [{ i: 0, j: 1 }], 60), ['-1_0', '0_0'])
+  assert.deepEqual(packCells(pack, [{ i: -48, j: 47 }], 60), ['-12_11'])
   assert.deepEqual(
     packCells(pack, [
       { i: -1, j: 0 },

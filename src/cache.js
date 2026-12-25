@@ -6,7 +6,7 @@ export const TILE_MEMORY_LIMIT = 96
 export const TILE_DISK_LIMIT = 400
 export const CHUNK_MEMORY_LIMIT = 64
 export const CHUNK_DISK_LIMIT = 200
-export const chunkVersion = 3
+export const chunkVersion = 4
 
 export function tileKey(region, tile, source, version = generator) {
   const scope = region.pack

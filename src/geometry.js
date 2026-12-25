@@ -8,6 +8,7 @@ import {
   SRGBColorSpace,
 } from 'three'
 import { levelHeight, rng } from './map.js'
+import { waterGround } from './ground.js'
 
 const colorTable = Uint8Array.from({ length: 256 }, (_, i) =>
   Math.round(255 * ColorManagement.colorSpaceToWorking(new Color(i / 255, 0, 0), SRGBColorSpace).r),
@@ -313,9 +314,10 @@ class Mesh {
 function box(boxes, x, y, z, w, h, d, color, angle = 0) {
   boxes.push(x, y + h / 2, z, w, h, d, angle, color)
 }
-function tree(boxes, x, z, r) {
-  const s = 0.64 + r() * 0.65,
-    c = pick(r, greens)
+function treeStyle(r) {
+  return { scale: 0.64 + r() * 0.65, color: pick(r, greens) }
+}
+function tree(boxes, x, z, { scale: s, color: c }) {
   box(boxes, x, 0, z, 0.8 * s, 3.6 * s, 0.8 * s, 0x9c7355)
   box(boxes, x, 2.2 * s, z, 4.6 * s, 3.7 * s, 4.3 * s, c)
   box(boxes, x - 0.3 * s, 5.9 * s, z, 3.3 * s, 1.3 * s, 3.2 * s, c)
@@ -369,6 +371,27 @@ function nearSegments(x, z, list, margin) {
     if (pointToSegmentDistSq(x, z, s.a, s.b) < limit * limit) return true
   }
   return false
+}
+
+// Water is already split into convex pieces around islands. Include shared
+// edges so a trunk on a triangulation seam cannot slip through.
+function waterTest(water, nearby, shores = []) {
+  const banks = nearby.filter((r) => r.water).concat(shores)
+  return (x, z, style) => {
+    // The square trunk is 0.8 times the tree scale. Allow for its corners.
+    if (nearSegments(x, z, banks, 0.4 * Math.SQRT2 * style.scale)) return true
+    return water.some((polygon) => {
+      let positive = false
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const a = polygon[j],
+          b = polygon[i]
+        const side = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])
+        if (side < -1e-7) return false
+        if (side > 1e-7) positive = true
+      }
+      return positive
+    })
+  }
 }
 
 // Work with directions pointing away from each node, regardless of way order.
@@ -453,11 +476,14 @@ function crosswalk(mesh, p, arms, y) {
   }
 }
 
-export function streets(roads, { approaches = [], nearby = roads } = {}) {
+export function streets(
+  roads,
+  { approaches = [], nearby = roads, water = [], shores, bounds } = {},
+) {
   const mesh = new Mesh(),
     boxes = []
   const joints = streetJoints(nearby)
-  const clearances = roads.filter(isBridgeSegment).concat(approaches)
+  const clearances = nearby.filter(isBridgeSegment).concat(approaches)
   const lowerRoads = nearby.filter((r) => !r.water && r.base > 0 && !r.level && !isBridgeSegment(r))
   const placedPiers = []
 
@@ -523,7 +549,6 @@ export function streets(roads, { approaches = [], nearby = roads } = {}) {
       continue
     }
     const angle = Math.atan2(dz, dx)
-    const r = rng(way + Math.round(a.x * 100))
     const elevatedSeg = isBridgeSegment(seg)
     // Different asphalt colors must not share a depth at merges and bends.
     const baseY = water ? 0.07 : !base ? 0.12 : major || elevatedSeg ? 0.2 : 0.16
@@ -687,18 +712,37 @@ export function streets(roads, { approaches = [], nearby = roads } = {}) {
           0.18,
           0xeee9d9,
         )
-      if (elevatedSeg) continue
+    }
+    if (hasCrosswalk(a) && atA[0].road === seg) crosswalk(mesh, a, atA, yA)
+    if (hasCrosswalk(b) && atB[0].road === seg) crosswalk(mesh, b, atB, yB)
+  }
+
+  // The road belongs to its midpoint's tile, but the trunk can be across
+  // the boundary. Only its own tile has the water directly beneath it.
+  const wet = waterTest(water, nearby, shores)
+  for (const { a, b, way, width, major, length: len } of lowerRoads) {
+    const dx = (b.x - a.x) / len,
+      dz = (b.z - a.z) / len
+    const r = rng(way + Math.round(a.x * 100))
+    for (const side of [-1, 1]) {
       for (let j = 5 + r() * 4; j < len - 4; j += 9 + r() * 6) {
         if (r() > (major ? 0.87 : 0.48)) continue
         const shift = side * (width / 2 + (major ? 2.4 : 1.8))
         const tx = a.x + dx * j - dz * shift
         const tz = a.z + dz * j + dx * shift
-        if (nearSegments(tx, tz, clearances, 5.5) || nearSegments(tx, tz, lowerRoads, 1.6)) continue
-        tree(boxes, tx, tz, r)
+        // Keep spacing independent of which candidates this tile accepts.
+        const style = treeStyle(r)
+        if (bounds && (tx < bounds[0] || tz < bounds[1] || tx >= bounds[2] || tz >= bounds[3]))
+          continue
+        if (
+          wet(tx, tz, style) ||
+          nearSegments(tx, tz, clearances, 5.5) ||
+          nearSegments(tx, tz, lowerRoads, 1.6)
+        )
+          continue
+        tree(boxes, tx, tz, style)
       }
     }
-    if (hasCrosswalk(a) && atA[0].road === seg) crosswalk(mesh, a, atA, yA)
-    if (hasCrosswalk(b) && atB[0].road === seg) crosswalk(mesh, b, atB, yB)
   }
   return { surface: mesh.pack(), boxes: new Float32Array(boxes) }
 }
@@ -717,6 +761,7 @@ export function scenery({
   trees,
   roads = [],
   water = [],
+  shores,
   ground = [],
   approaches = [],
   nearby = roads,
@@ -742,13 +787,15 @@ export function scenery({
         solid.tri(a, b, c, color)
     }
   }
-  for (const polygon of water) fill(polygon, 0.06, 0x60c8e8)
+  for (const polygon of water) fill(polygon, waterGround.y, waterGround.color)
   for (const { polygon, style } of ground) fill(polygon, style.y, style.color)
   const clearances = roads.filter(isBridgeSegment).concat(approaches)
   const streetsAtGrade = nearby.filter((r) => r.base && !r.level && !isBridgeSegment(r))
+  const wet = waterTest(water, nearby, shores)
   for (const p of trees) {
-    if (nearSegments(p.x, p.z, clearances, 4)) continue
-    tree(boxes, p.x, p.z, rng(p.id))
+    const style = treeStyle(rng(p.id))
+    if (wet(p.x, p.z, style) || nearSegments(p.x, p.z, clearances, 4)) continue
+    tree(boxes, p.x, p.z, style)
   }
 
   // Sample a fixed grid in projected coordinates. Clipped pieces share one
@@ -773,13 +820,15 @@ export function scenery({
         }
     }
     for (const { x, z, style, seed } of cover.values()) {
+      if (!style.trees) continue
+      const treeType = treeStyle(rng(seed))
       if (
-        !style.trees ||
+        wet(x, z, treeType) ||
         nearSegments(x, z, clearances, 4) ||
         nearSegments(x, z, streetsAtGrade, 1.6)
       )
         continue
-      tree(boxes, x, z, rng(seed))
+      tree(boxes, x, z, treeType)
     }
   }
   const outlines = []

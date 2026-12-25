@@ -1,5 +1,5 @@
-import { groundStyle, islandGround } from './ground.js'
-import { splitArea, waterAreas } from './water.js'
+import { groundStyle, islandGround, waterGround } from './ground.js'
+import { splitArea, splitSea, waterAreas } from './water.js'
 
 export const samples = [
   {
@@ -15,11 +15,11 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 12
+export const generator = 15
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
-const chunkMargin = 60
+export const chunkMargin = 60
 
 export function parsePin(input) {
   const parts = input.trim().split(/\s*[,;]\s*|\s+/)
@@ -156,7 +156,11 @@ export function sliceChunks(data, region, chunks) {
     if (minX === Infinity) continue
     const hits = []
     for (const box of boxes) {
-      if (maxX >= box.minX && minX <= box.maxX && maxZ >= box.minZ && minZ <= box.maxZ) {
+      // Even a fully offshore chunk needs the batch's coastline on a cache hit.
+      if (
+        way[2].natural === 'coastline' ||
+        (maxX >= box.minX && minX <= box.maxX && maxZ >= box.minZ && minZ <= box.maxZ)
+      ) {
         box.ways.push(way)
         hits.push(box.id)
       }
@@ -396,24 +400,40 @@ export function splitMap(data, region, missing) {
   // clearance zones during mesh generation, including on single-tile rebuilds.
   const approaches = []
   const buckets = new Map(
-    missing.map((t) => [
-      t.id,
+    missing.map(({ id, i, j }) => [
+      id,
       {
+        bounds: [i * size, j * size, (i + 1) * size, (j + 1) * size],
         roads: [],
         shapes: [],
         trees: [],
         turns: [],
         water: [],
+        shores: [],
         ground: [],
         approaches,
         nearby: [],
       },
     ]),
   )
-  const areaTiles = missing.map(({ id, i, j }) => ({
-    bounds: [i * size, j * size, (i + 1) * size, (j + 1) * size],
-    tile: buckets.get(id),
-  }))
+  const areaTiles = Array.from(buckets.values(), (tile) => ({ bounds: tile.bounds, tile }))
+  // A trunk can straddle a tile edge. Keep the original banks within a metre
+  // of each tile, including banks just outside a single-tile rebuild.
+  function addShore(path, closed) {
+    for (let i = closed ? 0 : 1; i < path.length; i++) {
+      const a = path.at(i - 1)
+      const b = path[i]
+      const bank = { a, b, width: 0 }
+      for (const {
+        bounds: [west, north, east, south],
+        tile,
+      } of areaTiles) {
+        if (Math.max(a.x, b.x) < west - 1 || Math.min(a.x, b.x) > east + 1) continue
+        if (Math.max(a.z, b.z) < north - 1 || Math.min(a.z, b.z) > south + 1) continue
+        tile.shores.push(bank)
+      }
+    }
+  }
   const bucket = (x, z) => buckets.get(Math.floor(x / size) + ',' + Math.floor(z / size))
   const points = new Map()
   for (const [id, [lat, lon, tag]] of Object.entries(data.nodes)) {
@@ -433,6 +453,7 @@ export function splitMap(data, region, missing) {
     } else if (via) bucket(via.x, via.z)?.turns.push(turn)
   }
   const linearWays = []
+  const coasts = []
   const drivableNodeLevel = new Map()
   const allNodeLevel = new Map()
   const tunnelDepth = new Map()
@@ -462,6 +483,11 @@ export function splitMap(data, region, missing) {
     if (building ? tags.location === 'underground' : !tunnel && +tags.layer < 0) continue
     const path = refs.map((n) => points.get(n))
     if (path.some((p) => !p)) continue
+    // Preserve OSM direction and closure before any road or area edits.
+    if (tags.natural === 'coastline') {
+      coasts.push(path.map(({ x, z }) => [x, z]))
+      addShore(path, false)
+    }
     const closed = refs[0] === refs.at(-1)
     if (closed && (!tags.highway || tags.area === 'yes' || building)) {
       path.pop()
@@ -473,8 +499,12 @@ export function splitMap(data, region, missing) {
           ring.slice(0, -1).map((ref) => points.get(ref)),
         )
         if (holes.some((ring) => ring.some((p) => !p))) continue
+        if (ground === waterGround) {
+          addShore(path, true)
+          for (const ring of holes) addShore(ring, true)
+        }
         splitArea(path, holes, areaTiles, (tile, polygon) => {
-          if (tags.natural === 'water') tile.water.push(polygon)
+          if (ground === waterGround) tile.water.push(polygon)
           else tile.ground.push({ polygon, style: ground })
         })
         // Give untagged islands an open-land base below any explicit surfaces.
@@ -541,6 +571,7 @@ export function splitMap(data, region, missing) {
     }
     linearWays.push({ id, path, road, water, bridge, level })
   }
+  if (coasts.length) splitSea(coasts, areaTiles)
   for (const part of buildingParts) {
     let targetX = part.x,
       targetZ = part.z
@@ -670,9 +701,9 @@ export function splitMap(data, region, missing) {
           yB: elevAt(curD),
         }
         owner?.roads.push(segment)
-        // Geometry needs the adjoining arms of a junction even when the next
-        // tile is cached. Only the owner stores or routes this segment.
-        if (road.base && !tunnel) {
+        // Include neighboring roads and waterways for junctions and tree
+        // placement even when the segment's owner is already cached.
+        if ((road.base || water) && !tunnel) {
           // A 75 m segment can extend 37.5 m beyond its midpoint's tile.
           const pad = chunkMargin
           const minI = Math.floor((Math.min(prev.x, next.x) - pad) / size)

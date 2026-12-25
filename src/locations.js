@@ -49,12 +49,13 @@ export function displayLocation(region) {
   return region.sample?.name || region.pack?.name || 'Custom location'
 }
 
-export function packCells(pack, tiles) {
+export function packCells(pack, tiles, margin = 0) {
   const ids = new Set()
+  const first = (i) => Math.max(-pack.radius, Math.floor((i * size - margin) / pack.scale))
+  const last = (i) => Math.min(pack.radius, Math.ceil(((i + 1) * size + margin) / pack.scale))
   for (const { i, j } of tiles) {
-    const x = Math.floor((i * size) / pack.scale)
-    const z = Math.floor((j * size) / pack.scale)
-    ids.add(x + '_' + z)
+    for (let x = first(i); x < last(i); x++)
+      for (let z = first(j); z < last(j); z++) ids.add(x + '_' + z)
   }
   return [...ids]
 }

@@ -1,4 +1,12 @@
-import { decode, placeName, remoteChunks, revision, sliceChunks, splitMap } from './map.js'
+import {
+  chunkMargin,
+  decode,
+  placeName,
+  remoteChunks,
+  revision,
+  sliceChunks,
+  splitMap,
+} from './map.js'
 import { streets, scenery } from './geometry.js'
 import {
   CHUNK_DISK_LIMIT,
@@ -71,8 +79,10 @@ async function remoteSource(region, missing, signal, send) {
 
 async function source(region, missing, signal, send) {
   if (region.pack) {
+    // Unlike remote chunks, pack cells have no built-in margin. A canal or
+    // road in an adjacent cell can extend into a tile rebuilt on its own.
     const loaded = await Promise.all(
-      packCells(region.pack, missing).map((id) => readChunk(region.pack, id, signal)),
+      packCells(region.pack, missing, chunkMargin).map((id) => readChunk(region.pack, id, signal)),
     )
     return combineChunks(loaded)
   }

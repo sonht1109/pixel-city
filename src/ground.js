@@ -18,7 +18,7 @@ const gravel = { color: 0xc5b9a5, y: 0.038 }
 const paving = { color: 0xd8ceba, y: 0.041 }
 const concrete = { color: 0xc7c8c4, y: 0.044 }
 const asphalt = { color: 0x9b9fa4, y: 0.047 }
-const water = { color: 0x60c8e8, y: 0.06 }
+export const waterGround = { color: 0x60c8e8, y: 0.06 }
 
 const materials = new Map([
   ['grass', lawn],
@@ -44,7 +44,7 @@ const materials = new Map([
 ])
 
 export function groundStyle(t) {
-  if (t.natural === 'water' || t.leisure === 'swimming_pool' || t.waterway) return water
+  if (t.natural === 'water' || t.leisure === 'swimming_pool' || t.waterway) return waterGround
   const material = materials.get(t.surface) ?? materials.get(t.landcover)
   if (material) return material
   if (t.natural === 'beach' || t.natural === 'sand') return sand

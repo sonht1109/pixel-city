@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { locate, packCells, combineChunks } from '../src/locations.js'
-import { decode, samples, splitMap } from '../src/map.js'
+import { chunkMargin, decode, samples, splitMap } from '../src/map.js'
 import { Traffic, graph, routeKinds } from '../src/traffic.js'
 import { allowedTurn } from '../src/network.js'
 import { BUS } from '../src/vehicles.js'
@@ -120,7 +120,7 @@ for (const pin of selected) {
   if (pack) {
     assert.equal(region.pack, pack)
     data = combineChunks(
-      packCells(pack, region.tiles).map((id) =>
+      packCells(pack, region.tiles, chunkMargin).map((id) =>
         JSON.parse(gunzipSync(readFileSync(dir + '/' + id + '.json.gz'))),
       ),
     )

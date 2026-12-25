@@ -78,7 +78,7 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
-All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs, so a deployment built from Git uses remote providers beyond the sample unless you generate the packs before building. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to four compressed one-kilometre chunks for that window. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
+All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs, so a deployment built from Git uses remote providers beyond the sample unless you generate the packs before building. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to nine compressed one-kilometre chunks, including a 60 m margin for features that cross the window boundary. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
 
 Both `npm run dev` and `npm run build` use VK Maps by default and fall back to Private.coffee. Leave `VITE_MAP_ENDPOINT` unset to use these defaults. Outside local coverage, the browser sends a bounding box for missing map data to the provider. See the [public Overpass instance list](https://wiki.openstreetmap.org/wiki/Overpass_API#Instances_with_global_data_coverage) for usage policies.
 
@@ -93,6 +93,10 @@ Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel Ci
 Ground colors are estimates. For mapped areas, Pixel City uses `surface` and `landcover` first, then tags such as `natural`, `leisure` and `landuse`. For unmapped ground, it estimates how built up the neighborhood is from building footprints and surface roads. Dense city blocks get a warm gray base and open country gets a muted green base. The renderer uses no aerial imagery.
 
 For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.
+
+Pixel City checks the full width of each tree trunk against water, including shorelines in adjacent tiles. This applies to mapped trees and trees generated in parks, woods and along roads. Trees can grow on dry islands and branches can overhang the bank.
+
+For coasts, Pixel City fills the sea on the right of each `natural=coastline` way in node order. It uses nearby shoreline segments to identify fully offshore tiles. If a request returns no coastline at all, Pixel City cannot distinguish open sea from unmapped land.
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
