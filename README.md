@@ -11,7 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. Use the location control next to **Pixel City** to paste decimal coordinates or choose a sample. The default is Hanoi. For Bangkok, open `/?lat=13.7246073&lon=100.5386843`.
+Open the URL printed by Vite. To share a built preview on your network, use `npm run preview -- --host 0.0.0.0 --port 5174 --strictPort` after building. This binds all IPv4 interfaces.
+
+Use the location control next to **Pixel City** to paste decimal coordinates or choose a sample. The default is Hanoi. For Bangkok, open `/?lat=13.7246073&lon=100.5386843`.
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side and saved maps.
@@ -23,19 +25,28 @@ Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use
 
 Production builds work without a backend for pins within about 370 metres on each axis of either sample center. To support other places set `VITE_MAP_ENDPOINT` at build time to a browser-accessible Overpass-compatible interpreter that permits caching. The URL is public. Keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes and via-node restriction relations. Use a CORS-enabled service or a same-origin path starting with a slash.
 
-During local development only, the default for other pins is the public Overpass API. It receives the requested bounding box and can time out. Sample pins use local files. The custom importer supports latitudes through ±85° and excludes boxes near the antimeridian. Custom pins default to right-hand traffic. Set **Drive on the left** as appropriate.
+During local development only, the default for other pins is the public Overpass API. It receives the requested bounding box and can time out. Sample pins use local files. The custom importer supports latitudes through ±85° and excludes boxes near the antimeridian. For custom pins, the browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Memory and IndexedDB cache the mesh buffers, instance data and graph fragments. Sample revisions and a seven-day expiry for remote data trigger revalidation. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
-The model uses one simulated stream per direction, a fixed two-phase signal cycle, and reservations for nearby crossings. It supports standard via-node turn restrictions. Conditional and via-way restrictions, full multipolygon assembly, road elevation profiles and multi-lane passing are outside this prototype. Heights without reliable tags, street trees and rooftop details are stylized. Map coverage varies.
+### Level 2 simulation
+
+Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
+
+A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
+
+Signals and traffic are simulated. The model does not evaluate conditional access rules or every vehicle-specific restriction. Lane selection and signal grouping are estimates. The map widens very narrow two-way roads for passing clearance. Detailed elevation profiles, complete multipolygon assembly and live traffic feeds remain outside this prototype.
 
 ### Checks
 
 ```sh
 npm test
+npm run test:rush
 npx playwright install chromium
 npm run test:browser
 ```
+
+The rush-hour test runs each sample for 30 simulated minutes at maximum demand with a fixed seed. It checks vehicle footprints every 50 simulated milliseconds, checks routes against the imported graph, verifies off-screen endpoints at different camera angles, and then requires all traffic to clear with arrivals disabled.
 
 The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, switches to Bangkok on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
 

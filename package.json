@@ -8,10 +8,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test --test-isolation=none tests/*.test.js",
-    "test:browser": "npm run build && node tests/smoke.mjs"
+    "test:browser": "npm run build && node tests/smoke.mjs",
+    "test:rush": "node tests/rush-hour.mjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
+    "@rapideditor/country-coder": "^6.0.0",
     "idb-keyval": "^6.3.0",
     "lucide": "^1.96.0",
     "three": "^0.188.0"

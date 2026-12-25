@@ -4,7 +4,8 @@ export const samples = [
 ]
 export const size = 250
 export const revision = '2026-12-24'
-export const generator = 3
+export const generator = 4
+export const boundary = 455
 export const metres = 111320
 
 export function parsePin(input) {
@@ -63,8 +64,9 @@ export function decode(elements) {
     if (e.type === 'way' && e.tags) ways.push([e.id, e.nodes, tags])
     if (e.type === 'relation' && tags.restriction) {
       const m = Object.fromEntries(e.members.map((v) => [v.role, v]))
-      if (m.from && m.to && m.via?.type === 'node')
-        turns.push([m.from.ref, m.via.ref, m.to.ref, tags.restriction])
+      const via = e.members.filter((m) => m.role === 'via' && m.type === 'way').map((m) => m.ref)
+      if (m.from && m.to && m.via)
+        turns.push([m.from.ref, via.length ? via : m.via.ref, m.to.ref, tags.restriction])
     }
   }
   return { nodes, ways, turns }
@@ -88,6 +90,21 @@ const widths = {
   living_street: 5,
   service: 4.5,
 }
+function speedLimit(value, base) {
+  const number = parseFloat(value)
+  const kmh =
+    number > 0
+      ? number * (/mph/i.test(value) ? 1.609344 : 1)
+      : base >= 10
+        ? 60
+        : base >= 8
+          ? 45
+          : base >= 6
+            ? 30
+            : 15
+  return kmh / 3.6
+}
+
 export function roadInfo(tags) {
   const type = tags.highway
   const base = widths[type] || (type?.endsWith('_link') ? 5 : 0)
@@ -106,7 +123,29 @@ export function roadInfo(tags) {
   const width = base
     ? Math.min(24, parseFloat(tags.width) || (tags.lanes ? Math.max(4, lanes * 3.6) : base))
     : 1.8
-  return { one, reverse, modes, width, lanes, major: base >= 8, base }
+  function direction(back) {
+    const suffix = back ? 'backward' : 'forward'
+    const arrows = tags['turn:lanes:' + suffix] ?? (one ? tags['turn:lanes'] : undefined)
+    const own = parseInt(tags['lanes:' + suffix])
+    const opposite = parseInt(tags[back ? 'lanes:forward' : 'lanes:backward'])
+    const count = one ? lanes : own || (opposite ? lanes - opposite : Math.floor(lanes / 2))
+    return {
+      count: Math.max(1, Math.min(count, lanes)),
+      limit: speedLimit(tags['maxspeed:' + suffix] ?? tags.maxspeed, base),
+      arrows: arrows?.split('|'),
+    }
+  }
+  return {
+    one,
+    reverse,
+    modes,
+    width: base ? Math.max(width, one ? 3.2 : 5.8) : width,
+    lanes,
+    major: base >= 8,
+    base,
+    forward: direction(reverse),
+    backward: one ? null : direction(true),
+  }
 }
 
 export function splitMap(data, region, missing) {
@@ -124,7 +163,12 @@ export function splitMap(data, region, missing) {
   }
   for (const turn of data.turns) {
     const via = points.get(turn[1])
-    if (via) bucket(via.x, via.z)?.turns.push(turn)
+    if (Array.isArray(turn[1])) {
+      // The restriction follows the incoming way across tile boundaries.
+      const way = data.ways.find(([id]) => id === turn[0])
+      const p = way && points.get(way[1].at(-1))
+      if (p) bucket(p.x, p.z)?.turns.push(turn)
+    } else if (via) bucket(via.x, via.z)?.turns.push(turn)
   }
   for (const [id, refs, tags] of data.ways) {
     if (refs.length < 2 || tags.tunnel === 'yes' || +tags.layer < 0) continue

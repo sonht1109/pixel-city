@@ -54,13 +54,19 @@ test('red forms a queue, green releases in order, higher demand extends the queu
 test('a blocked exit stops the next vehicle even on green', () => {
   const sim = junction()
   const lead = sim.spawn(sim.paths[0])
-  Object.assign(lead, { index: 1, s: 6, max: 0 })
+  sim.time = 12
+  // Drive the lead vehicle into the exit so its occupied space is reserved.
+  while (lead.index === 0 || lead.s < 6) sim.step(0.05, 0)
+  lead.max = 0
   const follower = sim.spawn(sim.paths[0])
   sim.time = 12
   for (let i = 0; i < 200; i++) sim.step(0.05, 0)
   assert.equal(follower.index, 0)
   assert.ok(Math.abs(follower.s - 36.75) < 0.01)
-  assert.equal(sim.locks.size, 0)
+  assert.ok(follower.track.points[follower.until].gate)
+  lead.max = 10
+  for (let i = 0; i < 500; i++) sim.step(0.05, 0)
+  assert.ok(follower.index > 0)
 })
 test('one-way, turn restriction, access and grade separation stay independent', () => {
   const a = point(1, -10, 0),
@@ -157,4 +163,111 @@ test('provider records keep node links, signal tags and via-node rules, sparse r
   const region = area({ lat: 31, lon: -86 })
   for (const part of splitMap(decode([]), region, region.tiles).values())
     assert.deepEqual(part.roads, [])
+})
+
+test('lane arrows, road speeds and driving side affect the chosen track', async () => {
+  const { lanePlan } = await import('../src/trajectory.js')
+  const a = point(1, 0, 0),
+    b = point(2, 40, 0),
+    c = point(3, 40, 50),
+    d = point(4, 90, 0)
+  const first = {
+    ...road(1, a, b),
+    ...roadInfo({
+      highway: 'primary',
+      oneway: 'yes',
+      lanes: '3',
+      'turn:lanes': 'left|through|right',
+      maxspeed: '36',
+    }),
+  }
+  const edges = graph([first, road(2, b, c), road(3, b, d)])
+  const right = lanePlan([edges[0], edges[1]], 0, 1, false)
+  const straight = lanePlan([edges[0], edges[2]], 0, 1, false)
+  assert.equal(right[0].lane, 2)
+  assert.equal(straight[0].lane, 1)
+  assert.equal(edges[0].limit, 10)
+  assert.ok(right[0].offset > straight[0].offset)
+  const twoWay = roadInfo({ highway: 'primary', lanes: '4', 'maxspeed:backward': '30 mph' })
+  assert.equal(twoWay.forward.count, 2)
+  assert.ok(Math.abs(twoWay.backward.limit - 13.4112) < 0.001)
+})
+
+test('a via-way restriction only applies to trips from the restricted approach', async () => {
+  const { allowedTurn } = await import('../src/network.js')
+  const nodes = Array.from({ length: 6 }, (_, i) => point(i, 10 * i, 0))
+  const [start, via, next, exit, other] = graph(
+    [
+      road(1, nodes[0], nodes[1]),
+      road(2, nodes[1], nodes[2]),
+      road(3, nodes[2], nodes[3]),
+      road(4, nodes[3], nodes[4]),
+      road(5, nodes[5], nodes[1]),
+    ],
+    [[1, [2, 3], 4, 'no_left_turn']],
+  )
+  assert.equal(allowedTurn([start, via, next], exit), false)
+  assert.equal(allowedTurn([other, via, next], exit), true)
+})
+
+test('signal heads in one crossing share a clock and opposite approaches agree', async () => {
+  const { green } = await import('../src/network.js')
+  const b = point(1, 0, 0, 'traffic_signals'),
+    d = point(2, 12, 0, 'traffic_signals')
+  const [east, west, north] = graph([
+    road(1, point(3, -50, 0), b),
+    road(2, point(4, 60, 0), d),
+    road(3, point(5, 10, 60), d),
+  ])
+  for (const t of [1, 13, 25]) {
+    assert.equal(green(east, t), green(west, t))
+    assert.notEqual(green(north, t), green(west, t))
+  }
+  assert.notEqual(green(east, 1), green(east, 13))
+})
+
+test('motorbike can filter past a red queue in the space between wide lanes', () => {
+  const a = point(1, 0, -50),
+    b = point(2, 0, 0, 'traffic_signals'),
+    c = point(3, 0, 100)
+  const path = graph(
+    [road(1, a, b), road(2, b, c)].map((r) => ({
+      ...r,
+      ...roadInfo({ highway: 'primary', lanes: '2', oneway: 'yes' }),
+    })),
+  )
+  const sim = new Traffic([])
+  const carRoute = { path, modes: 1 }
+  const first = sim.spawn(carRoute)
+  for (let i = 0; i < 135; i++) {
+    sim.step(0.05, 0)
+    if (i % 25 === 0) sim.spawn(carRoute)
+  }
+  const rear = sim.cars.at(-1)
+  const bike = sim.spawn({ path, modes: 2 })
+  assert.ok(bike && rear !== first)
+  assert.ok(bike.track.lanes[0].filter)
+  for (let i = 0; i < 100; i++) sim.step(0.05, 0)
+  assert.equal(rear.speed, 0)
+  assert.ok(bike.d > rear.d)
+  assert.equal(bike.index, 0)
+})
+
+test('a minor approach yields to a simultaneous major road arrival', () => {
+  const center = point(1, 0, 0)
+  const [east, west, north, south] = graph([
+    { ...road(1, point(2, -35, 0), center), base: 10 },
+    road(2, center, point(3, 35, 0)),
+    { ...road(3, point(4, 0, -35), center), base: 4 },
+    road(4, center, point(5, 0, 35)),
+  ])
+  const sim = new Traffic([])
+  const minor = sim.spawn({ path: [north, south], modes: 1 })
+  const major = sim.spawn({ path: [east, west], modes: 1 })
+  minor.max = major.max = 9
+  for (let i = 0; i < 300 && major.index === 0; i++) sim.step(0.05, 0)
+  assert.equal(major.index, 1)
+  assert.equal(minor.index, 0)
+  for (let i = 0; i < 300; i++) sim.step(0.05, 0)
+  assert.equal(sim.finished, 2)
 })

@@ -61,7 +61,8 @@ function notice(message, retry = false, timeout = 0) {
 }
 $('dismiss').onclick = () => notice('')
 $('retry').onclick = () => load(pin, view.cam)
-function load(next, camera) {
+async function load(next, camera) {
+  const id = ++request
   document.querySelectorAll('.menu').forEach(close)
   $('share').disabled = false
   pin = next
@@ -79,7 +80,24 @@ function load(next, camera) {
   $('left').checked = next.left ?? region.sample?.left ?? false
   view.reset(region, camera)
   notice('Loading streets…')
-  worker.postMessage({ region, id: ++request })
+  $('left').disabled = false
+  if (
+    next.left == null &&
+    !region.sample &&
+    (import.meta.env.DEV || import.meta.env.VITE_MAP_ENDPOINT)
+  ) {
+    $('left').disabled = true
+    try {
+      const { driveSide } = await import('@rapideditor/country-coder')
+      if (id !== request) return
+      $('left').checked = driveSide([pin.lon, pin.lat]) === 'left'
+    } catch {
+      if (id !== request) return
+      warning = 'Driving side unavailable. Check it in map settings.'
+    }
+    $('left').disabled = false
+  }
+  worker.postMessage({ region, id })
 }
 
 function startTraffic() {

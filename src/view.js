@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { green } from './traffic.js'
+import { boundary } from './map.js'
 
 const cube = new T.BoxGeometry()
 const pose = new T.Object3D(),
@@ -42,6 +43,15 @@ function transform(mesh, i, x, y, z, w, h, d, angle, color) {
 }
 
 const cars = [0xff4e38, 0xffdf45, 0x42aaf7, 0xfaffff, 0xf7f7e9, 0x364581, 0xff8037, 0x39d6bb]
+
+export function cameraBounds(w, h, scale, pitch, angle) {
+  const x = w / (2 * scale),
+    z = h / (2 * scale * Math.sin(pitch))
+  const c = Math.abs(Math.cos(angle)),
+    s = Math.abs(Math.sin(angle))
+  const limit = (extent) => Math.max(0, Math.min(210, boundary - 16 - extent))
+  return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
+}
 
 export class View {
   constructor(canvas) {
@@ -126,11 +136,13 @@ export class View {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
-    const limit = (n, base) => T.MathUtils.clamp(n, base - 210, base + 210)
-    cam.x = limit(cam.x, region.cx - region.x)
-    cam.z = limit(cam.z, region.cz - region.z)
     cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, 4)
     this.scale = Math.max(w / 450, h / 265) * cam.zoom
+    // Constrain the whole rotated ground footprint, including the tallest vehicle.
+    const bounds = cameraBounds(w, h, this.scale, this.pitch, cam.rotation)
+    const limit = (n, base, span) => T.MathUtils.clamp(n, base - span, base + span)
+    cam.x = limit(cam.x, region.cx - region.x, bounds.x)
+    cam.z = limit(cam.z, region.cz - region.z, bounds.z)
     const x = region.x + cam.x,
       z = region.z + cam.z,
       a = cam.rotation
@@ -214,9 +226,9 @@ export class View {
           color,
         )
       if (v.bike) {
-        draw(0, 0.68, 2.4, 0.9, 0.95, 0x252739)
-        draw(0, 1.4, 1.45, 0.8, 1, c)
-        draw(0.1, 2.1, 0.86, 0.75, 0.86, 0xfff4dd)
+        draw(0, 0.68, 2.4, 0.9, 0.8, 0x252739)
+        draw(0, 1.4, 1.45, 0.8, 0.8, c)
+        draw(0.1, 2.1, 0.8, 0.75, 0.8, 0xfff4dd)
       } else {
         draw(0, 0.45, 4.65, 0.48, 2.25, 0x354052)
         draw(0, 1, 4.5, 0.84, 2.28, c)
@@ -296,7 +308,7 @@ export class View {
         ArrowUp: [0, 32],
         ArrowDown: [0, -32],
         ArrowLeft: [32, 0],
-        ArrowRight: [-32],
+        ArrowRight: [-32, 0],
       }[e.key]
       if (offset) this.pan(...offset)
       const key = e.key.toLowerCase()

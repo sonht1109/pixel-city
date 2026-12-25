@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 
-const server = await preview({ preview: { host: '127.0.0.1', port: 4182 } })
+const server = await preview({
+  build: { outDir: process.env.TEST_DIST || 'dist' },
+  preview: { host: '127.0.0.1', port: 4182 },
+})
 const url = server.resolvedUrls.local[0]
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
@@ -79,6 +82,12 @@ try {
     assert.equal(empty.segments, 0)
     assert.equal(empty.vehicles, 0)
     assert.match(await page.innerText('#notice'), /No drivable/)
+    await page.goto(url + '?lat=35.6762&lon=139.6503')
+    await ready()
+    assert.equal(await page.isChecked('#left'), true)
+    await page.goto(url + '?lat=35.6762&lon=139.6503&left=0')
+    await ready()
+    assert.equal(await page.isChecked('#left'), false)
   } else if (!process.env.VITE_MAP_ENDPOINT) {
     await page.goto(url + '?lat=0&lon=0')
     await page.getByText(/This build covers Hanoi/).waitFor()
