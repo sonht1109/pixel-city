@@ -49,6 +49,13 @@
 - [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
 - [ ] Extend the hosted Pixel City map service to more countries.
 
+### 6. Live wallpaper on Windows
+
+- [ ] Add a render-only mode with no controls or search, a desktop camera and local saved scene data.
+- [ ] Cap frame rate and traffic density, and pause when the desktop is hidden or locked.
+- [ ] Package the render-only build for Lively Wallpaper and Wallpaper Engine, and export a video loop fallback.
+- [ ] Measure GPU use, memory and laptop battery drain against a static wallpaper.
+
 ### Later ideas
 
 - [x] Add walkers on quiet streets, footpaths and crossings, and buses on major roads.
@@ -169,6 +176,18 @@ Inspect `window.pixelCityStats` for first street and traffic render submission t
 ### Performance targets
 
 On a modern laptop, aim for moving traffic within 3–8 seconds on a cold load and under 1 second on a full cache hit. These targets still need validation. Measure time from coordinate submission to first streets and to moving traffic separately. Record device, network, feature counts, median and slowest times across repeated runs. Report mobile results separately.
+
+### Windows live wallpaper
+
+Windows has no API for live HTML wallpaper. Third-party hosts such as [Lively Wallpaper](https://github.com/rocksdanister/lively) and Wallpaper Engine place a borderless browser window behind the desktop icons and load a normal web page. The plan is a render-only build that such a host can load.
+
+- Prepare the scene in the normal app: choose the pin, camera, theme, traffic level and fixed time and weather, then save the baked scene.
+- Package `index.html`, assets and the saved scene for the host. The wallpaper page must not request map, weather, font or other data while it renders.
+- Use a fixed or slow-orbit camera framed for the desktop, including space for desktop icons.
+- Cap the frame rate and use fewer vehicles than the interactive app. Pause the simulation when the host reports that the wallpaper is hidden or the desktop is locked.
+- Keep the OpenStreetMap attribution visible in the scene or in the package settings.
+- Lively Wallpaper accepts a folder or zip with `index.html`. Wallpaper Engine uses a Web wallpaper project with `project.json` and optional user properties.
+- Test on a desktop GPU and on laptop integrated graphics. Record GPU use, memory and battery drain. Offer a pre-rendered video loop for hosts without WebGL or low-power use.
 
 ### Recreate the sample data
 
