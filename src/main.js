@@ -43,7 +43,13 @@ import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
 import { View } from './view.js'
 import { signalPosition } from './models.js'
-import { configuredEndpoint, hostedCountry, mapServiceUrl, validateEndpoint } from './provider.js'
+import {
+  configuredEndpoint,
+  defaultMapUrl,
+  hostedCountry,
+  mapServiceUrl,
+  validateEndpoint,
+} from './provider.js'
 
 const $ = (id) => document.getElementById(id)
 const icons = () =>
@@ -92,7 +98,7 @@ const buildEndpoint = (() => {
   const result = validateEndpoint(configuredEndpoint)
   return result.url || ''
 })()
-let activeEndpoint = buildEndpoint
+let activeEndpoint = buildEndpoint || defaultMapUrl
 let endpointRequest = null
 let hintToken = 0
 const stats = (window.pixelCityStats = {})
@@ -542,8 +548,9 @@ function invalid(message) {
 function showEndpoint(show) {
   $('endpoint-section').hidden = !show
   if (!show) return
-  $('endpoint-save').textContent = activeEndpoint ? 'Change' : 'Use server'
-  $('endpoint-clear').disabled = !activeEndpoint
+  $('endpoint-save').textContent = 'Change'
+  $('endpoint-clear').disabled = activeEndpoint === defaultMapUrl
+  if (document.activeElement !== $('endpoint')) $('endpoint').value = activeEndpoint
 }
 
 async function updateHint() {
@@ -573,14 +580,14 @@ async function updateHint() {
     if (hosted && !forced) {
       hint =
         'Map source: OpenStreetMap · Pixel City. The map service receives a bounding box around this pin.'
-    } else if (activeEndpoint) {
+    } else if (activeEndpoint === defaultMapUrl) {
       hint =
-        'Map source: OpenStreetMap · ' +
-        (forced ? 'Pixel City' : 'Custom server') +
-        '. The chosen server receives the neighborhood bounds.'
+        'Map source: OpenStreetMap · default Overpass server. Enter another HTTPS map URL below to use a different server.'
     } else {
       hint =
-        'Enter an Overpass API URL below to load this place. The chosen server receives the neighborhood bounds.'
+        'Map source: OpenStreetMap · ' +
+        (forced && activeEndpoint === buildEndpoint ? 'Pixel City' : 'custom server') +
+        '. The chosen server receives the neighborhood bounds.'
     }
   }
   $('hint').textContent =
@@ -601,7 +608,7 @@ $('endpoint-form').onsubmit = (e) => {
   }
   error.hidden = true
   activeEndpoint = result.url
-  $('endpoint').value = ''
+  $('endpoint').value = activeEndpoint
   updateHint()
   const request = endpointRequest
   endpointRequest = null
@@ -610,9 +617,9 @@ $('endpoint-form').onsubmit = (e) => {
     load(pin)
 }
 $('endpoint-clear').onclick = () => {
-  activeEndpoint = ''
+  activeEndpoint = defaultMapUrl
   endpointRequest = null
-  $('endpoint').value = ''
+  $('endpoint').value = defaultMapUrl
   $('endpoint-error').hidden = true
   updateHint()
 }

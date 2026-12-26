@@ -40,10 +40,13 @@ tags, buildings, water rings and turn restrictions. Chunks are cached by
 country and revision. The hosted service is a transformation of the same
 OpenStreetMap data and is distributed under the ODbL 1.0 terms above.
 
-Pins in other countries require a user-entered HTTPS Overpass API URL and
-fetch directly from the browser without cookies or referrer. Public
-mirrors are not used by default. The app estimates missing heights,
-adds decorative trees and details, and simulates vehicles locally.
+Pins in other countries use another map URL. The search panel has a Map
+URL field that defaults to the OpenStreetMap Overpass API
+(https://overpass-api.de/api/interpreter) and accepts any HTTPS
+Overpass-compatible server. The browser fetches directly without cookies
+or referrer, and keeps a custom URL in memory for the session only. The
+app estimates missing heights, adds decorative trees and details, and
+simulates vehicles locally.
 
 The optional driving-side lookup uses @rapideditor/country-coder.
 See country-coder-license.txt for its ISC license.

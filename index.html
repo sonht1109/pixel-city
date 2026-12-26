@@ -92,25 +92,27 @@
           </p>
         </form>
         <div id="endpoint-section" hidden>
-          <h3>Overpass API URL</h3>
+          <h3>Map URL</h3>
           <form id="endpoint-form">
             <input
               id="endpoint"
               type="url"
-              placeholder="https://maps.example.org/api/interpreter"
+              placeholder="https://overpass-api.de/api/interpreter"
               autocomplete="off"
               spellcheck="false"
               aria-describedby="endpoint-hint endpoint-error"
             />
             <p id="endpoint-hint">
-              The chosen server receives the neighborhood bounds. It must use HTTPS, allow browser
-              CORS and return a complete Overpass JSON elements response. The address stays in
-              memory for this session only.
+              Vietnam and Thailand use the hosted OpenStreetMap · Pixel City service. For other
+              countries, enter an HTTPS Overpass-compatible map URL. The default is the
+              OpenStreetMap Overpass API; the chosen server receives the neighborhood bounds. It
+              must allow browser CORS and return a complete Overpass JSON elements response. A
+              custom address stays in memory for this session only.
             </p>
             <p id="endpoint-error" role="alert" hidden></p>
             <div class="endpoint-actions">
-              <button type="submit" id="endpoint-save" class="card yellow">Use server</button>
-              <button type="button" id="endpoint-clear">Clear</button>
+              <button type="submit" id="endpoint-save" class="card yellow">Change</button>
+              <button type="button" id="endpoint-clear">Reset</button>
             </div>
           </form>
         </div>

@@ -29,6 +29,7 @@ import {
 } from '../src/map.js'
 import { ChunkCache, REMOTE_TTL_MS, chunkKey, tileKey } from '../src/cache.js'
 import {
+  defaultMapUrl,
   endpointScope,
   fetchChunkBatches,
   fetchHostedChunk,
@@ -354,6 +355,10 @@ test('hosted 1 km cells cover the view plus margin on the server grid', () => {
   const zCell = Math.floor(((z - pin.lat) * metres) / 1000)
   assert.ok(cells.some((c) => c.x === xCell && c.z === zCell), 'cover the cell containing the pin')
   assert.ok(cells.every((c) => c.x <= xCell + 2 && c.x >= xCell - 2))
+})
+
+test('the default map URL points to the OpenStreetMap Overpass API', () => {
+  assert.equal(defaultMapUrl, 'https://overpass-api.de/api/interpreter')
 })
 
 test('custom Overpass endpoints require HTTPS and reject credentials and fragments', () => {

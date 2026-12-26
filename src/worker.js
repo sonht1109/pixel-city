@@ -20,6 +20,7 @@ import {
 import {
   configuredEndpoint,
   decodeGzip,
+  defaultMapUrl,
   endpointScope,
   fetchChunkBatches,
   fetchHostedChunk,
@@ -60,7 +61,7 @@ async function resolveSource(descriptor, signal) {
         scope: endpointScope(valid.url),
       }
   }
-  if (!descriptor) throw Error('Enter an Overpass API URL to load this place.')
+  if (!descriptor) descriptor = { type: 'custom', url: defaultMapUrl }
   if (descriptor.type === 'hosted') {
     const data = await getManifest(descriptor.service, signal)
     const entry = data.countries?.[descriptor.country]

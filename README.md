@@ -39,14 +39,15 @@
 
 ### 5. Render anywhere in the world (personal use)
 
-- [x] Fetch arbitrary coordinates on demand from public Overpass providers in development and production.
-- [x] Fall back across public Overpass mirrors automatically when the primary instance is busy or times out.
+- [x] Prioritize Vietnam and Thailand with the hosted OpenStreetMap · Pixel City chunk service.
+- [x] Route Vietnam and Thailand pins to their country dataset automatically and keep optional Hanoi and Bangkok city packs local-first.
+- [x] For other countries, use another map URL. The browser has a Map URL field with the OpenStreetMap Overpass API as the default, and users can enter any HTTPS Overpass-compatible server.
 - [x] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
 - [x] Render water multipolygons with islands across tile boundaries.
 - [ ] Support `type=multipolygon` relations for courtyards and large buildings, and enforce geometry budgets for dense city centers.
 - [ ] Add place name and address search (geocoding) so you can jump anywhere without pasting decimal coordinates.
 - [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
-- [ ] *(If opened to public traffic later)* Self-host a worldwide OSM backend behind a Cloudflare Worker + R2 edge cache instead of relying on public Overpass.
+- [ ] Extend the hosted Pixel City map service to more countries.
 
 ### Later ideas
 
@@ -78,13 +79,13 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
-All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs, so a deployment built from Git uses remote providers beyond the sample unless you generate the packs before building. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to nine compressed one-kilometre chunks, including a 60 m margin for features that cross the window boundary. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
+All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to nine compressed one-kilometre chunks, including a 60 m margin for features that cross the window boundary. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
 
-Both `npm run dev` and `npm run build` use VK Maps by default and fall back to Private.coffee. Leave `VITE_MAP_ENDPOINT` unset to use these defaults. Outside local coverage, the browser sends a bounding box for missing map data to the provider. See the [public Overpass instance list](https://wiki.openstreetmap.org/wiki/Overpass_API#Instances_with_global_data_coverage) for usage policies.
+**Vietnam and Thailand are the priority.** Pins in either country use the hosted **OpenStreetMap · Pixel City** service at `https://pixel-city-map.sonht.top` by default. The manifest lists one immutable revision per country. The browser pins that revision for the scene and fetches only missing 1 km cells from `/maps/v1/{country}/{revision}/{zone}/{cell}.json.gz`. A pin outside the hosted country bounds shows available data near the border and warns that coverage is incomplete. Set `VITE_MAP_SERVICE_URL` at build time to point at another hosted Pixel City service.
 
-For sustained public traffic, set `VITE_MAP_ENDPOINT` at build time to an Overpass-compatible interpreter that supports browser access and caching. The endpoint URL is public, so keep credentials out of it. The worker sends a GET request with an Overpass QL `data` parameter for the missing region. Responses must include complete way node lists, referenced nodes, restriction relations and water multipolygons with their member ways. Use a CORS-enabled service or a same-origin path starting with a slash.
+**Other countries must use another map URL.** When a pin is outside Vietnam and Thailand, or the country lookup fails, the search panel shows a **Map URL** field. The default is the OpenStreetMap Overpass API, `https://overpass-api.de/api/interpreter`. Users can enter another HTTPS Overpass-compatible interpreter. The URL must allow browser CORS, accept a GET request with an Overpass QL `data` parameter and return a complete JSON `elements` response with way node lists, referenced nodes, restriction relations and water multipolygons. Credentials and fragments are rejected. A custom URL stays in memory for the session only and is not added to shared links, logs or storage keys. Changing the URL uses a separate browser cache scope. Reset returns to the OpenStreetMap default. The worker can split a timed-out request into two smaller queries and caches each completed half so Retry can reuse it.
 
-You can set multiple providers with a comma-separated list such as `VITE_MAP_ENDPOINT=/osm/primary,/osm/backup`. Configured providers replace the public defaults. The worker tries the last successful provider first. If the full query times out and no provider succeeds, the worker can split the missing chunks into two smaller requests. It caches each completed half so Retry can reuse it. The network budget for the whole operation is 45 seconds.
+For local development and tests, `VITE_MAP_ENDPOINT` can override the map URL with one HTTPS Overpass-compatible URL. Public mirrors other than the OpenStreetMap default are not used automatically.
 
 The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
@@ -219,10 +220,10 @@ The [junction tests](tests/city.test.js) use a fixed seed to check that cars sto
 
 ## How it runs
 
-- **Cloudflare Pages** serves the static app. Three.js draws the scene in the browser using batched scenery and instanced vehicles. A Web Worker prepares geometry and road data away from the UI thread.
+- **Cloudflare Workers** serves the static app. Three.js draws the scene in the browser using batched scenery and instanced vehicles. A Web Worker prepares geometry and road data away from the UI thread.
 - **OpenStreetMap** supplies buildings, streets, parks and water. Use mapped heights or floor counts when present. Estimate missing heights consistently from building type and footprint. Link [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) in the map and document data sources, dates and ODbL obligations alongside distributed data.
 - **Start with a small extract** from [Geofabrik](https://download.geofabrik.de/asia.html) for repeatable tests. For arbitrary coordinates, choose a source that permits browser access and caching and preserves road connectivity and restrictions. Test those fields before committing to a provider. The [public Overpass service](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) is unsuitable as the production backend.
-- **No dedicated app server for the prototype.** If popular places justify sharing generated tiles, publish trusted, versioned builds to [Cloudflare R2](https://developers.cloudflare.com/r2/buckets/public-buckets/) behind a custom domain. A Cloudflare Worker can coordinate on-demand builds later. Keep large regional extracts off [Pages](https://developers.cloudflare.com/pages/platform/limits/).
+- **Hosted map service for Vietnam and Thailand.** [`pixel-city-server`](https://github.com/sonht1109/pixel-city-server) serves immutable GeoDesk indexes and compressed 1 km chunks behind Nginx and Cloudflare. Other countries use the browser-entered Map URL (OpenStreetMap Overpass API by default) and fetch directly from that server without cookies or referrer.
 
 ## Revisit without regenerating
 

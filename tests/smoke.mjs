@@ -303,11 +303,23 @@ try {
     await ready()
     assert.equal(await page.isChecked('#left'), false)
   } else if (!process.env.VITE_MAP_ENDPOINT) {
-    // Vietnam uses the hosted map service by default. Never contact public mirrors.
+    // Vietnam and Thailand use the hosted map service by default.
     const providers = []
-    await context.route('**/api/interpreter?*', (route) => {
-      providers.push(new URL(route.request().url()).hostname)
-      return route.fulfill({ status: 500 })
+    const blockProvider = (url) =>
+      context.route(url, (route) => {
+        providers.push(new URL(route.request().url()).hostname)
+        return route.fulfill({ status: 500 })
+      })
+    await blockProvider('https://maps.vk.com/**')
+    await blockProvider('https://overpass.private.coffee/**')
+    const defaultRequests = []
+    await context.route('https://overpass-api.de/api/interpreter?*', (route) => {
+      defaultRequests.push(route.request())
+      return route.fulfill({
+        path: 'tests/fixtures/mekong.json',
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+      })
     })
     const beforeHosted = hostedRequests.length
     await search('10.11, 105.49')
@@ -325,6 +337,7 @@ try {
       'request the Vietnam chunk from the hosted service',
     )
     assert.deepEqual(providers, [])
+    assert.equal(defaultRequests.length, 0)
     const countChunks = () => hostedRequests.filter((path) => path.endsWith('.json.gz')).length
     const warmChunks = countChunks()
     await page.reload()
@@ -345,24 +358,28 @@ try {
         .some((path) => /^\/maps\/v1\/th\/20261224-bbbbbbbbbbbb\//.test(path)),
       'request the Thailand hosted dataset',
     )
+    assert.equal(defaultRequests.length, 0)
 
-    // A pin outside Vietnam and Thailand requires a user-entered Overpass URL.
-    const hostedBeforePrompt = hostedRequests.length
+    // Other countries use another map URL, defaulting to the OpenStreetMap Overpass API.
     await search('35.6762, 139.6503')
-    await page
-      .locator('#notice')
-      .filter({ hasText: /Enter an Overpass API URL/ })
-      .waitFor()
+    const tokyoDefault = await ready()
+    assert.equal(tokyoDefault.source, 'remote')
+    assert.equal(tokyoDefault.mapSource, 'custom')
+    assert.ok(defaultRequests.length > 0)
+    assert.match(defaultRequests[0].url(), /[?&]data=/)
+    assert.equal(defaultRequests[0].headers().cookie, undefined)
+    assert.equal(defaultRequests[0].headers().referer, undefined)
+    assert.doesNotMatch(await page.url(), /overpass-api\.de/)
     await page.waitForFunction(() => !document.querySelector('#endpoint-section').hidden)
-    assert.equal(await page.isVisible('#endpoint-section'), true)
-    assert.equal(await page.isEnabled('#share'), true)
-    assert.equal((await page.evaluate(() => window.pixelCityStats)).ready, true)
-    const kept = await page.evaluate(() => window.pixelCityStats)
-    assert.equal(kept.source, 'remote')
-    assert.equal(hostedRequests.length, hostedBeforePrompt)
+    assert.equal(await page.inputValue('#endpoint'), 'https://overpass-api.de/api/interpreter')
+    await page.click('#share')
+    assert.doesNotMatch(await page.inputValue('#link'), /overpass-api\.de/)
+    await page.click('#close')
     assert.deepEqual(providers, [])
 
     // Reject insecure URLs, credentials and fragments.
+    await page.click('#place')
+    await page.waitForFunction(() => !document.querySelector('#endpoint-section').hidden)
     for (const [value, message] of [
       ['http://map.test/interpreter', /HTTPS/],
       ['https://user:pass@map.test/interpreter', /username and password/],
@@ -396,7 +413,7 @@ try {
     assert.doesNotMatch(await page.inputValue('#link'), /map\.test/)
     await page.click('#close')
 
-    // Changing the endpoint at the same pin uses a new cache scope.
+    // Changing the map URL at the same pin uses a new cache scope.
     const firstCount = firstCustom.length
     const secondCustom = []
     await context.route('https://map2.test/interpreter?*', (route) => {
@@ -416,30 +433,29 @@ try {
     assert.ok(secondCustom.length > 0)
     assert.equal(firstCustom.length, firstCount, 'the old server gets no new requests')
 
-    // Clearing removes the endpoint from memory and keeps the current scene.
+    // Reset returns to the OpenStreetMap Overpass API and keeps the current scene.
+    const secondCount = secondCustom.length
     await page.click('#place')
+    await page.waitForFunction(() => !document.querySelector('#endpoint-section').hidden)
     await page.click('#endpoint-clear')
-    assert.equal(await page.inputValue('#endpoint'), '')
-    const beforeClear = await page.evaluate(() => window.pixelCityStats)
-    assert.equal(beforeClear.ready, true)
+    assert.equal(await page.inputValue('#endpoint'), 'https://overpass-api.de/api/interpreter')
+    assert.equal((await page.evaluate(() => window.pixelCityStats)).ready, true)
+    const defaultCount = defaultRequests.length
     await page.fill('#pin', '35.68, 139.65')
     await page.press('#pin', 'Enter')
-    await page
-      .locator('#notice')
-      .filter({ hasText: /Enter an Overpass API URL/ })
-      .waitFor()
-    assert.equal(await page.evaluate(() => window.pixelCityStats.ready), true)
-    assert.equal(secondCustom.length > 0, true)
+    const tokyoReset = await ready()
+    assert.equal(tokyoReset.mapSource, 'custom')
+    assert.equal(defaultRequests.length > defaultCount, true)
+    assert.equal(secondCustom.length, secondCount, 'the old custom server gets no new requests')
 
-    // A failed country lookup also requires an explicit URL and makes no request.
+    // A failed country lookup uses the default map URL and keeps the current scene.
+    const beforeUnknown = defaultRequests.length
+    await page.click('#place')
     await page.fill('#pin', '0, 0')
     await page.press('#pin', 'Enter')
-    await page
-      .locator('#notice')
-      .filter({ hasText: /Enter an Overpass API URL/ })
-      .waitFor()
-    assert.equal(providers.length, 0)
-    assert.equal(await page.evaluate(() => window.pixelCityStats.ready), true)
+    await ready()
+    assert.equal(defaultRequests.length > beforeUnknown, true)
+    assert.deepEqual(providers, [])
     await context.unroute('**/api/interpreter?*')
   }
   assert.deepEqual(errors, [])

@@ -7,6 +7,8 @@ export const mapServiceUrl = (
 // Build-time endpoint for local development and tests. Public mirrors are not defaults.
 export const configuredEndpoint = (import.meta.env?.VITE_MAP_ENDPOINT || '').trim()
 
+export const defaultMapUrl = 'https://overpass-api.de/api/interpreter'
+
 export const hostedCountries = { VN: 'vn', TH: 'th' }
 
 export function hostedCountry(code) {
