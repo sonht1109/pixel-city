@@ -4,6 +4,7 @@ import { boundary, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { pedestrian, trafficLight, vehicle } from './models.js'
+import { signPalette } from './places.js'
 
 const cube = new T.BoxGeometry()
 const pose = new T.Object3D(),
@@ -249,24 +250,29 @@ export function cameraBounds(w, h, scale, pitch, angle) {
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
-const signPalette = {
-  station: { background: '#155e6b', edge: '#dff1ef' },
-  building: { background: '#1e3f7a', edge: '#e8eef8' },
-}
-
-function signAtlas(signs) {
+// Fill columns from top to bottom. Some mobile GPUs reject a texture side above 4096.
+export function signAtlas(signs) {
   const pad = 4,
-    height = 64
-  let maxWidth = 1,
-    y = pad
+    height = 64,
+    limit = 2048
+  let x = 0,
+    y = pad,
+    columnWidth = 0,
+    bottom = pad
   const rows = signs.map((sign) => {
+    if (y + height + pad > limit) {
+      x += columnWidth
+      y = pad
+      columnWidth = 0
+    }
     const width = Math.max(64, Math.round(height * (sign.width / sign.height)))
-    maxWidth = Math.max(maxWidth, width + pad * 2)
-    const row = { sign, width, height, y }
+    const row = { sign, width, height, x, y }
+    columnWidth = Math.max(columnWidth, width + pad * 2)
     y += height + pad
+    bottom = Math.max(bottom, y)
     return row
   })
-  return { rows, width: maxWidth, height: y }
+  return { rows, width: Math.max(1, x + columnWidth), height: bottom }
 }
 
 function makeSignTexture(signs, maxAnisotropy) {
@@ -276,13 +282,13 @@ function makeSignTexture(signs, maxAnisotropy) {
   canvas.height = layout.height
   const ctx = canvas.getContext('2d')
   for (const row of layout.rows) {
-    const { sign, width, height, y } = row
-    const palette = signPalette[sign.kind] || signPalette.building
+    const { sign, width, height, x, y } = row
+    const palette = signPalette(sign.kind)
     ctx.fillStyle = palette.background
-    ctx.fillRect(0, y, width, height)
+    ctx.fillRect(x, y, width, height)
     ctx.fillStyle = palette.edge
-    ctx.fillRect(0, y, width, 2)
-    ctx.fillRect(0, y + height - 2, width, 2)
+    ctx.fillRect(x, y, width, 2)
+    ctx.fillRect(x, y + height - 2, width, 2)
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -292,7 +298,7 @@ function makeSignTexture(signs, maxAnisotropy) {
       size -= 2
       ctx.font = `${size}px VT323, monospace`
     }
-    ctx.fillText(sign.name, width / 2, y + height / 2 + 2)
+    ctx.fillText(sign.name, x + width / 2, y + height / 2 + 2)
   }
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
@@ -321,8 +327,8 @@ function signGeometry(signs, layout) {
       cy = sign.y + h,
       x = sign.x + ox * off,
       z = sign.z + oz * off
-    const u0 = 0,
-      u1 = row.width / layout.width,
+    const u0 = row.x / layout.width,
+      u1 = (row.x + row.width) / layout.width,
       vTop = 1 - row.y / layout.height,
       vBottom = 1 - (row.y + row.height) / layout.height
     const back = -sign.depth / 2 - 0.02

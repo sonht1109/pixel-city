@@ -40,6 +40,18 @@ tags, buildings, water rings and turn restrictions. Chunks are cached by
 country and revision. The hosted service is a transformation of the same
 OpenStreetMap data and is distributed under the ODbL 1.0 terms above.
 
+The service also matches OpenStreetMap places, such as shops and hotels, to
+the buildings around them. A matched building can gain a name and use tags.
+Tags named pixel:place and pixel:name mark these additions.
+
+When the service manifest lists "places" for a country, some of these names
+and uses come from Foursquare OS Places, Copyright 2024 Foursquare Labs,
+Inc., licensed under the Apache License 2.0
+(http://www.apache.org/licenses/LICENSE-2.0). The manifest has the source
+release date in "places_date". Closed, duplicate and private places are
+removed and categories are reduced to a few building designs. Buildings
+with a name from this source have the tag pixel:name=foursquare.
+
 Pins in other countries use another map URL. The search panel has a Map
 URL field that defaults to the OpenStreetMap Overpass API
 (https://overpass-api.de/api/interpreter) and accepts any HTTPS

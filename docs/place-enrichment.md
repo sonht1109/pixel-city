@@ -2,6 +2,37 @@
 
 Draft, 2026-12-26
 
+## Status
+
+- Phase 1 is implemented: more OSM tags, OSM POI matching and category designs.
+- Phase 2 is implemented and tested with synthetic data. The first real import
+  needs a Hugging Face account that accepted the Foursquare terms.
+- Phase 3 is not started.
+
+Decisions and changes from the draft:
+
+- **Access path:** the importer reads the newest gated Hugging Face release with
+  `HF_TOKEN`, or local Parquet files with `--source`.
+- **Where it runs:** the `import-places` Compose service. It uses the import image.
+- **Script name:** `scripts/import_places.py`. `scripts/release.py` publishes both
+  map and places releases, so a daily map import keeps the places file.
+- **More rows are skipped:** `privatevenue` and `doesnt_exist` flags, and rows with
+  `date_closed`. Private venues can be homes.
+- **ATMs are ignored.** They are common and do not define a building.
+- **Match target:** only `building=*` outlines, not `building:part`. Parts take the
+  category of their outline in the browser.
+- **Large buildings:** a shop, food, bank or office place does not set the category
+  of a building above 1,000 m2.
+- **Cell borders:** places and buildings are read 250 m beyond the cell margin. Then
+  neighboring cells give the same tags to a shared building.
+- **Added names** have a `pixel:name` tag with the source, `osm` or `foursquare`.
+- **Failed enrichment:** the chunk is served with OSM shapes only and `no-store`, so
+  Nginx does not keep it.
+- **Signs:** a tile shows at most 48 roof signs. Stations and mapped names come first.
+- **Radius:** 25 m stays. In the densest Hanoi cell, OSM POIs alone set a category
+  for 1,385 of 8,407 buildings. Bangkok is not tuned yet.
+- **Chunk size:** the dense Hanoi cells grow by about 1.3%.
+
 ## Goal
 
 Give buildings a category-based common design using:

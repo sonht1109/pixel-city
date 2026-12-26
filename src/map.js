@@ -1,4 +1,5 @@
 import { groundStyle, islandGround, waterGround } from './ground.js'
+import { addedNameTag } from './places.js'
 import { splitArea, splitSea, waterAreas } from './water.js'
 
 export const samples = [
@@ -15,7 +16,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 19
+export const generator = 20
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -299,9 +300,20 @@ export function bridgeLevel(tags) {
   const level = Math.min(3, Math.max(bridge ? 1 : 0, parsedLayer))
   return { bridge, level }
 }
-const railTypes = new Set(['rail', 'subway', 'light_rail', 'tram', 'monorail', 'narrow_gauge', 'funicular'])
+const railTypes = new Set([
+  'rail',
+  'subway',
+  'light_rail',
+  'tram',
+  'monorail',
+  'narrow_gauge',
+  'funicular',
+])
 export function railInfo(tags) {
-  const tracks = Math.min(2, Math.max(1, parseInt(tags?.tracks) || (tags?.railway === 'subway' ? 2 : 1)))
+  const tracks = Math.min(
+    2,
+    Math.max(1, parseInt(tags?.tracks) || (tags?.railway === 'subway' ? 2 : 1)),
+  )
   return {
     one: false,
     reverse: false,
@@ -389,6 +401,8 @@ export function placeName(data, region) {
   let bestName = ''
   let bestScore = Infinity
   for (const [, refs, tags] of data.ways) {
+    // A small business name is a poor label for the whole neighborhood.
+    if (tags?.[addedNameTag]) continue
     const raw =
       tags?.['name:en'] || tags?.name || tags?.['addr:housename:en'] || tags?.['addr:housename']
     if (!raw || typeof raw !== 'string') continue

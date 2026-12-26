@@ -9,6 +9,20 @@ import {
 } from 'three'
 import { levelHeight, rng } from './map.js'
 import { waterGround } from './ground.js'
+import {
+  addedNameTag,
+  buildingKind,
+  estimateFloors,
+  genericDesign,
+  inheritPlace,
+  placeCategory,
+  placeDesigns,
+  signKind,
+  signPalette,
+} from './places.js'
+
+// Labels share one texture, so a dense tile keeps only its most useful signs.
+const maxSigns = 48
 
 const colorTable = Uint8Array.from({ length: 256 }, (_, i) =>
   Math.round(255 * ColorManagement.colorSpaceToWorking(new Color(i / 255, 0, 0), SRGBColorSpace).r),
@@ -102,48 +116,30 @@ export function parseHeight(value) {
   return /\bft\b|feet|foot/i.test(s) ? num * 0.3048 : num
 }
 
-export function classifyBuilding(t, h, levels, random) {
-  const kind = t['building:part'] && t['building:part'] !== 'yes' ? t['building:part'] : t.building
+// Always draw a value, because the roof color uses the next one. Nearby IDs have
+// similar first draws, so a skipped draw gives whole blocks the same roof.
+function defaultWall(random, generic) {
+  const color = pick(random, walls)
+  return generic.wall ?? color
+}
+
+export function classifyBuilding(t, h, levels, random, shape) {
+  const kind = buildingKind(t)
+  const category = placeCategory(t)
+  const design = placeDesigns[category]
+  const generic = category === 'generic' && shape ? genericDesign(shape, shape.id) : {}
   const mat = (t['building:material'] || '').toLowerCase()
   const tall = h >= 42 || levels >= 12
   const mid = h >= 18 || levels >= 6
-  const industrialType = [
-    'warehouse',
-    'industrial',
-    'factory',
-    'manufacture',
-    'garage',
-    'garages',
-    'hangar',
-    'depot',
-    'service',
-    'silo',
-  ].includes(kind)
-  const stationType =
-    ['train_station', 'transportation', 'station', 'halt'].includes(kind) ||
-    t.railway === 'station' ||
-    t.public_transport === 'station'
-  const commercialType = [
-    'office',
-    'commercial',
-    'government',
-    'civic',
-    'retail',
-    'mall',
-    'train_station',
-    'station',
-  ].includes(kind)
-  const sacredType = [
-    'temple',
-    'church',
-    'chapel',
-    'cathedral',
-    'mosque',
-    'pagoda',
-    'shrine',
-    'pavilion',
-  ].includes(kind)
-  const towerType = ['apartments', 'office', 'commercial', 'hotel'].includes(kind) || tall
+  const industrialType = category === 'industrial'
+  const stationType = category === 'station'
+  const sacredType = category === 'temple'
+  const commercialType =
+    category === 'bank' ||
+    category === 'office' ||
+    ['commercial', 'retail', 'mall'].includes(kind)
+  const towerType =
+    category === 'hotel' || ['apartments', 'office', 'commercial'].includes(kind) || tall
 
   let style = 'facade'
   if (/glass|mirror/.test(mat)) style = 'glass'
@@ -152,9 +148,11 @@ export function classifyBuilding(t, h, levels, random) {
   else if (/brick|plaster|stucco|wood|timber|clay/.test(mat)) style = 'facade'
   else if (stationType) style = mid ? 'ribbon' : 'facade'
   else if (industrialType) style = 'industrial'
+  else if (category === 'market' && !mid) style = 'industrial'
+  else if (category === 'hotel' && mid && !tall) style = 'ribbon'
   else if (commercialType)
     style = tall ? (random() < 0.58 ? 'glass' : 'ribbon') : mid ? 'ribbon' : 'facade'
-  else if (tall && ['apartments', 'hotel', 'hospital'].includes(kind))
+  else if (tall && (kind === 'apartments' || category === 'hotel' || category === 'hospital'))
     style = random() < 0.45 ? 'glass' : 'ribbon'
   else if (tall) style = random() < 0.5 ? 'glass' : 'ribbon'
 
@@ -164,13 +162,15 @@ export function classifyBuilding(t, h, levels, random) {
       ? pick(random, stationWalls)
       : style === 'glass'
         ? pick(random, glassTints)
-        : style === 'industrial'
-          ? pick(random, industrialWalls)
-          : style === 'ribbon'
-            ? pick(random, commercialWalls)
-            : sacredType
-              ? pick(random, [0xfff2dc, 0xfbe9c8, 0xf5e2be])
-              : pick(random, walls))
+        : design?.walls
+          ? pick(random, design.walls)
+          : style === 'industrial'
+            ? pick(random, industrialWalls)
+            : style === 'ribbon'
+              ? pick(random, commercialWalls)
+              : sacredType
+                ? pick(random, [0xfff2dc, 0xfbe9c8, 0xf5e2be])
+                : defaultWall(random, generic))
 
   const roofColor =
     parseOsmColor(t['roof:colour']) ??
@@ -178,7 +178,9 @@ export function classifyBuilding(t, h, levels, random) {
       ? pick(random, stationRoofs)
       : sacredType
         ? pick(random, templeRoofs)
-        : style === 'industrial'
+        : design?.roofs && style !== 'glass'
+          ? pick(random, design.roofs)
+          : style === 'industrial'
           ? pick(random, [0x8e9ba8, 0x7d8f9e, 0xa3adb8])
           : style === 'glass'
             ? pick(random, [0x8da6bc, 0x7d9bb2, 0xa8bccb])
@@ -189,11 +191,11 @@ export function classifyBuilding(t, h, levels, random) {
   const rawRoof = (t['roof:shape'] || '').trim().toLowerCase()
   const roofShape =
     rawRoof ||
-    (['temple', 'pagoda', 'church', 'chapel', 'pavilion', 'chalet', 'barn'].includes(kind)
-      ? 'hipped'
-      : kind === 'mosque'
-        ? 'dome'
-        : 'flat')
+    (kind === 'mosque' || (sacredType && t.religion === 'muslim')
+      ? 'dome'
+      : ['chalet', 'barn'].includes(kind) || (sacredType && !['cathedral', 'shrine'].includes(kind))
+        ? 'hipped'
+        : generic.roofShape || 'flat')
 
   const cornice =
     style === 'glass'
@@ -204,7 +206,16 @@ export function classifyBuilding(t, h, levels, random) {
           ? 0xf2eee6
           : 0xfff3dd
 
-  return { style, wall: wallColor, roof: roofColor, cornice, roofShape, tower: towerType, kind }
+  return {
+    style,
+    wall: wallColor,
+    roof: roofColor,
+    cornice,
+    roofShape,
+    tower: towerType,
+    kind,
+    category,
+  }
 }
 
 class Mesh {
@@ -945,10 +956,12 @@ export function scenery({
     if (Math.abs(signedArea) < 3) continue
     if (signedArea < 0) pts.reverse()
     const random = rng(id)
-    const kind = isPart && t['building:part'] !== 'yes' ? t['building:part'] : t.building
-    const tower = ['apartments', 'office', 'commercial', 'hotel'].includes(kind)
-    const estimated =
-      (tower ? 6 : Math.abs(signedArea) > 450 ? 4 : 2) + Math.floor(random() * (tower ? 6 : 3))
+    const estimated = estimateFloors(
+      placeCategory(t),
+      buildingKind(t),
+      Math.abs(signedArea),
+      random,
+    )
     const floors = parseInt(t['building:levels'])
     const height = parseHeight(t.height)
     const h = Math.min(
@@ -997,11 +1010,21 @@ export function scenery({
 
   const signs = []
   const seenSigns = new Set()
-  const isStation = (t) =>
-    ['train_station', 'transportation', 'station', 'halt'].includes(t.building) ||
-    t.railway === 'station' ||
-    t.public_transport === 'station'
-  for (const entry of [...outlines, ...parts.filter((p) => !p.parent || !p.parent.tags.name)]) {
+  const isStation = (t) => placeCategory(t) === 'station'
+  const named = [...outlines, ...parts.filter((p) => !p.parent || !p.parent.tags.name)].filter(
+    (entry) => entry.tags.name || entry.tags['name:en'],
+  )
+  // Mapped names come before added names, and large buildings before small ones.
+  if (named.length > maxSigns)
+    named.sort(
+      (a, b) =>
+        isStation(b.tags) - isStation(a.tags) ||
+        !!a.tags[addedNameTag] - !!b.tags[addedNameTag] ||
+        b.area - a.area ||
+        a.id - b.id,
+    )
+  for (const entry of named) {
+    if (signs.length >= maxSigns) break
     const raw = (entry.tags.name || entry.tags['name:en'] || '').trim()
     if (!raw) continue
     const name = raw.length > 36 ? raw.slice(0, 35).trimEnd() + '…' : raw
@@ -1047,7 +1070,8 @@ export function scenery({
       bz = mz + dx * 0.15
     const boardD = 0.4
     const baseY = top + 0.12
-    const color = station ? 0x155e6b : 0x1e3f7a
+    const kind = signKind(placeCategory(entry.tags))
+    const color = parseInt(signPalette(kind).background.slice(1), 16)
     box(boxes, bx, baseY, bz, boardW, boardH, boardD, color, angle)
     signs.push({
       name,
@@ -1058,7 +1082,7 @@ export function scenery({
       height: boardH,
       depth: boardD,
       angle,
-      kind: station ? 'station' : 'building',
+      kind,
     })
   }
 
@@ -1195,11 +1219,82 @@ export function scenery({
     return false
   }
 
+  // Find the wall that faces the nearest street. Without a street, use the longest wall.
+  function streetWall(path) {
+    let best = null
+    for (let i = 0; i < path.length; i++) {
+      const a = path[i],
+        b = path[(i + 1) % path.length],
+        length = Math.hypot(b.x - a.x, b.z - a.z)
+      if (length < 2.4) continue
+      const ux = (b.x - a.x) / length,
+        uz = (b.z - a.z) / length
+      const wall = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux, uz, ox: uz, oz: -ux, length }
+      let score = 1e6 - length
+      for (const road of streetsAtGrade) {
+        // Skip far roads and roads behind the wall.
+        const mx = (road.a.x + road.b.x) / 2 - wall.x,
+          mz = (road.a.z + road.b.z) / 2 - wall.z
+        if (Math.hypot(mx, mz) > 90) continue
+        const front = Math.max(
+          (road.a.x - wall.x) * wall.ox + (road.a.z - wall.z) * wall.oz,
+          (road.b.x - wall.x) * wall.ox + (road.b.z - wall.z) * wall.oz,
+        )
+        if (front <= 0) continue
+        const d = pointToSegmentDistSq(wall.x, wall.z, road.a, road.b)
+        // Prefer walls that face the street over side walls at the same distance.
+        const facing = Math.abs(ux * (road.b.x - road.a.x) + uz * (road.b.z - road.a.z))
+        const roadLength = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z) || 1
+        score = Math.min(score, Math.sqrt(d) + 12 * (1 - facing / roadLength))
+      }
+      if (!best || score < best.score) best = { ...wall, score }
+    }
+    return best
+  }
+
+  function addFront({ path, h, minH }, category, wallTop) {
+    const design = placeDesigns[category]
+    if (!design?.accent || design.front === 'none' || minH > 0.2 || wallTop < 3.4) return
+    const wall = streetWall(path)
+    if (!wall) return
+    const angle = Math.atan2(wall.uz, wall.ux)
+    const put = (y, out, width, height, depth, color) =>
+      box(
+        boxes,
+        wall.x + wall.ox * out,
+        y,
+        wall.z + wall.oz * out,
+        width,
+        height,
+        depth,
+        color,
+        angle,
+      )
+    const width = Math.min(wall.length * 0.92, 18)
+    if (design.front === 'awning') {
+      put(2.55, 0.6, width, 0.18, 1.2, design.accent)
+      put(2.35, 1.14, width, 0.24, 0.12, 0xfff4e2)
+    } else if (design.front === 'entrance') {
+      const canopy = Math.min(width, 5)
+      put(2.6, 0.7, canopy, 0.24, 1.4, design.accent)
+    }
+    if (design.front === 'awning' || design.front === 'band')
+      put(2.85, 0.12, width, Math.min(0.7, wallTop - 2.9), 0.24, design.accent)
+    if (design.front === 'cross' && wallTop >= 5) {
+      const size = Math.min(2.4, wall.length * 0.5)
+      const y = Math.min(wallTop, h) - 0.7 - size
+      put(y, 0.1, size, size, 0.2, 0xffffff)
+      put(y + size * 0.4, 0.2, size * 0.7, size * 0.2, 0.2, design.accent)
+      put(y + size * 0.15, 0.2, size * 0.2, size * 0.7, 0.2, design.accent)
+    }
+  }
+
   function renderBuilding(entry) {
     const { id, path, x, z, area, h, minH, floors, isPart, parent } = entry
     const pt = parent?.tags || {}
     const t = {
       ...entry.tags,
+      ...inheritPlace(entry.tags, parent?.tags),
       building: entry.tags.building || pt.building,
       'building:colour': entry.tags['building:colour'] || pt['building:colour'],
       'building:material': entry.tags['building:material'] || pt['building:material'],
@@ -1207,13 +1302,6 @@ export function scenery({
     }
     const random = rng(id)
     const levels = Math.max(1, Math.min(80, floors || Math.round(h / 3.4)))
-    const { style, wall, roof, cornice, roofShape, tower, kind } = classifyBuilding(
-      t,
-      h,
-      levels,
-      random,
-    )
-
     let longest = 0,
       angle = 0
     for (let i = 0; i < path.length; i++) {
@@ -1242,6 +1330,19 @@ export function scenery({
       if (v > vMax) vMax = v
     }
     const shortSide = Math.min(uMax - uMin, vMax - vMin)
+    const { style, wall, roof, cornice, roofShape, tower, kind, category } = classifyBuilding(
+      t,
+      h,
+      levels,
+      random,
+      {
+        id,
+        area,
+        levels,
+        frontage: shortSide,
+        aspect: Math.max(uMax - uMin, vMax - vMin) / Math.max(0.1, shortSide),
+      },
+    )
     const explicitRoofH =
       parseHeight(t['roof:height']) ||
       (parseFloat(t['roof:levels']) > 0 ? parseFloat(t['roof:levels']) * 2.8 : 0)
@@ -1329,6 +1430,8 @@ export function scenery({
           )
       }
     }
+
+    if (!openStructure) addFront(entry, category, effectiveWallTop)
 
     if (!slopedRoof) {
       solid.polygon(path, h, roof)

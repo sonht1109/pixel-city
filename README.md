@@ -91,6 +91,8 @@ The importer supports latitudes through ±85° and excludes boxes crossing the a
 
 Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel City draws entrances where the tunnel ends meet surface roads at shared OpenStreetMap nodes. It estimates depth from `layer` using one to three underground levels. A negative layer alone does not identify a road tunnel.
 
+Buildings get a [common design](src/places.js) from their use, such as a hotel, shop, school or temple. Mapped colors, materials, heights and roof shapes always win. In Vietnam and Thailand, the map service also matches nearby places to buildings that have no mapped use. These designs are not real architecture. See the [place enrichment notes](docs/place-enrichment.md).
+
 Ground colors are estimates. For mapped areas, Pixel City uses `surface` and `landcover` first, then tags such as `natural`, `leisure` and `landuse`. For unmapped ground, it estimates how built up the neighborhood is from building footprints and surface roads. Dense city blocks get a warm gray base and open country gets a muted green base. The renderer uses no aerial imagery.
 
 For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.

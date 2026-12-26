@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { classifyBuilding, scenery } from '../src/geometry.js'
+import { placeName } from '../src/map.js'
+import {
+  estimateFloors,
+  genericDesign,
+  inheritPlace,
+  placeCategory,
+  signPalette,
+} from '../src/places.js'
+
+const rect = (cx, cz, w, d) => [
+  { x: cx - w / 2, z: cz - d / 2 },
+  { x: cx + w / 2, z: cz - d / 2 },
+  { x: cx + w / 2, z: cz + d / 2 },
+  { x: cx - w / 2, z: cz + d / 2 },
+]
+const shape = (id, tags, x = 0, z = 0, w = 12, d = 10) => ({
+  id,
+  x,
+  z,
+  path: rect(x, z, w, d),
+  tags: { height: '10', ...tags },
+})
+const boxesOf = (color, { boxes }) => {
+  const found = []
+  for (let i = 0; i < boxes.length; i += 8)
+    if (boxes[i + 7] === color) found.push([...boxes.subarray(i, i + 8)])
+  return found
+}
+
+test('mapped and merged tags resolve to one building category', () => {
+  const cases = [
+    [{ building: 'transportation' }, 'station'],
+    [{ building: 'yes', amenity: 'place_of_worship' }, 'temple'],
+    [{ building: 'yes', amenity: 'cafe', 'pixel:place': 'food' }, 'food'],
+    [{ building: 'yes', tourism: 'guest_house' }, 'hotel'],
+    [{ building: 'yes', healthcare: 'clinic' }, 'hospital'],
+    [{ building: 'hospital', amenity: 'cafe' }, 'hospital'],
+    [{ building: 'commercial', shop: 'books' }, 'shop'],
+    [{ building: 'commercial' }, 'office'],
+    [{ building: 'yes', shop: 'vacant' }, 'generic'],
+    [{ building: 'warehouse' }, 'industrial'],
+    [{ building: 'house' }, 'residential'],
+    [{ building: 'yes', amenity: 'parking' }, 'generic'],
+    [{}, 'generic'],
+  ]
+  for (const [tags, expected] of cases) assert.equal(placeCategory(tags), expected)
+  assert.deepEqual(inheritPlace({ 'building:part': 'yes' }, { shop: 'gift', name: 'A' }), {
+    shop: 'gift',
+  })
+  assert.deepEqual(inheritPlace({ amenity: 'bank' }, { shop: 'gift' }), {})
+})
+
+test('category colors yield to mapped colors, materials and roof shapes', () => {
+  const at = (tags) => classifyBuilding({ building: 'yes', ...tags }, 10, 3, () => 0)
+  assert.equal(at({ amenity: 'hospital' }).wall, 0xf8fbfb)
+  assert.equal(at({ amenity: 'hospital', 'building:colour': '#8ec7e8' }).wall, 0x8ec7e8)
+  assert.equal(at({ amenity: 'marketplace' }).style, 'industrial')
+  assert.equal(at({ amenity: 'marketplace', 'building:material': 'brick' }).style, 'facade')
+  assert.equal(at({ amenity: 'place_of_worship' }).roofShape, 'hipped')
+  assert.equal(at({ amenity: 'place_of_worship', religion: 'muslim' }).roofShape, 'dome')
+  assert.equal(at({ amenity: 'place_of_worship', 'roof:shape': 'flat' }).roofShape, 'flat')
+})
+
+test('unknown buildings vary by footprint and stay the same across rebuilds', () => {
+  const tube = { area: 70, aspect: 4, frontage: 4, levels: 4 }
+  const cottage = { area: 80, aspect: 1.1, frontage: 8, levels: 2 }
+  const ids = Array.from({ length: 200 }, (_, i) => i + 1)
+  assert.ok(new Set(ids.map((id) => genericDesign(tube, id).wall)).size > 3)
+  const roofs = ids.map((id) => genericDesign(cottage, id).roofShape)
+  assert.deepEqual(new Set(roofs), new Set(['hipped', 'gabled', undefined]))
+  assert.deepEqual(
+    roofs,
+    ids.map((id) => genericDesign(cottage, id).roofShape),
+  )
+  // A wall variation must not change the roof color.
+  const roof = (footprint) => {
+    const draws = [0, 0.9]
+    return classifyBuilding({ building: 'yes' }, 13, 4, () => draws.shift(), footprint).roof
+  }
+  assert.equal(roof({ id: 1, ...tube }), roof())
+  assert.equal(
+    estimateFloors('hotel', 'yes', 80, () => 0.99),
+    7,
+  )
+  assert.equal(
+    estimateFloors('hotel', 'yes', 900, () => 0.99),
+    11,
+  )
+  assert.deepEqual(genericDesign({ area: 900, aspect: 1.2, frontage: 28, levels: 4 }, 5), {})
+})
+
+test('a shop awning hangs outside the wall that faces the street', () => {
+  const road = (z) => ({
+    a: { x: -40, z },
+    b: { x: 40, z },
+    base: 6,
+    width: 6,
+    level: 0,
+    length: 80,
+  })
+  for (const z of [-12, 12]) {
+    const nearby = [road(z)]
+    const shop = scenery({
+      shapes: [shape(1, { building: 'yes', shop: 'gift' })],
+      trees: [],
+      nearby,
+    })
+    const awnings = boxesOf(0x2f9d8f, shop)
+    assert.equal(awnings.length, 2)
+    for (const [x, , bz] of awnings) {
+      assert.ok(Math.abs(x) < 0.01)
+      assert.ok(bz * Math.sign(z) > 5 && bz * Math.sign(z) < 6.5)
+    }
+  }
+  const plain = scenery({ shapes: [shape(1, { building: 'yes' })], trees: [] })
+  assert.equal(boxesOf(0x2f9d8f, plain).length, 0)
+  const canopy = scenery({ shapes: [shape(1, { building: 'roof', amenity: 'fuel' })], trees: [] })
+  assert.equal(boxesOf(0x2f8f57, canopy).length, 0)
+})
+
+test('a dense tile keeps stations and mapped names within the sign limit', () => {
+  const shapes = Array.from({ length: 80 }, (_, i) =>
+    shape(i + 1, { building: 'yes', shop: 'gift', name: 'Shop ' + i, 'pixel:name': 'osm' }, i * 20),
+  )
+  shapes.push(shape(900, { building: 'yes', name: 'Mapped' }, 1700))
+  shapes.push(shape(901, { building: 'train_station', name: 'Ga' }, 1800))
+  const { signs, buildings } = scenery({ shapes, trees: [] })
+  assert.equal(buildings.length, 82)
+  assert.equal(signs.length, 48)
+  assert.deepEqual(
+    signs.slice(0, 3).map((s) => [s.name, s.kind]),
+    [
+      ['Ga', 'station'],
+      ['Mapped', 'building'],
+      ['Shop 0', 'shop'],
+    ],
+  )
+  assert.notEqual(signPalette('shop').background, signPalette('building').background)
+})
+
+test('an added business name does not name the neighborhood', () => {
+  const region = { lat: 0, lon: 0, dx: 111320, x: 0, z: 0 }
+  const nodes = { 1: [0, 0], 2: [0, 0.0001], 3: [0.0001, 0] }
+  const cafe = { building: 'yes', name: 'Cafe', 'pixel:name': 'osm' }
+  const ways = [
+    [1, [1, 2, 3, 1], cafe],
+    [2, [1, 2], { highway: 'residential', name: 'Main Street' }],
+  ]
+  assert.equal(placeName({ nodes, ways }, region), 'Main Street')
+  delete cafe['pixel:name']
+  assert.equal(placeName({ nodes, ways }, region), 'Cafe')
+})
