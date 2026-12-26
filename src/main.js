@@ -1,3 +1,4 @@
+import '@fontsource/vt323/400.css'
 import './style.css'
 import {
   createIcons,

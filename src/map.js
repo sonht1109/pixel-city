@@ -15,7 +15,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 15
+export const generator = 19
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -103,7 +103,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -223,7 +223,14 @@ export function decode(elements) {
     lakes = []
   for (const e of elements) {
     const tags = e.tags || {}
-    if (e.type === 'node') nodes[e.id] = [e.lat, e.lon, tags.highway || tags.natural]
+    if (e.type === 'node')
+      nodes[e.id] = [
+        e.lat,
+        e.lon,
+        tags.highway ||
+          tags.natural ||
+          (tags.railway === 'station' || tags.railway === 'halt' ? 'station' : undefined),
+      ]
     if (e.type === 'way') wayNodes.set(e.id, e.nodes)
     if (e.type === 'relation' && tags.type === 'multipolygon' && tags.natural === 'water')
       lakes.push(e)
@@ -286,11 +293,28 @@ const waterwayWidths = {
   ditch: 2.2,
 }
 export function bridgeLevel(tags) {
-  if (!tags?.highway) return { bridge: false, level: 0 }
+  if (!tags?.highway && !tags?.railway) return { bridge: false, level: 0 }
   const bridge = !!(tags.bridge && tags.bridge !== 'no')
   const parsedLayer = Math.round(parseFloat(tags.layer) || 0)
   const level = Math.min(3, Math.max(bridge ? 1 : 0, parsedLayer))
   return { bridge, level }
+}
+const railTypes = new Set(['rail', 'subway', 'light_rail', 'tram', 'monorail', 'narrow_gauge', 'funicular'])
+export function railInfo(tags) {
+  const tracks = Math.min(2, Math.max(1, parseInt(tags?.tracks) || (tags?.railway === 'subway' ? 2 : 1)))
+  return {
+    one: false,
+    reverse: false,
+    modes: 0,
+    walk: false,
+    highway: false,
+    width: tracks > 1 ? 8.2 : 4.4,
+    lanes: 1,
+    major: false,
+    base: 0,
+    rail: true,
+    tracks,
+  }
 }
 export function waterwayWidth(tags) {
   const parsed = parseFloat(tags?.width)
@@ -432,6 +456,7 @@ export function splitMap(data, region, missing) {
         ground: [],
         approaches,
         nearby: [],
+        stations: [],
       },
     ]),
   )
@@ -461,6 +486,7 @@ export function splitMap(data, region, missing) {
     const p = { id: Number(id), x, z, tag }
     points.set(p.id, p)
     if (tag === 'tree') bucket(x, z)?.trees.push(p)
+    else if (tag === 'station') bucket(x, z)?.stations.push(p)
   }
   for (const turn of data.turns) {
     const via = points.get(turn[1])
@@ -497,6 +523,7 @@ export function splitMap(data, region, missing) {
     const isPart = !!(tags['building:part'] && tags['building:part'] !== 'no')
     const isBuilding = !!(tags.building && tags.building !== 'no')
     const building = isBuilding || isPart
+    const railWay = railTypes.has(tags.railway) && !tags.highway
     const tunnel = tags.tunnel === 'yes'
     if (tunnel && (!tags.highway || tags.area === 'yes' || building)) continue
     if (building ? tags.location === 'underground' : !tunnel && +tags.layer < 0) continue
@@ -558,7 +585,7 @@ export function splitMap(data, region, missing) {
       }
       continue
     }
-    if (!tags.highway && !tags.waterway) continue
+    if (!tags.highway && !tags.waterway && !railWay) continue
     if (['proposed', 'construction', 'elevator', 'platform'].includes(tags.highway)) continue
     const water = !!tags.waterway && !tags.highway
     const road = water
@@ -571,7 +598,9 @@ export function splitMap(data, region, missing) {
           major: false,
           base: 0,
         }
-      : roadInfo(tags)
+      : railWay
+        ? railInfo(tags)
+        : roadInfo(tags)
     if (tunnel && !road.base) continue
     const { bridge, level } = tunnel
       ? {
@@ -722,7 +751,7 @@ export function splitMap(data, region, missing) {
         owner?.roads.push(segment)
         // Include neighboring roads and waterways for junctions and tree
         // placement even when the segment's owner is already cached.
-        if ((road.base || water) && !tunnel) {
+        if ((road.base || water || road.rail) && !tunnel) {
           // A 75 m segment can extend 37.5 m beyond its midpoint's tile.
           const pad = chunkMargin
           const minI = Math.floor((Math.min(prev.x, next.x) - pad) / size)

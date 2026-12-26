@@ -22,6 +22,8 @@ const glassTints = [0xdbeff9, 0xd0e6f3, 0xdfebf2, 0xcceae6, 0xe6f1f7]
 const commercialWalls = [0xf7f1e6, 0xeee8dd, 0xe6ebf0, 0xf4e8d6, 0xe0e5ec, 0xf9f5eb]
 const industrialWalls = [0xe4e8ec, 0xdbe1e8, 0xedeae2, 0xd6dfe7]
 const templeRoofs = [0xe86b42, 0xdc5d3a, 0xe8aa48, 0x4ba38c]
+const stationRoofs = [0x3f8799, 0x347b8e, 0x4b97a8]
+const stationWalls = [0xe9f1f2, 0xdfeaed, 0xf2f5f4]
 const greens = [0x74c958, 0x98d84f, 0x4fbc72, 0x6ac765, 0xafda52, 0x43b578]
 const pick = (r, list) => list[Math.floor(r() * list.length)]
 
@@ -117,6 +119,10 @@ export function classifyBuilding(t, h, levels, random) {
     'service',
     'silo',
   ].includes(kind)
+  const stationType =
+    ['train_station', 'transportation', 'station', 'halt'].includes(kind) ||
+    t.railway === 'station' ||
+    t.public_transport === 'station'
   const commercialType = [
     'office',
     'commercial',
@@ -144,6 +150,7 @@ export function classifyBuilding(t, h, levels, random) {
   else if (/metal|steel|alumin|tin|corrugat/.test(mat)) style = tall ? 'glass' : 'industrial'
   else if (/concrete|stone|limestone|marble|granite|sandstone|cement/.test(mat)) style = 'ribbon'
   else if (/brick|plaster|stucco|wood|timber|clay/.test(mat)) style = 'facade'
+  else if (stationType) style = mid ? 'ribbon' : 'facade'
   else if (industrialType) style = 'industrial'
   else if (commercialType)
     style = tall ? (random() < 0.58 ? 'glass' : 'ribbon') : mid ? 'ribbon' : 'facade'
@@ -153,27 +160,31 @@ export function classifyBuilding(t, h, levels, random) {
 
   const wallColor =
     parseOsmColor(t['building:colour']) ??
-    (style === 'glass'
-      ? pick(random, glassTints)
-      : style === 'industrial'
-        ? pick(random, industrialWalls)
-        : style === 'ribbon'
-          ? pick(random, commercialWalls)
-          : sacredType
-            ? pick(random, [0xfff2dc, 0xfbe9c8, 0xf5e2be])
-            : pick(random, walls))
+    (stationType
+      ? pick(random, stationWalls)
+      : style === 'glass'
+        ? pick(random, glassTints)
+        : style === 'industrial'
+          ? pick(random, industrialWalls)
+          : style === 'ribbon'
+            ? pick(random, commercialWalls)
+            : sacredType
+              ? pick(random, [0xfff2dc, 0xfbe9c8, 0xf5e2be])
+              : pick(random, walls))
 
   const roofColor =
     parseOsmColor(t['roof:colour']) ??
-    (sacredType
-      ? pick(random, templeRoofs)
-      : style === 'industrial'
-        ? pick(random, [0x8e9ba8, 0x7d8f9e, 0xa3adb8])
-        : style === 'glass'
-          ? pick(random, [0x8da6bc, 0x7d9bb2, 0xa8bccb])
-          : towerType
-            ? pick(random, [0xabbdcc, 0x88bdc2, 0xe5d8c7])
-            : pick(random, roofs))
+    (stationType
+      ? pick(random, stationRoofs)
+      : sacredType
+        ? pick(random, templeRoofs)
+        : style === 'industrial'
+          ? pick(random, [0x8e9ba8, 0x7d8f9e, 0xa3adb8])
+          : style === 'glass'
+            ? pick(random, [0x8da6bc, 0x7d9bb2, 0xa8bccb])
+            : towerType
+              ? pick(random, [0xabbdcc, 0x88bdc2, 0xe5d8c7])
+              : pick(random, roofs))
 
   const rawRoof = (t['roof:shape'] || '').trim().toLowerCase()
   const roofShape =
@@ -483,7 +494,7 @@ export function streets(
   const mesh = new Mesh(),
     boxes = []
   const joints = streetJoints(nearby)
-  const clearances = nearby.filter(isBridgeSegment).concat(approaches)
+  const clearances = nearby.filter((r) => isBridgeSegment(r) || r.rail).concat(approaches)
   const lowerRoads = nearby.filter((r) => !r.water && r.base > 0 && !r.level && !isBridgeSegment(r))
   const placedPiers = []
 
@@ -556,6 +567,98 @@ export function streets(
     const yB = baseY + (seg.yB ?? (level || 0) * levelHeight)
     const yAt = (dist) => yA + ((yB - yA) * dist) / len
 
+    if (seg.rail) {
+      const tracks = seg.tracks || 1
+      const deckW = elevatedSeg ? width + 1.4 : width
+      const thickness = 0.95
+      if (elevatedSeg) {
+        const botA = yA - thickness <= 0.85 ? 0.04 : yA - thickness
+        const botB = yB - thickness <= 0.85 ? 0.04 : yB - thickness
+        mesh.prism(
+          a,
+          b,
+          dx,
+          dz,
+          0,
+          deckW,
+          yA,
+          yB,
+          botA,
+          botB,
+          0xdfe4e7,
+          0xbcc4cd,
+          0x7c8591,
+        )
+        if (Math.abs(yB - yA) < 0.05) {
+          deckJoint(a, deckW, yA, botA, 0xdfe4e7, 0xbcc4cd)
+          deckJoint(b, deckW, yB, botB, 0xdfe4e7, 0xbcc4cd)
+        }
+        const parapetW = 0.34,
+          parapetH = 0.62,
+          parapetOff = deckW / 2 - parapetW / 2
+        for (const side of [-1, 1]) {
+          mesh.prism(
+            a,
+            b,
+            dx,
+            dz,
+            side * parapetOff,
+            parapetW,
+            yA + parapetH,
+            yB + parapetH,
+            yA,
+            yB,
+            0xeef0ed,
+            0xd1d6db,
+          )
+        }
+        for (let j = 4; j < len - 2; j += 27) {
+          const py = yAt(j)
+          if (py < 1) continue
+          const px = a.x + dx * j,
+            pz = a.z + dz * j
+          const poleOff = deckW / 2 - 0.22
+          box(boxes, px - dz * poleOff, py, pz + dx * poleOff, 0.22, 4.4, 0.22, 0x98a3ae, angle)
+          box(boxes, px, py + 4.25, pz, 0.12, 0.14, deckW, 0x98a3ae, angle)
+        }
+        if (len >= 12) {
+          const start = len < 26 ? len * 0.5 : 13
+          for (let j = start; j <= len - 4; j += 26) {
+            const py = yAt(j)
+            addPier(a.x + dx * j, a.z + dz * j, dx, dz, angle, deckW, py - thickness, true, way)
+          }
+        } else if (Math.abs(yB - yA) < 0.05) {
+          addPier((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, angle, deckW, yA - thickness, true, way)
+        }
+      }
+      const ballastW = elevatedSeg ? deckW - 0.9 : width
+      mesh.slopedStrip(a, b, dx, dz, yA + 0.012, yB + 0.012, 0, ballastW, 0x92979c)
+      for (let j = 0.6; j < len; j += 3.2) {
+        const s1 = Math.min(len, j + 0.32)
+        const p0 = { x: a.x + dx * j, z: a.z + dz * j }
+        const p1 = { x: a.x + dx * s1, z: a.z + dz * s1 }
+        mesh.slopedStrip(
+          p0,
+          p1,
+          dx,
+          dz,
+          yAt(j) + 0.024,
+          yAt(s1) + 0.024,
+          0,
+          ballastW - 0.5,
+          0x6d655c,
+        )
+      }
+      const centers = tracks > 1 ? [-1.65, 1.65] : [0]
+      for (const center of centers)
+        for (const side of [-1, 1]) {
+          const shift = center + side * 0.72
+          mesh.slopedStrip(a, b, dx, dz, yA + 0.045, yB + 0.045, shift, 0.16, 0x3f4854)
+        }
+      if (elevatedSeg)
+        mesh.slopedStrip(a, b, dx, dz, yA + 4.32, yB + 4.32, 0, 0.06, 0x4d5864)
+      continue
+    }
     if (!base) {
       if (water || !elevatedSeg) {
         ribbon(a, b, dx, dz, yA, yB, len, width, water ? 0x60c8e8 : 0xefe3ce)
@@ -765,6 +868,7 @@ export function scenery({
   ground = [],
   approaches = [],
   nearby = roads,
+  stations = [],
 }) {
   const solid = new Mesh(),
     facades = {
@@ -789,7 +893,7 @@ export function scenery({
   }
   for (const polygon of water) fill(polygon, waterGround.y, waterGround.color)
   for (const { polygon, style } of ground) fill(polygon, style.y, style.color)
-  const clearances = roads.filter(isBridgeSegment).concat(approaches)
+  const clearances = roads.filter((r) => isBridgeSegment(r) || r.rail).concat(approaches)
   const streetsAtGrade = nearby.filter((r) => r.base && !r.level && !isBridgeSegment(r))
   const wet = waterTest(water, nearby, shores)
   for (const p of trees) {
@@ -889,6 +993,81 @@ export function scenery({
       if (part.h > parent.maxH) parent.maxH = part.h
       part.parent = parent
     }
+  }
+
+  const signs = []
+  const seenSigns = new Set()
+  const isStation = (t) =>
+    ['train_station', 'transportation', 'station', 'halt'].includes(t.building) ||
+    t.railway === 'station' ||
+    t.public_transport === 'station'
+  for (const entry of [...outlines, ...parts.filter((p) => !p.parent || !p.parent.tags.name)]) {
+    const raw = (entry.tags.name || entry.tags['name:en'] || '').trim()
+    if (!raw) continue
+    const name = raw.length > 36 ? raw.slice(0, 35).trimEnd() + '…' : raw
+    const station = isStation(entry.tags)
+    if (entry.area < 30 && !station) continue
+    let longest = 0,
+      angle = 0,
+      mx = entry.x,
+      mz = entry.z,
+      bestScore = -Infinity
+    for (let i = 0; i < entry.path.length; i++) {
+      const a = entry.path[i],
+        b = entry.path[(i + 1) % entry.path.length],
+        dx = b.x - a.x,
+        dz = b.z - a.z,
+        len = Math.hypot(dx, dz)
+      if (len < 0.5) continue
+      // Prefer the roof edge facing the default camera so text is readable.
+      const ox = dz / len,
+        oz = -dx / len
+      const score = (ox * -0.581 + oz * 0.814) * Math.min(1, len / 6)
+      if (score > bestScore) {
+        bestScore = score
+        longest = len
+        angle = Math.atan2(dz, dx)
+        mx = (a.x + b.x) / 2
+        mz = (a.z + b.z) / 2
+      }
+    }
+    const key = [name, Math.round(mx), Math.round(mz)].join('|')
+    if (seenSigns.has(key)) continue
+    seenSigns.add(key)
+    const top = entry.maxH
+    const boardH = Math.max(2.0, Math.min(3.4, top * 0.15))
+    const boardW = Math.min(
+      12,
+      Math.max(2.8, boardH * (name.length * 0.3 + 0.8)),
+      Math.max(2.2, longest * 0.85),
+    )
+    const dx = Math.cos(angle),
+      dz = Math.sin(angle)
+    const bx = mx - dz * 0.15,
+      bz = mz + dx * 0.15
+    const boardD = 0.4
+    const baseY = top + 0.12
+    const color = station ? 0x155e6b : 0x1e3f7a
+    box(boxes, bx, baseY, bz, boardW, boardH, boardD, color, angle)
+    signs.push({
+      name,
+      x: bx,
+      y: baseY,
+      z: bz,
+      width: boardW,
+      height: boardH,
+      depth: boardD,
+      angle,
+      kind: station ? 'station' : 'building',
+    })
+  }
+
+  for (const p of stations) {
+    if (outlines.some((o) => o.h > 2.5 && inside(p.x, p.z, o.path))) continue
+    box(boxes, p.x, 0, p.z, 0.3, 4.2, 0.3, 0x5c6a77)
+    box(boxes, p.x, 0.45, p.z, 0.5, 0.25, 0.5, 0x8f99a3)
+    box(boxes, p.x, 4, p.z, 2.6, 0.95, 0.32, 0x2f7d8c)
+    box(boxes, p.x, 4.95, p.z, 2.8, 0.16, 0.42, 0xf1f5f5)
   }
 
   function addRoof(path, cx, cz, wallTop, h, roofShape, angle, across, roof, wall) {
@@ -1195,6 +1374,7 @@ export function scenery({
     industrial: facades.industrial.pack(),
     boxes: new Float32Array(boxes),
     buildings,
+    signs,
     footprint,
   }
 }

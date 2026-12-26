@@ -249,11 +249,115 @@ export function cameraBounds(w, h, scale, pitch, angle) {
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
+const signPalette = {
+  station: { background: '#155e6b', edge: '#dff1ef' },
+  building: { background: '#1e3f7a', edge: '#e8eef8' },
+}
+
+function signAtlas(signs) {
+  const pad = 4,
+    height = 64
+  let maxWidth = 1,
+    y = pad
+  const rows = signs.map((sign) => {
+    const width = Math.max(64, Math.round(height * (sign.width / sign.height)))
+    maxWidth = Math.max(maxWidth, width + pad * 2)
+    const row = { sign, width, height, y }
+    y += height + pad
+    return row
+  })
+  return { rows, width: maxWidth, height: y }
+}
+
+function makeSignTexture(signs, maxAnisotropy) {
+  const layout = signAtlas(signs)
+  const canvas = document.createElement('canvas')
+  canvas.width = layout.width
+  canvas.height = layout.height
+  const ctx = canvas.getContext('2d')
+  for (const row of layout.rows) {
+    const { sign, width, height, y } = row
+    const palette = signPalette[sign.kind] || signPalette.building
+    ctx.fillStyle = palette.background
+    ctx.fillRect(0, y, width, height)
+    ctx.fillStyle = palette.edge
+    ctx.fillRect(0, y, width, 2)
+    ctx.fillRect(0, y + height - 2, width, 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    let size = Math.round(height * 0.8)
+    ctx.font = `${size}px VT323, monospace`
+    while (size > 14 && ctx.measureText(sign.name).width > width - 12) {
+      size -= 2
+      ctx.font = `${size}px VT323, monospace`
+    }
+    ctx.fillText(sign.name, width / 2, y + height / 2 + 2)
+  }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping
+  texture.magFilter = T.NearestFilter
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.anisotropy = Math.min(8, maxAnisotropy)
+  texture.needsUpdate = true
+  return { texture, layout }
+}
+
+function signGeometry(signs, layout) {
+  const positions = [],
+    uvs = [],
+    indices = []
+  for (let i = 0; i < signs.length; i++) {
+    const sign = signs[i],
+      row = layout.rows[i],
+      dx = Math.cos(sign.angle),
+      dz = Math.sin(sign.angle),
+      ox = dz,
+      oz = -dx,
+      off = sign.depth / 2 + 0.02,
+      w = sign.width / 2,
+      h = sign.height / 2,
+      cy = sign.y + h,
+      x = sign.x + ox * off,
+      z = sign.z + oz * off
+    const u0 = 0,
+      u1 = row.width / layout.width,
+      vTop = 1 - row.y / layout.height,
+      vBottom = 1 - (row.y + row.height) / layout.height
+    const back = -sign.depth / 2 - 0.02
+    const bx = sign.x + ox * back,
+      bz = sign.z + oz * back
+    const faces = [
+      [x + dx * w, z + dz * w, x - dx * w, z - dz * w],
+      [bx - dx * w, bz - dz * w, bx + dx * w, bz + dz * w],
+    ]
+    for (const [lx, lz, rx, rz] of faces) {
+      const base = positions.length / 3
+      positions.push(
+        lx, cy - h, lz,
+        rx, cy - h, rz,
+        rx, cy + h, rz,
+        lx, cy + h, lz,
+      )
+      uvs.push(u0, vBottom, u1, vBottom, u1, vTop, u0, vTop)
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(positions), 3))
+  geometry.setAttribute('uv', new T.BufferAttribute(new Float32Array(uvs), 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 export class View {
   constructor(canvas) {
     this.canvas = canvas
     this.quality = 'high'
     this.orbitMode = false
+    this.signGroups = new Map()
     this.scene = new T.Scene()
     this.scene.background = new T.Color(0xb5da91)
     this.render = new T.WebGLRenderer({
@@ -270,6 +374,21 @@ export class View {
     this.render.shadowMap.needsUpdate = true
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 2800)
     const maxAnisotropy = this.render.capabilities.getMaxAnisotropy?.() || 4
+    this.maxAnisotropy = maxAnisotropy
+    if (document.fonts?.load) {
+      document.fonts
+        .load('48px VT323')
+        .then(() => {
+          for (const group of this.signGroups.values()) {
+            const old = group.material.map
+            group.material.map = makeSignTexture(group.signs, this.maxAnisotropy).texture
+            group.material.needsUpdate = true
+            old?.dispose()
+          }
+          this.dirty = true
+        })
+        .catch(() => {})
+    }
     this.flat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.03 })
     this.facade = new T.MeshStandardMaterial({
       vertexColors: true,
@@ -559,6 +678,11 @@ export class View {
   }
 
   remove(key) {
+    const signs = this.signGroups.get(key)
+    if (signs) {
+      signs.material.map?.dispose()
+      this.signGroups.delete(key)
+    }
     const group = this.batches.get(key)
     if (!group) return
     this.scene.remove(group)
@@ -594,6 +718,13 @@ export class View {
     }
     this.scene.add(group)
     this.batches.set(key, group)
+    if (data.signs?.length) {
+      const { texture, layout } = makeSignTexture(data.signs, this.maxAnisotropy)
+      const material = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide, toneMapped: false })
+      const mesh = new T.Mesh(signGeometry(data.signs, layout), material)
+      group.add(mesh)
+      this.signGroups.set(key, { signs: data.signs, material })
+    }
     this.dirty = true
   }
 

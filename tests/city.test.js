@@ -120,6 +120,11 @@ test('bridges, viaducts, layers, ramps, waterway widths and 3D bridge geometry w
   })
   assert.deepEqual(bridgeLevel({ highway: 'cycleway', layer: '1' }), { bridge: false, level: 1 })
   assert.deepEqual(bridgeLevel({ highway: 'primary', bridge: 'no' }), { bridge: false, level: 0 })
+  assert.deepEqual(bridgeLevel({ railway: 'subway', bridge: 'viaduct', layer: '2' }), {
+    bridge: true,
+    level: 2,
+  })
+  assert.deepEqual(bridgeLevel({ railway: 'rail', layer: '2' }), { bridge: false, level: 2 })
   assert.equal(waterwayWidth({ waterway: 'river' }), 28)
   assert.equal(waterwayWidth({ waterway: 'canal', width: '16' }), 16)
 
@@ -164,6 +169,73 @@ test('bridges, viaducts, layers, ramps, waterway widths and 3D bridge geometry w
   assert.ok(built.boxes.length > 0)
 })
 
+test('elevated railway viaducts render tracks without joining the road graph', () => {
+  const data = {
+    nodes: { 1: [0, 0], 2: [0, 0.001], 3: [0, 0.002], 4: [0.0001, 0.0005, 'station'] },
+    ways: [
+      [
+        20,
+        [1, 2, 3],
+        { railway: 'subway', bridge: 'viaduct', layer: '2', tracks: '2', name: 'Metro Line 2A' },
+      ],
+    ],
+    turns: [],
+  }
+  const region = area({ lat: 0, lon: 0 })
+  const parts = [...splitMap(data, region, region.tiles).values()]
+  const segments = parts.flatMap((t) => t.roads)
+  assert.ok(segments.length >= 2)
+  assert.ok(segments.every((r) => r.rail && r.level === 2 && r.yA === 2 * levelHeight))
+  const stationPart = parts.find((t) => t.stations.length)
+  assert.ok(stationPart)
+  assert.ok(scenery(stationPart).boxes.length > 0)
+  assert.equal(graph(segments).length, 0)
+  const built = streets(segments)
+  let maxY = 0
+  for (let i = 1; i < built.surface.positions.length; i += 3)
+    if (built.surface.positions[i] > maxY) maxY = built.surface.positions[i]
+  assert.ok(maxY > 2 * levelHeight + 1)
+  assert.ok(built.boxes.length > 0)
+})
+
+test('named buildings and stations get a roof signboard', () => {
+  const rect = [
+    { x: -15, z: -10 },
+    { x: 15, z: -10 },
+    { x: 15, z: 10 },
+    { x: -15, z: 10 },
+  ]
+  const out = scenery({
+    trees: [],
+    shapes: [
+      {
+        id: 1,
+        x: 0,
+        z: 0,
+        path: rect,
+        tags: { building: 'transportation', name: 'Ga La Thành', height: '18' },
+      },
+      {
+        id: 2,
+        x: 80,
+        z: 0,
+        path: rect.map((p) => ({ x: p.x + 80, z: p.z })),
+        tags: { building: 'office', name: 'Tower' },
+      },
+    ],
+  })
+  assert.equal(out.signs.length, 2)
+  assert.deepEqual(
+    out.signs.map((s) => [s.name, s.kind]),
+    [
+      ['Ga La Thành', 'station'],
+      ['Tower', 'building'],
+    ],
+  )
+  assert.ok(out.signs.every((s) => s.width > 2 && s.height >= 1.8 && s.depth > 0.2))
+  assert.ok(out.boxes.length >= 2 * 8 * 4)
+})
+
 test('OSM 3D building parts, roof shapes, colors and facade styles render cleanly', () => {
   assert.equal(parseOsmColor('white'), 0xf7f5ef)
   assert.equal(parseOsmColor('#4b6e94'), 0x4b6e94)
@@ -182,6 +254,9 @@ test('OSM 3D building parts, roof shapes, colors and facade styles render cleanl
   assert.equal(glassStyle.wall, 0x8ec7e8)
   assert.equal(classifyBuilding({ building: 'warehouse' }, 10, 2, () => 0.5).style, 'industrial')
   assert.equal(classifyBuilding({ building: 'temple' }, 12, 3, () => 0.5).roofShape, 'hipped')
+  const station = classifyBuilding({ building: 'transportation' }, 22, 3, () => 0.5)
+  assert.equal(station.style, 'ribbon')
+  assert.equal(station.roof, 0x347b8e)
 
   const rect = (cx, cz, w, d) => [
     { x: cx - w / 2, z: cz - d / 2 },
@@ -380,6 +455,7 @@ test('a shift reuses 12 tiles, generator changes force misses, eviction keeps re
 test('provider records keep node links, signal tags and via-node rules, sparse results stay empty', () => {
   const data = decode([
     { type: 'node', id: 1, lat: 2, lon: 3, tags: { highway: 'traffic_signals' } },
+    { type: 'node', id: 2, lat: 2.001, lon: 3.001, tags: { railway: 'station', name: 'Central' } },
     { type: 'way', id: 8, nodes: [4, 1], tags: { highway: 'primary' } },
     {
       type: 'relation',
@@ -392,6 +468,7 @@ test('provider records keep node links, signal tags and via-node rules, sparse r
     },
   ])
   assert.deepEqual(data.nodes[1], [2, 3, 'traffic_signals'])
+  assert.deepEqual(data.nodes[2], [2.001, 3.001, 'station'])
   assert.deepEqual(data.ways[0][1], [4, 1])
   assert.deepEqual(data.turns, [[8, 1, 9, 'only_straight_on']])
   const region = area({ lat: 31, lon: -86 })

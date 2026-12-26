@@ -20,12 +20,12 @@ lat, lon = centers[city]
 dx = 111320 * math.cos(math.radians(lat))
 node_bounds = (extent / 111320, extent / dx) if pack else (.009, .009)
 first_bounds = ((extent + 5500) / 111320, (extent + 5500) / dx) if pack else (.06, .06)
-fields = set('highway name name:en lanes lanes:forward lanes:backward turn:lanes turn:lanes:forward turn:lanes:backward maxspeed maxspeed:forward maxspeed:backward width oneway junction motor_vehicle vehicle access motorcar motorcycle bridge layer tunnel building building:part building:levels building:min_level building:colour building:material height min_height roof:shape roof:height roof:levels roof:colour roof:material roof:orientation natural leisure landuse landcover place waterway amenity surface area'.split())
+fields = set('highway name name:en lanes lanes:forward lanes:backward turn:lanes turn:lanes:forward turn:lanes:backward maxspeed maxspeed:forward maxspeed:backward width oneway junction motor_vehicle vehicle access motorcar motorcycle bridge layer tunnel building building:part building:levels building:min_level building:colour building:material height min_height roof:shape roof:height roof:levels roof:colour roof:material roof:orientation natural leisure landuse landcover place waterway amenity surface area railway public_transport station subway tracks service usage'.split())
 nodes, ways, turns = {}, [], []
 reader = (osm.FileProcessor(source)
           .with_locations('sparse_file_array' if pack else 'flex_mem')
           .with_areas(osm.filter.TagFilter(('natural', 'water')))
-          .with_filter(osm.filter.KeyFilter('highway','building','building:part','leisure','natural','landuse','landcover','place','surface','waterway','restriction','amenity')))
+          .with_filter(osm.filter.KeyFilter('highway','railway','public_transport','building','building:part','leisure','natural','landuse','landcover','place','surface','waterway','restriction','amenity')))
 date = reader.header.get('osmosis_replication_timestamp')
 for item in reader:
     if item.is_node():
@@ -43,7 +43,7 @@ for item in reader:
         tags = {k:v for k,v in item.tags if k in fields}
         if ('building' in tags or 'building:part' in tags) and 'location' in item.tags:
             tags['location'] = item.tags['location']
-        if not any(k in tags for k in ('highway','building','building:part','leisure','natural','landuse','landcover','waterway')) and not (
+        if not any(k in tags for k in ('highway','railway','building','building:part','leisure','natural','landuse','landcover','waterway')) and not (
                 tags.get('amenity') == 'parking' or tags.get('place') == 'square' or
                 (tags.get('area') == 'yes' and 'surface' in tags)):
             continue
