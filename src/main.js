@@ -433,6 +433,7 @@ function startTraffic() {
     data.flatMap((t) => t.turns),
     metro?.crossings,
   )
+  const buildings = data.flatMap((t) => t.detail.buildings)
   simulation = new Traffic(
     edges,
     region.cx,
@@ -440,8 +441,8 @@ function startTraffic() {
     $('left').checked,
     undefined,
     region.regionCodes,
+    { buildings, bins: data.flatMap((t) => t.detail.bins) },
   )
-  simulation.bins = data.flatMap((t) => t.detail.bins)
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // One barrier before a group of tracks is enough.
   view.barriers = edges
@@ -455,7 +456,7 @@ function startTraffic() {
       sim: simulation,
       metro,
       regionCodes: region.regionCodes,
-      buildings: data.flatMap((t) => t.detail.buildings),
+      buildings,
       cx: region.cx,
       cz: region.cz,
       plan: now,
@@ -465,16 +466,15 @@ function startTraffic() {
     console.warn('Walkers are unavailable here.', error)
   }
   settle()
-  const buildings = data.reduce((n, t) => n + t.detail.buildings.length, 0)
   Object.assign(stats, {
     ground,
-    buildings,
+    buildings: buildings.length,
     bins: simulation.bins.length,
     segments: roads.length,
     routes: simulation.paths.length,
   })
   if (!simulation.paths.length) warning = 'No drivable through-routes here. Showing mapped scenery.'
-  else if (buildings < 8) warning = 'Few buildings are mapped here. Showing available detail.'
+  else if (buildings.length < 8) warning = 'Few buildings are mapped here. Showing available detail.'
 }
 
 // Start with the usual traffic of the hour, and give queues some time to form.

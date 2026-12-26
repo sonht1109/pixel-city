@@ -17,6 +17,24 @@ function street(left = false) {
   return sim
 }
 
+test('live and preview runs need at least one reachable bin', () => {
+  for (const preview of [false, true]) {
+    const sim = street()
+    const [bin] = sim.bins
+    for (const bins of [[], [{ ...bin, way: null }], [{ ...bin, z: 20 }]]) {
+      sim.bins = bins
+      sim.midnight(preview)
+      sim.step(0.05, 0)
+      assert.equal(sim.collection, null)
+      assert.equal(sim.cars.length, 0)
+    }
+    sim.bins = [bin]
+    sim.midnight(preview)
+    sim.step(0.05, 0)
+    assert.equal(sim.collection.truck.model, 'garbage')
+  }
+})
+
 test('one truck holds its lane while a worker collects the sack on the driving side', () => {
   for (const left of [false, true]) {
     const sim = street(left)

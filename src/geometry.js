@@ -21,6 +21,7 @@ import {
   placeDesigns,
   signKind,
   signPalette,
+  tallBuildingHeight,
 } from './places.js'
 
 // Labels share one texture, so a dense tile keeps only its most useful signs.
@@ -134,7 +135,7 @@ export function classifyBuilding(t, h, levels, random, shape) {
   const design = placeDesigns[category]
   const generic = category === 'generic' && shape ? genericDesign(shape, shape.id) : {}
   const mat = (t['building:material'] || '').toLowerCase()
-  const tall = h >= 42 || levels >= 12
+  const tall = h >= tallBuildingHeight || levels >= 12
   const mid = h >= 18 || levels >= 6
   const industrialType = category === 'industrial'
   const stationType = category === 'station'

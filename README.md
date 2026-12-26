@@ -70,9 +70,9 @@
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
-- [x] Send a garbage truck out at midnight. A worker gets out to empty curbside bins and loads the bags into the truck.
+- [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
-- [x] Add motorbike races after 2 AM local time. Racers ride without helmets, run red lights and honk frequently throughout the race. They weave between lanes and sometimes ride against traffic. Police officers on motorcycles sometimes chase them. Show a **View race** button to follow the racers while a race is underway.
+- [x] Add motorbike races in big cities after 2 AM local time. Racers ride without helmets, run red lights and honk frequently throughout the race. They weave between lanes and sometimes ride against traffic. Police officers on motorcycles sometimes chase them. Show a **View race** button to follow the racers while a race is underway.
 - [x] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
 
 ### Later ideas
@@ -163,7 +163,7 @@ Compact box trucks share car lanes. Occasionally an ambulance or police car sets
 
 ### Night races
 
-Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time where a pack fits on a through route. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the last racer leaves.
+Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time only in big cities. The loaded map needs at least three buildings 42 metres tall or higher and a through route with room for the riders. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the last racer leaves.
 
 Racers honk every few seconds, run red lights and weave on straight roads. They can ride against traffic when there is room to get back into their lane. A police motorcycle sometimes joins the chase. The speech bubble and horn sound settings also apply to races.
 
@@ -171,7 +171,7 @@ Racers honk every few seconds, run red lights and weave on straight roads. They 
 
 Schools, hospitals and buildings at least 20 metres tall get a green bin with a yellow lid where space allows. Ordinary houses are excluded. The bin goes near the curb, or beside the building if there is no suitable street.
 
-At midnight local time, one [garbage truck](src/collection.js) takes a random through route with up to five reachable stops. A worker carries a bag from each bin to the truck. The crew skips blocked curbs. Set the hour to **00:00** to replay a run and choose **Follow trash truck** to ride along between stops. Zoom or rotate while following. Pan to take control, or choose **Stop following** to return to your previous view.
+At midnight local time, a [garbage truck](src/collection.js) sets out only if it can reach at least one bin. It takes a random through route with up to five stops. A worker carries a bag from each bin to the truck. The crew skips blocked curbs. Set the hour to **00:00** to replay a run and choose **Follow trash truck** to ride along between stops. Zoom or rotate while following. Pan to take control, or choose **Stop following** to return to your previous view.
 
 ### Trains
 

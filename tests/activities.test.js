@@ -8,7 +8,14 @@ import { taxiTrip } from '../src/taxis.js'
 import { rng } from '../src/map.js'
 import { scenery } from '../src/geometry.js'
 
-function street({ left = false, modes = 3, signal = false, rail, one = false } = {}) {
+function street({
+  left = false,
+  modes = 3,
+  signal = false,
+  rail,
+  one = false,
+  buildings = [],
+} = {}) {
   const points = [-120, 0, 120].map((x, id) => ({
     x,
     z: 0,
@@ -28,7 +35,7 @@ function street({ left = false, modes = 3, signal = false, rail, one = false } =
     forward: { count: one ? 2 : 1, limit: 12 },
   }))
   const edges = graph(roads, [], new Map([[1, rail]]))
-  const sim = new Traffic([], 0, 0, left, 721, ['VN'])
+  const sim = new Traffic([], 0, 0, left, 721, ['VN'], { buildings })
   const route = { path: edges.filter((e) => e.dx > 0), modes }
   sim.paths = [route]
   return { sim, route, roads, edges }
@@ -134,10 +141,27 @@ test('emergency calls pass red signals only after crossings and train tracks cle
   }
 })
 
+const skyline = [{ h: 42 }, { h: 45 }, { h: 60 }]
+
+test('races need three tall buildings even on a clear motorbike route', () => {
+  for (const buildings of [[], skyline.slice(1), [...skyline.slice(1), { h: 41.9 }]]) {
+    const { sim } = street({ buildings })
+    sim.raceNight(2)
+    sim.reset()
+    sim.raceNight(3)
+    assert.equal(sim.race, null)
+    assert.equal(sim.cars.length, 0)
+  }
+  const { sim } = street({ buildings: skyline })
+  sim.reset()
+  sim.raceNight(2)
+  assert.ok(sim.race)
+})
+
 test('a night race weaves, honks repeatedly, runs a red and clears its reservations', () => {
   for (const one of [false, true])
     for (const left of [false, true]) {
-      const { sim, route } = street({ left, one, signal: true })
+      const { sim, route } = street({ left, one, signal: true, buildings: skyline })
       sim.events = () => (one ? 0.9 : 0.1)
       sim.time = 30
       for (const hour of [undefined, 0, 1.99, 6, 23]) {
@@ -188,7 +212,7 @@ test('tree variations share a fixed box budget and are stable across rebuilds', 
 })
 
 test('a race stays on its side when the oncoming lane is occupied', () => {
-  const { sim, edges } = street()
+  const { sim, edges } = street({ buildings: skyline })
   sim.events = () => 0.1
   sim.raceNight(3)
   const lead = sim.race.riders[0]

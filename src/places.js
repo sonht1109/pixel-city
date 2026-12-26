@@ -1,6 +1,9 @@
 // The map service adds this tag when a building takes its name from a nearby place.
 export const addedNameTag = 'pixel:name'
 
+// Height in metres used for tall façades and the local skyline.
+export const tallBuildingHeight = 42
+
 /**
  * Read the shops that the map service found in a building. Each item is
  * [name, kind, latitude, longitude, rank]. Skip items that are not valid.

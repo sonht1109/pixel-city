@@ -1,4 +1,5 @@
 import { rng } from './map.js'
+import { tallBuildingHeight } from './places.js'
 import { routes, green } from './network.js'
 import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
@@ -68,10 +69,20 @@ function quietJunctions(edges, paths) {
 }
 
 export class Traffic {
-  constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
+  constructor(
+    edges,
+    x = 0,
+    z = 0,
+    left = false,
+    seed = 721,
+    regionCodes,
+    { buildings = [], bins = [] } = {},
+  ) {
     this.x = x
     this.z = z
-    this.bins = []
+    this.bins = bins
+    // Count whole buildings once per map, independently of pedestrian access.
+    this.bigCity = buildings.filter(({ h }) => h >= tallBuildingHeight).length >= 3
     this.random = rng(seed)
     // Looks have their own sequence, so new styles do not change the flow of trips.
     this.looks = rng(seed ^ 0x5bd1e995)
@@ -226,7 +237,7 @@ export class Traffic {
   }
 
   raceNight(hour) {
-    if (!(hour >= 2 && hour < 6) || this.race || this.time < this.nextRace) return
+    if (!this.bigCity || !(hour >= 2 && hour < 6) || this.race || this.time < this.nextRace) return
     this.race = startRace(this)
     this.nextRace = this.time + (this.race ? 180 + this.events() * 180 : 60)
   }
@@ -234,7 +245,7 @@ export class Traffic {
   // The hour picker starts an already populated street. Put the truck
   // on the approach to its first stop there. Live runs enter off screen.
   midnight(preview = false) {
-    if (this.collection) return
+    if (this.collection || !this.bins.length) return
     for (const bin of this.bins) bin.empty = false
     const run = collectionRun(this)
     if (!run) return
