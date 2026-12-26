@@ -136,7 +136,8 @@ export function makeTrack(path, variant, side, kind = CAR) {
     p.end = j + 1
     if (p.gate) while (p.end < points.length - 1 && points[p.end].d < p.gate.after) p.end++
   }
-  return { points, starts, lanes, total, turns: turnsOf(path, starts, points) }
+  const lights = zones.filter((zone) => zone.signal)
+  return { points, starts, lanes, total, lights, turns: turnsOf(path, starts, points) }
 }
 
 // Where to use the turn signal. Compare headings on both sides of a junction, because

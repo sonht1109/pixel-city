@@ -169,6 +169,7 @@ a {
     18px/1 'VT323',
     monospace;
   text-align: center;
+  text-wrap: balance;
   color: var(--ink);
   background: var(--paper);
   border: 2px solid var(--edge);
@@ -187,10 +188,16 @@ a {
   transform: translateX(-50%) rotate(45deg);
 }
 .bubble.honk {
-  padding: 1px 6px 2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px 5px;
   font-size: 16px;
   color: var(--on-gold);
   background: var(--gold);
+}
+.bubble svg {
+  flex: none;
 }
 #marker {
   position: absolute;

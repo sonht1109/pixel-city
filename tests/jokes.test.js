@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { honkText } from '../src/bubbles.js'
+import { drawings, honkLine, honks } from '../src/honks.js'
 import { chatter, jokes } from '../src/jokes.js'
-import { mixFor } from '../src/regions.js'
 import { BIKE, BUS, CAR } from '../src/vehicles.js'
 
 test('a group tells one joke at a time and visits every joke before a repeat', () => {
@@ -35,8 +34,24 @@ test('jokes are unique and short enough for a bubble', () => {
   }
 })
 
-test('horns sound like the vehicle and the country', () => {
-  const words = (code) => [BIKE, CAR, BUS].map((kind) => honkText({ kind, mix: mixFor([code]) }))
-  assert.deepEqual(words('VN'), ['Bíp bíp!', 'Tin tin!', 'Píiiip!'])
-  assert.equal(new Set(words('FR')).size, 3)
+test('a honk shows short English words, a drawing or both', () => {
+  const lines = Object.values(honks).flat()
+  for (const [text, drawing] of lines) {
+    assert.match(text, /^[\x20-\x7e’]{4,40}$/)
+    assert.ok(!drawing || drawings[drawing], text)
+  }
+  for (const rows of Object.values(drawings)) {
+    assert.ok(rows.every((row) => row.length === rows[0].length))
+    assert.match(rows.join(''), /^[.kwrogb]+$/)
+  }
+  const seen = new Set()
+  for (const kind of [BIKE, CAR, BUS])
+    for (let style = 0; style < 100; style++) {
+      const v = { kind, style: style * 7919, honk: 12.35 }
+      const line = honkLine(v)
+      assert.deepEqual(honkLine(v), line)
+      assert.ok(line.text || line.drawing)
+      seen.add(!!line.text + '|' + !!line.drawing)
+    }
+  assert.equal(seen.size, 3)
 })

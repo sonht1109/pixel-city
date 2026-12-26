@@ -29,6 +29,23 @@ function insideJunction(points, i) {
   return false
 }
 
+// Seconds of standing still before a honk, seconds between two honks of one
+// vehicle, and honks per second of an impatient driver.
+const patience = 10
+const honkGap = 40
+const honkRate = 0.005
+
+// At least three stopped vehicles stand between this one and the start of the queue.
+function deepInQueue(v) {
+  let ahead = v.blocker
+  for (let i = 0; i < 3; i++, ahead = ahead.blocker)
+    if (!(ahead?.wait > 1) || ahead.walker) return false
+  return true
+}
+
+const nearLight = ({ track, d }) =>
+  track.lights.some(({ before, after }) => before - d < 25 && d - after < 10)
+
 export class Traffic {
   constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
     this.random = rng(seed)
@@ -189,12 +206,12 @@ export class Traffic {
     return track.turns.find(({ from, to }) => d > from && d < to)?.side ?? 0
   }
 
-  // Drivers stuck in a queue lose patience. At a red light the first one waits quietly.
+  // Drivers lose patience in the middle or at the end of a jam. The front of a
+  // queue and everybody close to a traffic light wait quietly.
   vent(v, dt) {
-    if (v.wait < 7 || v.kind === CYCLO || this.time - v.honk < 3) return
-    const { signal } = v.track.points[v.until].gate ?? {}
-    if (signal && !green(signal, this.time)) return
-    if (this.moods() < dt * Math.min(0.06, v.wait / 400)) v.honk = this.time
+    if (v.wait < patience || v.kind === CYCLO || this.time - v.honk < honkGap) return
+    if (this.moods() >= dt * honkRate) return
+    if (deepInQueue(v) && !nearLight(v)) v.honk = this.time
   }
 
   step(dt, demand) {

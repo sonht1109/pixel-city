@@ -139,7 +139,7 @@ People walk from [door to door](src/doors.js). A building counts as a home, an o
 
 On a weekend, most people go out to eat and shop, and few go to the office or to school. Students appear only where the map has a school that people can reach. If the map shows few shops or offices, some people go to other buildings.
 
-Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders who wait in a queue for a long time honk. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
+Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. A honk shows a [joke or a small pixel drawing](src/honks.js), or both. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
 

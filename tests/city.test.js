@@ -65,28 +65,32 @@ test('red forms a queue, green releases in order, higher demand extends the queu
   assert.ok(rush > run(20))
   assert.equal(run(95), rush)
 })
-test('drivers honk in a jam, but not at a red light or on a free road', () => {
-  const horns = (sim, seconds) => {
-    const honked = new Set()
-    for (let i = 0; i < seconds / 0.05; i++) {
+test('drivers honk deep in a jam, but not at the front or close to a traffic light', () => {
+  // Stop one driver at this distance and let a queue grow behind.
+  const jam = (at, size) => {
+    const sim = junction()
+    sim.time = 12
+    const lead = sim.spawn(sim.paths[0])
+    const queue = [lead],
+      honked = new Set()
+    for (let i = 0; i < 1200 / 0.05; i++) {
+      if (lead.d >= at) lead.max = 0
+      if (queue.length < size) {
+        const v = sim.spawn(sim.paths[0])
+        if (v) queue.push(v)
+      }
       sim.step(0.05, 0)
-      for (const v of sim.cars) if (v.honk === sim.time) honked.add(v)
+      for (const v of sim.cars) if (v.honk === sim.time) honked.add(queue.indexOf(v))
     }
-    return honked
+    return { queue, honked }
   }
-  const red = junction()
-  const first = red.spawn(red.paths[0])
-  assert.equal(horns(red, 40).size, 0, 'the first driver waits for the light, then drives away')
-  assert.equal(red.finished, 1)
-
-  const jam = junction()
-  const lead = jam.spawn(jam.paths[0])
-  jam.time = 12
-  while (lead.index === 0 || lead.s < 6) jam.step(0.05, 0)
-  lead.max = 0
-  const follower = jam.spawn(jam.paths[0])
-  assert.ok(horns(jam, 120).has(follower))
-  assert.ok(first.honk === undefined)
+  const far = jam(150, 8)
+  assert.ok(far.honked.size > 0)
+  assert.ok(Math.min(...far.honked) >= 3, 'the front of the jam is quiet')
+  for (const i of far.honked) assert.ok(far.queue[i].d > 60)
+  const close = jam(75, 6)
+  assert.equal(close.queue.length, 6)
+  assert.equal(close.honked.size, 0, 'a queue around a traffic light is quiet')
 })
 test('a turn signal is on before and during a turn, and off on the way straight on', () => {
   const center = point(2, 0, 0)
