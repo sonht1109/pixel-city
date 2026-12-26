@@ -23,6 +23,7 @@ import {
 } from 'lucide'
 import { baseGround } from './ground.js'
 import { area, parsePin, samples, size } from './map.js'
+import { isPlaceQuery, searchPlaces } from './geocoding.js'
 import {
   clearSearches,
   displayLocation,
@@ -377,7 +378,7 @@ function showLocation() {
     mapSource: source?.type || (target.sample ? 'sample' : target.pack ? 'pack' : 'custom'),
   })
   const label = currentLabel(region, pin, activeCountry)
-  if (!region.sample || pin.custom) {
+  if (!region.sample || (pin.name && !pin.id)) {
     recent = saveSearch(recent, {
       lat: pin.lat,
       lon: pin.lon,
@@ -388,7 +389,7 @@ function showLocation() {
   }
   $('place-name').textContent = findSearch(recent, pin)?.name || label
   $('coords').textContent = pin.lat.toFixed(5) + ', ' + pin.lon.toFixed(5)
-  $('pin').value = pin.lat + ', ' + pin.lon
+  if ($('locations').hidden) $('pin').value = pin.lat + ', ' + pin.lon
   $('left').checked = left
   $('share').disabled = false
   $('cancel').hidden = true
@@ -512,7 +513,7 @@ worker.onmessage = ({ data }) => {
     startTraffic()
     view.render.shadowMap.needsUpdate = true
     view.draw()
-    if (data.placeName && pin && !region.sample) {
+    if (data.placeName && pin && !pin.name && !region.sample) {
       const existing = findSearch(recent, pin)
       if (!pin.custom && !existing?.custom) {
         const contextName = region.pack ? displayLocation(region).split(',')[0] : activeCountry
@@ -571,8 +572,17 @@ function frame(now) {
   }
 }
 
+let placeLookup
+function clearMatches() {
+  placeLookup?.abort()
+  placeLookup = null
+  $('matches').replaceChildren()
+  $('matches').hidden = true
+}
+
 function close(menu) {
   menu.hidden = true
+  if (menu.id === 'locations') clearMatches()
   if (menu.id === 'locations' && editingId) {
     editingId = null
     renderRecent()
@@ -614,6 +624,7 @@ function showEndpoint(show) {
 
 async function updateHint() {
   const token = ++hintToken
+  clearMatches()
   $('invalid').hidden = true
   $('pin').removeAttribute('aria-invalid')
   const p = parseLocation($('pin').value)
@@ -621,7 +632,7 @@ async function updateHint() {
   let hint
   if (!target) {
     hint =
-      'Paste latitude, longitude or a link with coordinates from Google Maps, Apple Maps or OpenStreetMap.'
+      'Go sends place names and addresses to Photon. Coordinates and full map links are read locally.'
     showEndpoint(false)
   } else if (target.sample || target.pack) {
     hint = 'Local map available for ' + displayLocation(target) + '.'
@@ -688,21 +699,68 @@ document
   .forEach((el) => (el.onclick = () => load(samples[el.dataset.city], undefined, true)))
 $('search').onsubmit = (e) => {
   e.preventDefault()
-  const raw = $('pin').value
+  const raw = $('pin').value.trim().normalize()
   const p = parseLocation(raw)
-  if (!p)
+  if (p) return selectLocation(p, parseLocationName(raw))
+  if (!isPlaceQuery(raw))
     return invalid(
-      'Enter latitude, longitude (for example 21.0285, 105.8542) or a full map link containing coordinates.',
+      'Enter an address, place, latitude and longitude, or a full map link with coordinates.',
     )
+  if (placeLookup) return
+  if (!$('matches').hidden) return $('matches').firstElementChild.focus()
+  findPlaces(raw)
+}
+
+async function findPlaces(query) {
+  const controller = new AbortController()
+  placeLookup = controller
+  $('invalid').hidden = true
+  $('pin').removeAttribute('aria-invalid')
+  $('hint').textContent = 'Searching for places…'
+  let results
+  try {
+    results = await searchPlaces(query, controller.signal)
+  } catch {
+    if (controller.signal.aborted) return
+    $('hint').textContent =
+      'Place search is unavailable. Try again or paste coordinates or a full map link.'
+    return
+  } finally {
+    if (placeLookup === controller) placeLookup = null
+  }
+  if (controller.signal.aborted) return
+  if (!results.length) {
+    $('hint').textContent = 'No matches. Check the spelling or add a city or country.'
+    return
+  }
+  const matches = $('matches')
+  for (const { name, detail, lat, lon } of results) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    const title = document.createElement('strong')
+    title.dir = 'auto'
+    title.textContent = name
+    const subtitle = document.createElement('small')
+    subtitle.dir = 'auto'
+    subtitle.textContent = detail || lat.toFixed(5) + ', ' + lon.toFixed(5)
+    button.append(title, subtitle)
+    button.onclick = () => selectLocation({ lat, lon }, name)
+    matches.append(button)
+  }
+  $('hint').textContent = 'Choose a place to load its map.'
+  matches.hidden = false
+  if (document.activeElement !== $('pin-name')) matches.firstElementChild.focus()
+}
+
+function selectLocation(p, name) {
   if (!supported(p))
     return invalid('Choose a point between 85° S and 85° N, away from the international date line.')
   const customName = $('pin-name').value.trim()
-  const urlName = parseLocationName(raw)
   if (customName) {
     p.name = customName
     p.custom = true
-  } else if (urlName) {
-    p.name = urlName
+  } else if (name) {
+    p.name = name
   }
   $('pin-name').value = ''
   load(p, undefined, true)

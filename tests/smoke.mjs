@@ -238,6 +238,71 @@ try {
     await page.fill('#pin', value)
     await page.click('#search button')
   }
+  const placeQueries = []
+  let finishLookup
+  const delayed = new Promise((resolve) => (finishLookup = resolve))
+  await context.route('https://photon.komoot.io/**', (route) => {
+    const request = route.request()
+    const query = new URL(request.url()).searchParams.get('q')
+    placeQueries.push(query)
+    const headers = { 'access-control-allow-origin': '*' }
+    if (query === 'Pending')
+      return delayed.then(() => route.fulfill({ json: { features: [] }, headers }))
+    if (query === 'Unavailable') return route.fulfill({ status: 503, headers })
+    const features = [
+      {
+        geometry: { type: 'Point', coordinates: [105.8525357, 21.0288313] },
+        properties: { name: 'Hồ Hoàn Kiếm', city: 'Hà Nội', country: 'Việt Nam' },
+      },
+      {
+        geometry: { type: 'Point', coordinates: [105.8547, 21.02784] },
+        properties: { housenumber: '12', street: 'Đinh Tiên Hoàng', city: 'Hà Nội' },
+      },
+    ]
+    return route.fulfill({ json: { features: query === 'Hồ Hoàn Kiếm' ? features : [] }, headers })
+  })
+  const beforeSearch = page.url()
+  await search('https://maps.app.goo.gl/example')
+  assert.ok(await page.isVisible('#invalid'))
+  await page.fill('#pin', 'Pending')
+  const started = page.waitForRequest('https://photon.komoot.io/**')
+  await page.press('#pin', 'Enter')
+  const pendingRequest = await started
+  const aborted = page.waitForEvent('requestfailed', (req) => req === pendingRequest)
+  await page.fill('#pin', '21.0285, 105.8542')
+  finishLookup()
+  await aborted
+  assert.ok(await page.isHidden('#matches'))
+  for (const query of ['วัดพระแก้ว กรุงเทพมหานคร', '天安门 北京', 'Unavailable']) {
+    await page.fill('#pin', query)
+    await page.press('#pin', 'Enter')
+    await page
+      .locator('#hint')
+      .filter({ hasText: query === 'Unavailable' ? 'unavailable' : 'No matches' })
+      .waitFor()
+  }
+  await page.fill('#pin', 'Hồ Hoàn Kiếm'.normalize('NFD'))
+  await page.press('#pin', 'Enter')
+  const matches = page.locator('#matches button')
+  await matches.first().waitFor()
+  assert.equal(await matches.count(), 2)
+  assert.match(await matches.last().innerText(), /12 Đinh Tiên Hoàng/)
+  assert.equal(page.url(), beforeSearch)
+  await matches.first().press('Enter')
+  assert.equal((await ready()).source, 'sample')
+  assert.equal(await page.innerText('#place-name'), 'Hồ Hoàn Kiếm')
+  assert.equal(await page.inputValue('#pin'), '21.0288313, 105.8525357')
+  assert.equal(await page.textContent('.recent-pick strong'), 'Hồ Hoàn Kiếm')
+  await search('https://maps.google.com/?q=21.027843412445435%2C105.85230032633304')
+  await ready()
+  assert.equal(await page.inputValue('#pin'), lake)
+  assert.deepEqual(placeQueries, [
+    'Pending',
+    'วัดพระแก้ว กรุงเทพมหานคร',
+    '天安门 北京',
+    'Unavailable',
+    'Hồ Hoàn Kiếm',
+  ])
   if (process.env.TEST_PACKS) {
     await search('21.036, 105.8542')
     const oldQuarter = await ready()

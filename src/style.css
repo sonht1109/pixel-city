@@ -240,7 +240,11 @@ header {
   position: absolute;
   inset: var(--pad) var(--pad) auto;
   justify-content: space-between;
+  gap: 8px;
   pointer-events: none;
+}
+header .actions {
+  flex: none;
 }
 header > * {
   pointer-events: auto;
@@ -267,6 +271,16 @@ h1 img {
   padding: 0 17px;
   gap: 11px;
   text-align: left;
+}
+#place,
+#place > span:first-of-type {
+  min-width: 0;
+}
+#place-name {
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #place > svg:first-child {
   fill: var(--gold);
@@ -324,6 +338,23 @@ h1 img {
 #hint {
   font-size: 13px;
   margin-top: 10px;
+}
+#matches {
+  margin-top: 6px;
+}
+#matches button {
+  display: block;
+  width: 100%;
+  padding: 9px 6px;
+  border-radius: 7px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#matches strong {
+  font-size: 15px;
+}
+#matches small {
+  font-size: 12.5px;
 }
 #pin[aria-invalid='true'] {
   border-color: var(--alert);

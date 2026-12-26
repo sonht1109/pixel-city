@@ -66,11 +66,12 @@
       <section id="locations" class="card menu" hidden>
         <h2>Find a neighborhood</h2>
         <form id="search">
-          <label for="pin">Coordinates or map link</label>
+          <label for="pin">Address, place, coordinates or map link</label>
           <div>
             <input
               id="pin"
-              placeholder="Latitude, longitude"
+              dir="auto"
+              placeholder="Hoàn Kiếm Lake, Hanoi"
               required
               autocomplete="off"
               spellcheck="false"
@@ -87,11 +88,10 @@
             autocomplete="off"
             aria-label="Name this place (optional)"
           />
-          <p id="hint"></p>
-          <p id="invalid" role="alert" hidden>
-            Use decimal latitude (−90 to 90) and longitude (−180 to 180).
-          </p>
+          <p id="hint" role="status"></p>
+          <p id="invalid" role="alert" hidden></p>
         </form>
+        <div id="matches" role="group" aria-label="Search results" hidden></div>
         <div id="endpoint-section" hidden>
           <h3>Map URL</h3>
           <form id="endpoint-form">

@@ -1,6 +1,6 @@
 # <img src="https://cdn.jsdelivr.net/gh/sonht1109/pixel-city@097763ebf88152855725ebae6223753eaf3f626e/public/logo.svg" width="44" height="44" align="center" alt=""> Pixel City
 
-**Paste a latitude and longitude. Watch your neighborhood come to life in 3D pixel art.**
+**Search for a place or paste coordinates. Watch your neighborhood come to life in 3D pixel art.**
 
 ![Hoàn Kiếm Lake in Pixel City with a pin on Turtle Isle](docs/hanoi.png)
 
@@ -45,7 +45,7 @@
 - [x] Move remote fetches and IndexedDB tile keys onto a fixed global grid (such as ~1 km chunks) and raise the local cache TTL/limit so revisited areas stay fast offline.
 - [x] Render water multipolygons with islands across tile boundaries.
 - [ ] Support `type=multipolygon` relations for courtyards and large buildings, and enforce geometry budgets for dense city centers.
-- [ ] Add place name and address search (geocoding) so you can jump anywhere without pasting decimal coordinates.
+- [x] Search for places and addresses without pasting decimal coordinates.
 - [ ] Support antimeridian crossings and verify map fidelity and traffic across diverse global regions and OSM tagging styles.
 - [ ] Extend the hosted Pixel City map service to more countries.
 
@@ -88,7 +88,11 @@ npm run dev
 
 Open the URL printed by Vite. To share a built preview on your network, use `npm run preview -- --host 0.0.0.0 --port 5174 --strictPort` after building. This binds all IPv4 interfaces.
 
-Select **Search** next to the city name, paste a latitude and longitude such as `21.0285, 105.8542`, then press **Go** or Enter. On mobile, tap the magnifying glass. You can also paste a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link that contains decimal coordinates. The browser reads coordinates directly from the text. Short links and street addresses need to be expanded to coordinates first.
+Select **Search** next to the city name or tap the magnifying glass on mobile. Enter an address or place name, press **Go** or Enter, then choose a match. Try `Hồ Hoàn Kiếm`, `วัดพระแก้ว กรุงเทพมหานคร` or `天安门 北京`. If the right result is missing, try separating the place and city with a space. House numbers and local names depend on OpenStreetMap coverage.
+
+You can also paste decimal coordinates such as `21.0285, 105.8542` or a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link containing coordinates. The browser reads these locally. Expand short links first.
+
+Only submitted address and place queries go to [Photon](https://github.com/komoot/photon#demo-server). Its free public demo needs no API key and is intended for very occasional searches, with no uptime guarantee. For regular use, set `VITE_PHOTON_URL` to your own Photon search endpoint (for example `https://search.example.org/api/`) before starting Vite or building the app. The endpoint must allow requests from your site.
 
 The form shows whether the pin is covered locally. During a new search the previous scene stays available until map data arrives. **Cancel** stops a pending lookup. **Retry** repeats a failed lookup. For a direct link use `/?lat=21.027843412445435&lon=105.85230032633304`.
 
@@ -265,7 +269,7 @@ The first release should answer two questions. Can people recognize their own st
 
 ## First session
 
-1. Paste decimal coordinates, choose a sample location, or open a link such as `/?lat=21.027843412445435&lon=105.85230032633304`. Validate the point before requesting data.
+1. Choose an address search result, paste decimal coordinates, choose a sample location, or open a link such as `/?lat=21.027843412445435&lon=105.85230032633304`. Validate the point before requesting map data.
 2. Start with a **500 × 500 metre** window around the pin. Show the nearest streets first, then add buildings, trees and traffic. Keep the camera usable while details load.
 3. Pan, zoom and rotate an angled orthographic view. Use a limited palette, crisp pixel edges, stepped roofs and simple windows. Preserve the bends in the roads and the shapes of the blocks.
 4. Pause the simulation or pick an hour of the day. Keep **Simulated** visible. A shared link restores the place, camera and hour. Each visitor runs their own simulation.
