@@ -7,7 +7,7 @@ import {
   Color,
   SRGBColorSpace,
 } from 'three'
-import { levelHeight, rng } from './map.js'
+import { insideRing as inside, levelHeight, rng } from './map.js'
 import { waterGround } from './ground.js'
 import {
   addedNameTag,
@@ -969,16 +969,6 @@ export function streets(
     boxes: new Float32Array(boxes),
     streetlights: new Float32Array(lights),
   }
-}
-
-function inside(x, z, path) {
-  let hit = false
-  for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
-    const a = path[i],
-      b = path[j]
-    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) hit = !hit
-  }
-  return hit
 }
 
 // Size a sign board from its text. A long name uses two lines when the wall is narrow.

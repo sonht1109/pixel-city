@@ -128,7 +128,9 @@ The worker builds a 500 m neighborhood with extra scenery and routing space in a
 
 The [daily schedule](src/day.js) sets the traffic for each hour of a workday or a weekend. A workday is busiest from 8 to 10 AM and from 4 to 6 PM. These levels are illustrative and use no live traffic data.
 
-People walk from [door to door](src/doors.js). A building counts as a home, an office, a school, a shop or a place to eat from its map tags and its shops. A building without a known use counts as an office when it is large, and as a home when it is small. The door is in the wall closest to a pavement that people can reach.
+People walk from [door to door](src/doors.js). Each trip starts inside a building and ends once everyone in the group is inside the destination. People out for a stroll return to the building they left. Areas without reachable entrances have no walkers. Doorways are estimated on walls facing a reachable pavement.
+
+A building counts as a home, an office, a school, a shop or a place to eat from its map tags and its shops. A building without a known use counts as an office when it is large, and as a home when it is small.
 
 | Workday | Main trips |
 | --- | --- |

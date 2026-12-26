@@ -23,6 +23,16 @@ export const levelHeight = 4.6
 export const chunkMargin = 60
 const schools = ['school', 'university', 'college', 'kindergarten']
 
+export function insideRing(x, z, path) {
+  let hit = false
+  for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+    const a = path[i],
+      b = path[j]
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) hit = !hit
+  }
+  return hit
+}
+
 export function parsePin(input) {
   const parts = input.trim().split(/\s*[,;]\s*|\s+/)
   if (parts.length !== 2 || !parts.every((s) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s))) return
@@ -558,15 +568,6 @@ export function splitMap(data, region, missing) {
   const recordLevel = (map, ref, lvl) => {
     const prev = map.get(ref)
     if (prev === undefined || lvl < prev) map.set(ref, lvl)
-  }
-  const insideRing = (x, z, ring) => {
-    let hit = false
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i],
-        b = ring[j]
-      if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) hit = !hit
-    }
-    return hit
   }
   for (const [id, refs, tags, innerRings] of data.ways) {
     if (refs.length < 2) continue

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { locate, packCells, combineChunks } from '../src/locations.js'
-import { chunkMargin, decode, samples, splitMap } from '../src/map.js'
+import { chunkMargin, decode, insideRing, samples, splitMap } from '../src/map.js'
 import { Traffic, graph, routeKinds } from '../src/traffic.js'
 import { allowedTurn, green } from '../src/network.js'
 import { BIKE, BUS, CYCLO, TUKTUK } from '../src/vehicles.js'
@@ -149,6 +149,27 @@ for (const pin of selected) {
     regionCodes: pin.regionCodes,
   })
   assert.ok(walkers.people.length > 50)
+  // Check the actual position of each member at both ends of every trip.
+  const exits = new Map(walkers.doors.map((d) => [d.exit, d]))
+  function checkDoor(party, door) {
+    assert.ok(door, 'every trip needs a doorway')
+    for (const person of party.members) {
+      const { x, z } = walkers.position(person)
+      assert.ok(insideRing(x, z, door.footprint), 'walker outside at trip endpoint')
+    }
+  }
+  for (const party of walkers.parties) checkDoor(party, exits.get(party.link))
+  const depart = walkers.start.bind(walkers)
+  walkers.start = () => {
+    const party = depart()
+    if (party) checkDoor(party, exits.get(party.link))
+    return party
+  }
+  const remove = walkers.remove.bind(walkers)
+  walkers.remove = (party) => {
+    checkDoor(party, party.goal)
+    remove(party)
+  }
   let started = 0,
     buses = 0,
     bikes = 0,

@@ -137,7 +137,18 @@ test('vehicles and people wait at a level crossing while a train passes', () => 
   const gates = edges.filter((e) => e.rail)
   assert.equal(gates.length, 2)
   const sim = new Traffic(edges)
-  const walkers = new Walkers({ roads, edges, sim, metro: trains })
+  const buildings = [-60, 90].map((z) => ({
+    path: [
+      { x: 9, z },
+      { x: 19, z },
+      { x: 19, z: z + 10 },
+      { x: 9, z: z + 10 },
+    ],
+    size: 20,
+    uses: [z < 0 ? 'home' : 'work'],
+  }))
+  const walkers = new Walkers({ roads, edges, sim, metro: trains, buildings })
+  assert.ok(walkers.people.length > 0)
   assert.ok(walkers.links.some((l) => l.rail))
   let passing = 0,
     waiting = 0

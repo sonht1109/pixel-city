@@ -1,7 +1,9 @@
 // Doors connect buildings to the pavement, and find the way from one door to another.
+import { insideRing } from './map.js'
+
 const reach = 22
 const cell = 24
-const inset = 0.5
+const inset = 0.8
 
 const key = (x, z) => Math.floor(x / cell) * 4096 + Math.floor(z / cell)
 
@@ -46,8 +48,17 @@ export function attachDoors(nodes, buildings, ground) {
     const spots = []
     path.forEach((p, i) => {
       const q = path[(i + 1) % path.length]
-      if (Math.hypot(q.x - p.x, q.z - p.z) < 1.6) return
+      const width = Math.hypot(q.x - p.x, q.z - p.z)
+      if (width < 1.6) return
       const wall = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }
+      // Step straight through the wall, even when the pavement approaches
+      // at a shallow angle. Test both windings against this building.
+      const nx = (q.z - p.z) / width,
+        nz = (p.x - q.x) / width
+      const inside = [inset, -inset]
+        .map((d) => ({ x: wall.x + nx * d, z: wall.z + nz * d }))
+        .find((point) => insideRing(point.x, point.z, path))
+      if (!inside) return
       const lines = new Set()
       for (let i = -1; i <= 1; i++)
         for (let j = -1; j <= 1; j++)
@@ -60,30 +71,33 @@ export function attachDoors(nodes, buildings, ground) {
         const along = ((wall.x - a.x) * dx + (wall.z - a.z) * dz) / (dx * dx + dz * dz || 1)
         const t = Math.max(0, Math.min(1, along))
         const foot = { x: a.x + dx * t, z: a.z + dz * t }
+        if ((foot.x - wall.x) * (inside.x - wall.x) + (foot.z - wall.z) * (inside.z - wall.z) >= 0)
+          continue
         const length = Math.hypot(foot.x - wall.x, foot.z - wall.z)
-        if (length > 0.3 && length < reach) spots.push({ line, t, wall, foot, length })
+        if (length > 0.3 && length < reach) spots.push({ line, t, wall, inside, foot, length })
       }
     })
     spots.sort((a, b) => a.length - b.length)
     const spot = spots.slice(0, 12).find((s) => clear(ground, s.wall, s.foot, s.length))
     if (!spot) continue
-    const { line, t, wall, foot, length } = spot
-    const inside = {
-      x: wall.x + ((wall.x - foot.x) / length) * inset,
-      z: wall.z + ((wall.z - foot.z) / length) * inset,
-    }
-    const door = { uses, size, inside }
+    const { line, t, wall, foot, inside } = spot
+    const door = { uses, size, inside, wall, footprint: path }
     line.stops.push({ t, foot, door })
     doors.push(door)
   }
 
   for (const line of new Set([...bins.values()].flat())) split(nodes, line)
   for (const door of doors) {
-    const { node, inside } = door
-    const length = Math.hypot(node.x - inside.x, node.z - inside.z)
+    const { node, inside, wall } = door
+    const outside = Math.hypot(node.x - wall.x, node.z - wall.z)
+    const length = inset + outside
     const at = (p, d) => ({ x: p.x, z: p.z, d })
-    door.exit = { to: node, length, points: [at(inside, 0), at(node, length)] }
-    door.entry = { from: node, length, points: [at(node, 0), at(inside, length)] }
+    door.exit = { to: node, length, points: [at(inside, 0), at(wall, inset), at(node, length)] }
+    door.entry = {
+      from: node,
+      length,
+      points: [at(node, 0), at(wall, outside), at(inside, length)],
+    }
   }
   return doors
 }

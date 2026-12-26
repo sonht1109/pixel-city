@@ -448,13 +448,12 @@ export class Walkers {
       }
     }
     this.ways = new Map()
-    this.safe = this.links.filter((l) => !l.rects && l.length > 1)
-    this.paved = this.safe.reduce((sum, l) => sum + l.length, 0)
+    this.paved = this.links.reduce((sum, l) => sum + (!l.rects && l.length > 1 ? l.length : 0), 0)
     this.reset()
   }
 
-  // Place a new crowd in the middle of its trips. Call this after a reset of the
-  // traffic, which drops all claims.
+  // Start at doors even during the initial warm-up. Traffic resets first,
+  // dropping any remaining crossing claims from the old scene.
   reset() {
     this.parties = []
     this.people = []
@@ -462,13 +461,12 @@ export class Walkers {
     this.requests = new Map()
     for (const { gate } of this.links) if (gate) gate.join = gate.next = gate.retry = -Infinity
     const target = this.target()
-    for (let tries = 0; this.people.length < target && tries < 3 * maxPeople; tries++)
-      this.start(this.random())
+    for (let tries = 0; this.people.length < target && tries < 3 * maxPeople; tries++) this.start()
   }
 
   target() {
     const { paved, doors, plan } = this
-    const largest = Math.min(maxPeople, Math.round(paved / 60), doors.length * 8 || maxPeople)
+    const largest = Math.min(maxPeople, Math.round(paved / 60), doors.length * 8)
     return Math.round(largest * plan.crowd)
   }
 
@@ -518,8 +516,9 @@ export class Walkers {
     return this.ways.get(node)
   }
 
-  // Start one trip of the current hour. "progress" is the part that is already done.
-  start(progress = 0) {
+  // A trip always starts inside a building connected to the pavement.
+  start() {
+    if (!this.doors.length) return
     const options = Object.entries(this.plan.trips).filter(([name]) =>
       [trips[name].from, trips[name].to].every((use) => use !== 'school' || this.places.has(use)),
     )
@@ -527,18 +526,11 @@ export class Walkers {
     const { role, from, to } = trips[weighted(Object.fromEntries(options), this.random())]
     const size = role === 'student' ? [1, 2, 2, 2, 3, 3, 3][Math.floor(this.random() * 7)] : 1
     if (this.people.length + size > maxPeople) return
-    if (!this.doors.length || (!to && progress)) {
-      if (!this.safe.length) return
-      let pick = this.random() * this.paved
-      const link = this.safe.find((l) => (pick -= l.length) <= 0) ?? this.safe[0]
-      const party = this.add(link, { d: this.random() * link.length, role, size })
-      party.stroll = 60 + this.random() * 240
-      return party
-    }
     for (let tries = 0; tries < 30; tries++) {
       const a = this.door(from ?? 'home')
       if (!to) {
         const party = this.add(a.exit, { role, size })
+        party.home = a
         party.stroll = 60 + this.random() * 240
         return party
       }
@@ -547,21 +539,7 @@ export class Walkers {
       if (a === b || !(length > 40 && length < 900)) continue
       const party = this.add(a.exit, { role, size })
       party.goal = b
-      if (progress) {
-        this.skip(party, progress * length)
-        // Nobody may start on a crossing behind the group.
-        party.spread = 0
-        this.pose(party)
-      }
       return party
-    }
-  }
-
-  // Move a new party along its way, but never into the middle of a crossing.
-  skip(party, distance) {
-    while (party.link !== party.goal.entry && (distance > 0 || party.link.rects)) {
-      distance -= party.link.length
-      this.leave(party)
     }
   }
 
@@ -585,6 +563,7 @@ export class Walkers {
       return
     }
     const cost = goal && this.way(goal.node)
+    const home = !goal && party.home && this.way(party.home.node)
     const { points } = last
     const a = points.at(-2),
       b = points.at(-1)
@@ -592,6 +571,9 @@ export class Walkers {
     let best,
       score = -Infinity
     for (const link of node.links) {
+      // Some crossings are only connected in one direction. A stroll
+      // must stay on paths from which the starting door is reachable.
+      if (home && !Number.isFinite(home[link.to.id])) continue
       const [p, q] = link.points
       const ahead = Math.cos(Math.atan2(q.z - p.z, q.x - p.x) - heading)
       const value = goal
@@ -601,6 +583,11 @@ export class Walkers {
         score = value
         best = link
       }
+    }
+    if (!best && home) {
+      party.goal = party.home
+      party.stroll = null
+      best = party.home.entry
     }
     // After a detour, the crossing is an option again.
     if (goal && best !== refused) party.refused = null
@@ -657,9 +644,6 @@ export class Walkers {
       this.due = 0.4
       const target = this.target()
       if (this.people.length < target) this.start()
-      // Without doors, people can only leave on the pavement.
-      else if (!this.doors.length && this.people.length > target)
-        this.remove(this.parties.find((party) => !party.claims.length))
     }
     for (const party of [...this.parties]) this.move(party, dt)
   }
@@ -717,15 +701,13 @@ export class Walkers {
     this.pose(party, closing)
   }
 
-  // At the end of a stroll, go into a building that is not far away.
+  // Finish a stroll by returning to the same building, even on a block
+  // with only one reachable door.
   tire(party, dt) {
     party.stroll -= dt
-    if (party.stroll > 0 || !this.doors.length || party.link.rects) return
-    const door = this.door('home')
-    if (this.way(door.node)[party.link.to?.id] < 500) {
-      party.goal = door
-      party.stroll = null
-    } else party.stroll = 5
+    if (party.stroll > 0 || party.link.rects) return
+    party.goal = party.home
+    party.stroll = null
   }
 
   // Figures read these values from each person.
@@ -745,6 +727,9 @@ export class Walkers {
       link = last
       d += link.length
     }
+    // Line up with the doorway, including group members still indoors.
+    if (!link.from) drift *= Math.min(1, Math.max(0, d))
+    if (!link.to) drift *= Math.min(1, Math.max(0, link.length - d))
     const { points } = link
     let i = 1
     while (i < points.length - 1 && points[i].d < d) i++

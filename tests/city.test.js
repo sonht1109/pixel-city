@@ -809,6 +809,18 @@ test('a minor approach yields to a simultaneous major road arrival', () => {
   assert.equal(sim.finished, 2)
 })
 
+const block = (x, z, uses) => ({
+  path: [
+    { x: x - 6, z: z - 6 },
+    { x: x + 6, z: z - 6 },
+    { x: x + 6, z: z + 6 },
+    { x: x - 6, z: z + 6 },
+  ],
+  h: 10,
+  size: 30,
+  uses,
+})
+
 test('walkers keep to quiet streets, cross on red and never meet a vehicle', () => {
   const street = (way, a, b, tags) => ({ ...road(way, a, b), ...roadInfo(tags) })
   const center = point(1, 0, 0, 'traffic_signals')
@@ -825,7 +837,8 @@ test('walkers keep to quiet streets, cross on red and never meet a vehicle', () 
   const sim = new Traffic(edges, 0, 0, false, 5)
   const main = edges.find((e) => e.way === 1 && e.b.id === 1 && e.dx > 0)
   sim.paths = [{ path: [main, main.next.find((e) => e.way === 1 && e.dx > 0)], modes: 1 }]
-  const walkers = new Walkers({ roads, edges, sim })
+  const buildings = [block(15, -70, ['home']), block(15, 70, ['work'])]
+  const walkers = new Walkers({ roads, edges, sim, buildings })
   assert.ok(walkers.people.length > 0)
   for (const { points } of walkers.links)
     for (const { x, z } of points) {
@@ -856,6 +869,48 @@ test('walkers keep to quiet streets, cross on red and never meet a vehicle', () 
   assert.ok(sim.finished > 20)
 })
 
+test('walkers need a reachable building and return inside it after a stroll', () => {
+  const street = road(1, point(1, -120, 0), point(2, 120, 0))
+  const roads = [{ ...street, ...roadInfo({ highway: 'residential' }) }]
+  const edges = graph(roads)
+  const sim = new Traffic(edges)
+  const plan = { crowd: 1, trips: { stroll: 1 } }
+  for (const buildings of [[], [block(0, 50, ['home'])]]) {
+    const walkers = new Walkers({ roads, edges, sim, buildings, plan })
+    assert.ok(walkers.links.length)
+    assert.equal(walkers.target(), 0)
+    assert.equal(walkers.start(), undefined)
+    walkers.step(1)
+    assert.equal(walkers.people.length, 0)
+  }
+
+  const house = block(0, 15, ['home'])
+  house.path.reverse()
+  const walkers = new Walkers({ roads, edges, sim, buildings: [house], plan })
+  const [door] = walkers.doors
+  const inside = (w) => {
+    const { x, z } = walkers.position(w)
+    assert.ok(Math.abs(x) < 6 && Math.abs(z - 15) < 6)
+  }
+  assert.ok(walkers.people.length)
+  for (const w of walkers.people) {
+    assert.equal(w.party.link, door.exit)
+    inside(w)
+    w.party.stroll = 15
+  }
+  walkers.plan = { ...plan, crowd: 0 }
+  const started = [...walkers.people]
+  for (let i = 0; i < 4000 && walkers.people.length; i++) {
+    sim.step(0.1, 0)
+    walkers.step(0.1)
+  }
+  assert.equal(walkers.people.length, 0)
+  for (const w of started) {
+    assert.equal(w.party.link, door.entry)
+    inside(w)
+  }
+})
+
 test('people walk from door to door for the hour, and only to mapped schools', () => {
   const street = (way, a, b) => ({ ...road(way, a, b), ...roadInfo({ highway: 'residential' }) })
   const roads = [
@@ -863,17 +918,6 @@ test('people walk from door to door for the hour, and only to mapped schools', (
     street(1, point(2, 0, 0), point(3, 200, 0)),
     street(2, point(2, 0, 0), point(4, 0, 200)),
   ]
-  const block = (x, z, uses) => ({
-    path: [
-      { x: x - 6, z: z - 6 },
-      { x: x + 6, z: z - 6 },
-      { x: x + 6, z: z + 6 },
-      { x: x - 6, z: z + 6 },
-    ],
-    h: 10,
-    size: 30,
-    uses,
-  })
   const homes = [-160, -130, 130, 160].map((x) => block(x, -15, ['home']))
   const offices = [-100, 100].map((x) => block(x, 15, ['work']))
   const school = block(15, 150, ['school'])
@@ -888,6 +932,7 @@ test('people walk from door to door for the hour, and only to mapped schools', (
     for (let i = 0; i < 6000; i++) {
       walkers.step(0.05)
       for (const party of walkers.parties) {
+        if (!seen.has(party)) assert.ok(walkers.doors.some((door) => door.exit === party.link))
         seen.add(party)
         if (party.link === party.goal?.entry) arrived.add(party)
       }
@@ -902,6 +947,13 @@ test('people walk from door to door for the hour, and only to mapped schools', (
   const roles = (list) => new Set(list.map((party) => party.members[0].role))
   assert.deepEqual(roles(day.seen), new Set(['worker', 'student']))
   for (const { goal, members } of day.seen) {
+    if (!day.walkers.parties.includes(members[0].party)) {
+      for (const w of members) {
+        const { x, z } = day.walkers.position(w)
+        assert.equal(x, goal.inside.x)
+        assert.equal(z, goal.inside.z)
+      }
+    }
     if (members[0].role === 'student') assert.deepEqual(goal.uses, ['school'])
     assert.ok(members.length <= 3 && (members.length === 1 || members[0].role === 'student'))
   }
