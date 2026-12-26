@@ -662,7 +662,14 @@ export class View {
   follow(run) {
     this.following = { run, previous: this.cam }
     // Keep a steady heading through turns. Zoom and orbit remain adjustable.
-    this.cam = { ...this.cam, zoom: 4, pitch: 1.22 }
+    // Fit the whole chase across a portrait screen, including the officer.
+    const zoom = run.riders
+      ? Math.min(
+          4,
+          (265 * this.canvas.clientWidth) / (this.canvas.clientHeight * (run.length + 24)),
+        )
+      : 4
+    this.cam = { ...this.cam, zoom, pitch: 1.22 }
     this.dirty = true
   }
 

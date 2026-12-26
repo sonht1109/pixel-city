@@ -482,8 +482,7 @@ function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
   if (now.hour === 0) simulation.midnight(true)
-  simulation.raceNight(now.hour)
-  syncFollow()
+  syncActivities()
   view.traffic(simulation, walkers, metro)
   view.dirty = true
   Object.assign(stats, {
@@ -578,14 +577,18 @@ function followButton(id, label, current) {
 const syncPickup = followButton('pickup', 'Follow trash truck', () => simulation?.collection)
 const syncRace = followButton('race', 'View race', () => simulation?.race)
 
-function syncFollow() {
+function syncActivities() {
+  // Wait for the first live report before starting a race. Use the same
+  // clear fallback as the scene if the weather service is unavailable.
+  if (look.weather !== 'auto' || current || weatherFailed)
+    simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
   stats.pickups = collection?.stops.length ?? 0
   if (view.following) {
     const { run } = view.following
     if (run !== collection && run !== race) view.stopFollowing()
     else {
-      const target = run.truck ?? run.riders?.[0]
+      const target = run.truck ?? run.focus
       if (target) view.trackVehicle(simulation.position(target))
     }
   }
@@ -600,7 +603,6 @@ function frame(timestamp) {
   last = timestamp
   const running = simulation && !paused
   if (running) {
-    simulation.raceNight(now.hour)
     while (elapsed > 0) {
       const dt = Math.min(0.05, elapsed)
       advance(dt)
@@ -610,7 +612,7 @@ function frame(timestamp) {
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
     if (simulation) {
-      syncFollow()
+      syncActivities()
       view.traffic(simulation, walkers, metro)
       bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)

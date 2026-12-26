@@ -4,7 +4,7 @@ import { routes, green } from './network.js'
 import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
-import { startRace, weave } from './race.js'
+import { moveRider, startRace } from './race.js'
 import { exchange, taxiTrip } from './taxis.js'
 import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
@@ -236,7 +236,18 @@ export class Traffic {
     return v
   }
 
-  raceNight(hour) {
+  raceNight(hour, raining = false) {
+    if (raining) {
+      if (this.race) {
+        const { officer } = this.race
+        this.space.release(officer, Infinity)
+        officer.version++ // Wake drivers waiting for the pack to pass.
+        this.cars = this.cars.filter((v) => !v.inRace)
+        this.race = null
+        this.nextRace = 0
+      }
+      return
+    }
     if (!this.bigCity || !(hour >= 2 && hour < 6) || this.race || this.time < this.nextRace) return
     this.race = startRace(this)
     this.nextRace = this.time + (this.race ? 180 + this.events() * 180 : 60)
@@ -301,7 +312,7 @@ export class Traffic {
 
   // Check the signal, and leave time to clear the tracks before the next train.
   clear({ signal, rails, before, after }, v) {
-    if (signal && !v.emergency && !v.racer && !green(signal, this.time)) return false
+    if (signal && !v.emergency && !green(signal, this.time)) return false
     return !rails.some((rail) => closed(rail, this.time, 3 + (after - before) / 3.5))
   }
 
@@ -364,7 +375,7 @@ export class Traffic {
   }
 
   advance(v, dt) {
-    const { points, total, starts } = v.track
+    const { points, starts } = v.track
     const stop = v.stops?.[0]
     if (stop && v.d === stop.d) {
       const serve = stop.bin ? collect : exchange
@@ -391,7 +402,7 @@ export class Traffic {
     const room = points[v.until].d - v.d
     // Urgent trips exceed posted speeds on open roads, still braking for
     // tight turns, barriers, other road users and the end of their claims.
-    const fast = v.emergency || v.racer
+    const fast = v.emergency
     let target = Math.min(
       v.max,
       v.cruise * this.pace,
@@ -411,6 +422,11 @@ export class Traffic {
     while (v.point < last && v.d >= points[v.point + 1].d) v.point++
     while (v.index < v.path.length && v.d >= starts[v.index + 1]) v.index++
     v.s = v.d - starts[v.index]
+    this.release(v)
+  }
+
+  release(v) {
+    const { total } = v.track
     const count = v.claims.length
     this.space.release(v, v.d >= total ? Infinity : Math.min(v.point, v.until - 1))
     if (count !== v.claims.length) v.version++
@@ -469,9 +485,10 @@ export class Traffic {
     this.queued = 0
     for (const v of this.cars) {
       if (v.wait > 0.5) this.queued++
-      if (v.racer && v.speed > 4 && !(v.nextWeave > this.time)) {
-        v.nextWeave = this.time + 0.2
-        weave(this, v)
+      if (v.inRace) {
+        moveRider(v, dt)
+        this.release(v)
+        continue
       }
       // A stopped driver can use a new opening when the blocker moves.
       const opening = v.wait > 1 && v.blocker && v.blocker.version !== v.versionSeen
@@ -492,7 +509,7 @@ export class Traffic {
     this.cars = this.cars.filter((v) => v.index < v.path.length)
     if (this.race) {
       this.race.riders = this.race.riders.filter((v) => v.index < v.path.length)
-      if (!this.race.riders.some((v) => v.racer)) this.race = null
+      if (!this.race.riders.length) this.race = null
     }
   }
 

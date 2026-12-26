@@ -72,7 +72,7 @@
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
-- [x] Add motorbike races in big cities after 2 AM local time. Racers ride without helmets, run red lights and honk frequently throughout the race. They weave between lanes and sometimes ride against traffic. Police officers on motorcycles sometimes chase them. Show a **View race** button to follow the racers while a race is underway.
+- [x] Add motorbike races in big cities after 2 AM local time when it isn’t raining. Five to seven riders race without helmets at full speed, honk, laugh and weave between lanes, sometimes against traffic. A police motorcyclist chases them and orders them to stop. The whole group runs red lights while other road users yield. Show a **View race** button to follow the racers while a race is underway.
 - [x] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
 
 ### Later ideas
@@ -163,9 +163,11 @@ Compact box trucks share car lanes. Occasionally an ambulance or police car sets
 
 ### Night races
 
-Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time only in big cities. The loaded map needs at least three buildings 42 metres tall or higher and a through route with room for the riders. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the last racer leaves.
+Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time only in big cities. Light rain, rain, heavy rain and storms prevent starts and end any active chase. The loaded map needs at least three buildings 42 metres tall or higher and a through route with room for the riders. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the police motorcycle leaves.
 
-Racers honk every few seconds, run red lights and weave on straight roads. They can ride against traffic when there is room to get back into their lane. A police motorcycle sometimes joins the chase. The speech bubble and horn sound settings also apply to races.
+Five to seven racers ride in a line six metres apart, followed by a police motorcycle. The whole group holds 22 m/s (about 79 km/h) through turns and red lights. On straight roads the riders weave between lanes and sometimes ride against traffic. They honk every few seconds. A single speech bubble alternates between laughter and police orders to pull over. The speech bubble and horn sound settings also apply to races.
+
+The race starts only when the route is clear and the group can cross any railway before the next train. Other vehicles and pedestrians yield along the route. Each stretch reopens as the officer passes.
 
 ### Midnight trash collection
 

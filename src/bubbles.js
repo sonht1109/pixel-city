@@ -1,5 +1,6 @@
 import { drawingSvg, honkLine } from './honks.js'
 import { chatter, hasCompany } from './jokes.js'
+import { raceLine } from './race.js'
 import { BUS } from './vehicles.js'
 
 const honkTime = 3
@@ -30,7 +31,13 @@ export class Bubbles {
       const at = view.project(position(line.speaker), 2.7)
       if (at.visible) lines.push({ owner: party, type: 'talk', text: line.text, at })
     }
+    const call = sim.race && raceLine(sim.race, sim.time)
+    if (call) {
+      const at = view.project(sim.position(call.owner), 2.8)
+      if (at.visible) lines.push({ ...call, at })
+    }
     for (const v of sim.cars) {
+      if (v.inRace) continue
       const passenger = v.stops?.[0]?.person
       if (passenger?.text) {
         const at = view.project(passenger, 2.7)

@@ -3,6 +3,8 @@ import test from 'node:test'
 import { graph, green, Traffic } from '../src/traffic.js'
 import { Walkers } from '../src/walkers.js'
 import { cellAt } from '../src/occupancy.js'
+import { atmosphere, defaultLook } from '../src/atmosphere.js'
+import { raceLine } from '../src/race.js'
 import { ride } from '../src/wardrobe.js'
 import { taxiTrip } from '../src/taxis.js'
 import { rng } from '../src/map.js'
@@ -171,21 +173,32 @@ test('a night race weaves, honks repeatedly, runs a red and clears its reservati
       sim.raceNight(2)
       sim.raceNight(3)
       const pack = sim.race.riders
-      assert.equal(sim.cars.length, one ? 3 : 4)
+      assert.equal(sim.cars.length, one ? 8 : 6)
+      assert.equal(pack.at(-1), sim.race.officer)
+      assert.ok(pack.slice(0, -1).every((v) => v.racer))
+      assert.ok(pack.at(-1).emergency)
       const lead = pack[0]
       for (const v of pack)
         assert.equal(ride(v, { tier: 'mild' })[0].helmet, v.racer ? 'bare' : 'full')
       let honks = 0,
         change = false,
-        ranRed = false
+        ranRed = new Set()
       for (let i = 0; i < 900 && sim.cars.length; i++) {
         sim.step(0.05, 0)
         if (lead.honk === sim.time) honks++
-        if (lead.index === 1 && !green(route.path[0], sim.time)) ranRed = true
+        for (const bike of sim.cars) {
+          assert.equal(bike.speed, bike.max)
+          assert.equal(bike.speed, 22)
+          if (bike.index === 1 && !green(route.path[0], sim.time)) ranRed.add(bike)
+          const previous = pack[pack.indexOf(bike) - 1]
+          if (previous && sim.cars.includes(previous))
+            assert.ok(Math.abs(previous.travelled - bike.travelled - 6) < 1e-6)
+        }
         const { z } = sim.position(lead)
         if (one ? z > 1 : z * sim.side < 0) change = true
       }
-      assert.ok(change && ranRed && honks >= 2)
+      assert.ok(change && honks >= 2)
+      assert.equal(ranRed.size, pack.length)
       assert.equal(sim.race, null)
       assert.equal(sim.finished, pack.length)
       assert.equal(sim.space.active.size, 0)
@@ -214,10 +227,10 @@ test('tree variations share a fixed box budget and are stable across rebuilds', 
 test('a race stays on its side when the oncoming lane is occupied', () => {
   const { sim, edges } = street({ buildings: skyline })
   sim.events = () => 0.1
-  sim.raceNight(3)
-  const lead = sim.race.riders[0]
   const oncoming = sim.spawn({ path: edges.filter((e) => e.dx < 0).reverse(), modes: 1 }, 0.68)
   oncoming.max = 0
+  sim.raceNight(3)
+  const lead = sim.race.riders[0]
   for (let i = 0; i < 80; i++) {
     sim.step(0.05, 0)
     const { x, z } = sim.position(lead)
@@ -253,4 +266,109 @@ test('a blocked pickup cancels the trip without leaving a passenger or a parked 
     assert.ok(!taxi.pillion && !taxi.stops[0]?.person)
   }
   assert.equal(sim.finished, 1)
+})
+
+test('race horns continue through quiet moments between police orders and laughter', () => {
+  const { sim } = street({ buildings: skyline })
+  sim.events = () => 0.5
+  sim.raceNight(2)
+  const race = sim.race
+  assert.equal(race.riders.length, 7)
+  const order = raceLine(race, 0)
+  assert.equal(order.owner, race.officer)
+  assert.match(order.text, /Pull over/)
+  assert.match(raceLine(race, 8).text, /under arrest/)
+  const laugh = raceLine(race, 3)
+  assert.ok(laugh.owner.racer)
+  assert.match(laugh.text, /haha/i)
+  assert.notEqual(laugh.owner, raceLine(race, 6).owner)
+  for (let i = 0; i < 55; i++) sim.step(0.05, 0)
+  assert.ok(race.riders.every((v) => !v.racer || v.honk > 0))
+  assert.equal(raceLine(race, sim.time), undefined)
+})
+
+test('the whole line must clear the rail crossing before the train', () => {
+  const rail = { y: 0, passes: [{ from: 4, to: 12, period: 60 }] }
+  const { sim } = street({ buildings: skyline, rail })
+  sim.raceNight(3)
+  assert.ok(!sim.race)
+  assert.equal(sim.cars.length, 0)
+  assert.equal(sim.space.active.size, 0)
+  sim.reset()
+  sim.time = 15
+  sim.raceNight(3)
+  assert.ok(sim.race)
+})
+
+test('cross traffic and pedestrians wait until the officer clears their crossing', () => {
+  const { sim } = street({ buildings: skyline, signal: true })
+  sim.events = () => 0.1
+  sim.raceNight(2)
+  const { officer } = sim.race
+  const crossing = { x: 0, z: 0, c: 0, s: 1, y: 0, h: 5, w: 0.5, cell: cellAt(0, 0), end: 10 }
+  const walker = { walker: true, walked: 0, claims: [] }
+  const [edge] = graph([
+    {
+      a: { id: 7, x: 0, z: -45 },
+      b: { id: 8, x: 0, z: 90 },
+      length: 135,
+      width: 4,
+      one: true,
+      modes: 1,
+    },
+  ])
+  const car = sim.spawn({ path: [edge], modes: 1 })
+  assert.ok(car)
+  let passed = false
+  for (let i = 0; i < 300; i++) {
+    sim.step(0.05, 0)
+    if (sim.position(officer).x < 2) {
+      assert.ok(sim.position(car).z < 0)
+      assert.equal(sim.space.cross(walker, [crossing]), false)
+    } else if (sim.position(car).z > 5) passed = true
+  }
+  assert.ok(passed)
+  assert.ok(sim.space.cross(walker, [crossing]))
+})
+
+test('an occupied race lane prevents a partial start and leaves the original claims intact', () => {
+  const { sim, route } = street({ buildings: skyline })
+  const car = sim.spawn({ ...route, modes: 1 }, 0.5)
+  const claims = car.claims.length
+  sim.raceNight(2)
+  assert.ok(!sim.race)
+  assert.equal(sim.cars.length, 1)
+  assert.equal(car.claims.length, claims)
+  for (let i = 0; i < 400; i++) sim.step(0.05, 0)
+  for (const cell of sim.space.cells.values()) assert.equal(cell.size, 0)
+})
+
+test('rain prevents starts and releases the whole chase without resetting traffic', () => {
+  const { sim, route } = street({ buildings: skyline })
+  const car = sim.spawn({ ...route, modes: 1 })
+  const weather = (weather, live) => {
+    const scene = atmosphere({ ...defaultLook, weather }, { weather: live })
+    sim.raceNight(3, scene.clothing.rain)
+  }
+  for (const wet of ['lightRain', 'rain', 'heavyRain', 'storm']) {
+    weather(wet, 'clear')
+    assert.ok(!sim.race)
+    weather('auto', wet)
+    assert.ok(!sim.race)
+  }
+  for (const dry of ['clear', 'partlyCloudy', 'cloudy', 'fog']) {
+    weather(dry, 'storm')
+    const { officer } = sim.race
+    const before = officer.version
+    assert.ok(officer.claims.length)
+    weather('auto', 'rain')
+    assert.equal(sim.race, null)
+    assert.equal(officer.claims.length, 0)
+    assert.ok(officer.version > before)
+    assert.equal(sim.cars.length, 1)
+    assert.equal(sim.cars[0], car)
+    assert.ok(car.claims.length)
+  }
+  weather('auto', 'cloudy')
+  assert.ok(sim.race)
 })
