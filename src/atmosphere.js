@@ -153,6 +153,11 @@ const themes = {
   },
 }
 
+// Unknown temperatures count as mild.
+function clothingTier(degrees = 25) {
+  return degrees >= 30 ? 'hot' : degrees >= 22 ? 'mild' : degrees >= 15 ? 'cool' : 'cold'
+}
+
 export function atmosphere({ time, weather, theme }, current) {
   if (time === 'auto') time = current?.time ?? 'day'
   if (weather === 'auto') weather = current?.weather ?? 'clear'
@@ -176,8 +181,9 @@ export function atmosphere({ time, weather, theme }, current) {
     snow: w.snow,
     fall: w.fall,
     clothing: {
-      cold: weather === 'snow' || (current?.temperature ?? Infinity) < 20,
+      tier: weather === 'snow' ? 'cold' : clothingTier(current?.temperature),
       rain: ['lightRain', 'rain', 'heavyRain', 'storm'].includes(weather),
+      sunny: time === 'day' && ['clear', 'partlyCloudy'].includes(weather),
     },
     grade: { shade: style.shade, light: style.light, amount: style.graded },
   }

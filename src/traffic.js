@@ -2,11 +2,15 @@ import { rng } from './map.js'
 import { routes, green } from './network.js'
 import { makeTrack, interpolate } from './trajectory.js'
 import { Occupancy } from './occupancy.js'
-import { BIKE, BUS, CAR, kinds } from './vehicles.js'
+import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
+import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
 export { graph, green, routes } from './network.js'
 
 const busShare = 0.16
+const fleets = { taxi: 'taxis', delivery: 'couriers', biketaxi: 'bikeTaxis' }
 
+// Cyclos and tuk-tuks keep to the lanes of cars and are narrower, so the space for
+// cars covers them.
 export function routeKinds({ path, modes }) {
   const list = []
   if (modes & 1) list.push(CAR)
@@ -16,8 +20,12 @@ export function routeKinds({ path, modes }) {
 }
 
 export class Traffic {
-  constructor(edges, x = 0, z = 0, left = false, seed = 721) {
+  constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
     this.random = rng(seed)
+    // Looks have their own sequence, so new styles do not change the flow of trips.
+    this.looks = rng(seed ^ 0x5bd1e995)
+    this.mix = mixFor(regionCodes)
+    this.skinWeights = skinWeightsFor(regionCodes)
     this.side = left ? -1 : 1
     this.paths = routes(edges, x, z, this.random)
     this.cars = []
@@ -35,10 +43,22 @@ export class Traffic {
 
   spawn(route) {
     const { path, modes } = route
-    let kind = modes === 2 || (modes === 3 && this.random() < 0.32) ? BIKE : CAR
+    let kind = modes === 2 || (modes === 3 && this.random() < this.mix.bikes) ? BIKE : CAR
     route.kinds ??= routeKinds(route)
     if (kind === CAR && route.kinds.includes(BUS) && this.random() < busShare) kind = BUS
+    const { looks, mix } = this
+    // Keep cyclos off routes that use only major roads, where they would hold up traffic.
+    if (kind === BIKE && modes === 3 && looks() < mix.cyclos && !path.every((e) => e.major))
+      kind = CYCLO
+    if (kind === CAR && looks() < mix.tuktuks) kind = TUKTUK
     const { half, speed, spread } = kinds[kind]
+    const model =
+      kind === CAR
+        ? weighted(mix.cars, looks())
+        : kind === BIKE
+          ? weighted(mix.frames, looks())
+          : null
+    const fleet = kind === BUS ? 'buses' : fleets[model]
     const track = this.track(route, kind)
     const v = {
       path,
@@ -49,10 +69,16 @@ export class Traffic {
       point: 0,
       until: 1,
       speed: Math.min(6, path[0].limit),
-      max: speed + this.random() * spread,
+      max: Math.min(slowModels[model] ?? Infinity, speed + this.random() * spread),
       kind,
       half,
       color: Math.floor(this.random() * 8),
+      model,
+      mix,
+      brand: fleet && pickBrand(mix.brands[fleet], looks()),
+      style: Math.floor(looks() * 2 ** 32),
+      skin: skinTone(this.skinWeights, looks()),
+      pillion: roomyModels.includes(model) && looks() < mix.pillions,
       claims: [],
       wait: 0,
       version: 0,

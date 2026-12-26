@@ -116,7 +116,7 @@ The worker builds a 500 m neighborhood with extra scenery and routing space in a
 
 When either setting is live, the browser sends the displayed pin’s latitude and longitude rounded to three decimal places to [Open-Meteo](https://open-meteo.com/), including for local maps. It checks temperature, daylight and weather every 15 minutes. Choose fixed values for both settings to stop these requests.
 
-The footer shows the temperature in °C when available. Below 20°C or in snow, walkers and motorbike riders wear coats. In rain, from drizzle to thunderstorms, walkers carry umbrellas and both wear raincoats. Manually selecting snow or rain also changes their clothing.
+The footer shows the temperature in °C when available. Clothes follow it in four steps: hot from 30°C, mild from 22°C, cool from 15°C, and cold below that or in snow. Without a temperature, people dress for mild weather. In rain, from drizzle to thunderstorms, walkers carry umbrellas or wear hooded coats and ponchos, and everyone on a motorbike wears a raincoat. Manually selecting snow or rain also changes their clothing.
 
 If a check fails, the browser retries after five minutes. It keeps the last conditions for that pin and labels them **Last**. Until the first successful report, live weather defaults to clear and live lighting defaults to day.
 
@@ -126,7 +126,7 @@ The **Classic**, **Blossom**, **Neon** and **Retro paper** themes set the scene 
 
 ### Level 2 simulation
 
-The [street models](docs/traffic.png) include animated pedestrians, helmeted riders, taxis, wagons, buses and three-lens signals. Pedestrian skin tones use [adjustable artistic presets](src/walkers.js) for regions worldwide. These weights are illustrative. The app looks up the pin locally, uses the most specific matching preset and gives all four shades equal weight for unknown locations. Presets leave walking routes and speeds unchanged.
+The [street models](docs/traffic.png) include animated pedestrians, helmeted riders, taxis, buses and three-lens signals. The image shows an earlier set of models. [Outfits](src/wardrobe.js) combine separate tops, bottoms, hair and hats for women and men. The [traffic mix](src/regions.js) depends on the country: Vietnam has mostly motorbikes, cyclos and small electric cars, and Thailand has more pickups and tuk-tuks. Other countries share one mix. Taxis, buses, couriers and bike taxis use the [colors of local operators](src/brands.js), without logos or names. Skin tones use [adjustable artistic presets](src/regions.js) for regions worldwide. These weights are illustrative. The app looks up the pin locally, uses the most specific matching preset and gives all four shades equal weight for unknown locations. Presets leave walking routes and speeds unchanged.
 
 Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 

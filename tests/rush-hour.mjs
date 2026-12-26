@@ -6,16 +6,18 @@ import { locate, packCells, combineChunks } from '../src/locations.js'
 import { chunkMargin, decode, samples, splitMap } from '../src/map.js'
 import { Traffic, graph, routeKinds } from '../src/traffic.js'
 import { allowedTurn } from '../src/network.js'
-import { BUS } from '../src/vehicles.js'
+import { BIKE, BUS, CYCLO, TUKTUK } from '../src/vehicles.js'
 import { Walkers } from '../src/walkers.js'
 import { scenery } from '../src/geometry.js'
 import { cameraBounds } from '../src/view.js'
 
-// Rendered half lengths and half widths of a car, a bike and a bus.
+// Rendered half lengths and half widths of a car, a bike, a bus, a cyclo and a tuk-tuk.
 const bodies = [
   [2.325, 1.14],
   [1.26, 0.4],
   [5.23, 1.25],
+  [1.47, 0.57],
+  [1.47, 0.71],
 ]
 
 function checkTrips(sim, pin, region) {
@@ -110,6 +112,8 @@ if (process.env.BEND_FIXTURE) pins.push({ id: 'bend', lat: 44.045, lon: -121.314
 
 const seed = Number(process.env.SEED ?? 721)
 const demand = Number(process.env.DEMAND ?? 100)
+// Try the traffic mix of another country on the sample streets, for example TH.
+if (process.env.REGION) for (const pin of pins) pin.regionCodes = [process.env.REGION]
 const selected = pins.filter((pin) => !process.argv[2] || process.argv[2] === pin.id)
 assert.ok(selected.length, 'Unknown pin or missing TEST_PACKS / BEND_FIXTURE')
 for (const pin of selected) {
@@ -133,7 +137,7 @@ for (const pin of selected) {
     roads,
     parts.flatMap((t) => t.turns),
   )
-  const sim = new Traffic(edges, region.cx, region.cz, pin.left, seed)
+  const sim = new Traffic(edges, region.cx, region.cz, pin.left, seed, pin.regionCodes)
   const walkers = new Walkers({
     roads,
     edges,
@@ -142,16 +146,23 @@ for (const pin of selected) {
     cx: region.cx,
     cz: region.cz,
     seed,
+    regionCodes: pin.regionCodes,
   })
   assert.ok(walkers.people.length > 50)
   let started = 0,
     buses = 0,
+    bikes = 0,
+    cyclos = 0,
+    tuktuks = 0,
     crossed = 0
   const spawn = sim.spawn.bind(sim)
   sim.spawn = (route) => {
     const vehicle = spawn(route)
     if (vehicle) started++
     if (vehicle?.kind === BUS) buses++
+    if (vehicle?.kind === BIKE) bikes++
+    if (vehicle?.kind === CYCLO) cyclos++
+    if (vehicle?.kind === TUKTUK) tuktuks++
     return vehicle
   }
   const enter = walkers.enter.bind(walkers)
@@ -200,6 +211,12 @@ for (const pin of selected) {
     'trips',
     buses,
     'buses',
+    bikes,
+    'bikes',
+    cyclos,
+    'cyclos',
+    tuktuks,
+    'tuk-tuks',
     walkers.people.length,
     'walkers',
     crossed,

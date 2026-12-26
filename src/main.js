@@ -395,7 +395,14 @@ function startTraffic() {
     roads,
     data.flatMap((t) => t.turns),
   )
-  simulation = new Traffic(edges, region.cx, region.cz, $('left').checked)
+  simulation = new Traffic(
+    edges,
+    region.cx,
+    region.cz,
+    $('left').checked,
+    undefined,
+    region.regionCodes,
+  )
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // Walkers are decoration. Traffic must still run if they cannot be built.
   try {

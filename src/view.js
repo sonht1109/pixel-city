@@ -3,7 +3,7 @@ import { loadingGround } from './ground.js'
 import { boundary, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
-import { pedestrian, trafficLight, vehicle } from './models.js'
+import { maxBoxes, pedestrian, trafficLight, vehicle } from './models.js'
 import { signPalette } from './places.js'
 
 const cube = new T.BoxGeometry()
@@ -475,7 +475,11 @@ export class View {
     const maxVehicles = 350,
       maxWalkers = 240
     const maxSignals = 600
-    this.movers = instances(cube, this.paint, maxVehicles * 32 + maxWalkers * 26 + maxSignals * 10)
+    this.movers = instances(
+      cube,
+      this.paint,
+      maxVehicles * maxBoxes.vehicle + maxWalkers * maxBoxes.walker + maxSignals * 10,
+    )
     this.umbrellas = instances(
       umbrellaGeometry(),
       new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.48 }),

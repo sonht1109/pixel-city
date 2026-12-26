@@ -19,20 +19,28 @@ test('current conditions distinguish cloud, fog and precipitation intensity', ()
   assert.throws(() => conditions({ weather_code: 0 }))
 })
 
-test('coats start below 20°C and rain gear follows the displayed weather', () => {
+test('clothing tiers follow the temperature and rain gear follows the displayed weather', () => {
   const outfit = (temperature_2m, weather = 'auto') =>
     atmosphere(
       { ...defaultLook, weather },
       conditions({ weather_code: 0, is_day: 1, temperature_2m }),
     ).clothing
-  for (const degrees of [null, undefined, '7', 20, 25])
-    assert.deepEqual(outfit(degrees), { cold: false, rain: false })
-  for (const degrees of [-3, 0, 19.9]) assert.equal(outfit(degrees).cold, true)
-  assert.equal(outfit(undefined, 'snow').cold, true)
+  for (const degrees of [null, undefined, '7', 22, 29.9])
+    assert.deepEqual(outfit(degrees), { tier: 'mild', rain: false, sunny: true })
+  for (const [degrees, tier] of [
+    [-3, 'cold'],
+    [14.9, 'cold'],
+    [15, 'cool'],
+    [21.9, 'cool'],
+    [30, 'hot'],
+  ])
+    assert.equal(outfit(degrees).tier, tier)
+  assert.equal(outfit(31, 'snow').tier, 'cold')
+  assert.equal(outfit(31, 'cloudy').sunny, false)
   assert.equal(outfit(10, 'fog').rain, false)
   for (const weather of ['lightRain', 'rain', 'heavyRain', 'storm']) {
-    assert.deepEqual(outfit(23, weather), { cold: false, rain: true })
-    assert.deepEqual(outfit(13, weather), { cold: true, rain: true })
+    assert.deepEqual(outfit(23, weather), { tier: 'mild', rain: true, sunny: false })
+    assert.deepEqual(outfit(13, weather), { tier: 'cold', rain: true, sunny: false })
   }
 })
 
