@@ -554,21 +554,28 @@ function loadFailed(message) {
   notice(message, true)
 }
 worker.onerror = () => loadFailed('Map generation failed. Please try again.')
-// Frame the curb from an angle along the street, above nearby roofs.
-$('pickup').onclick = () => {
-  const run = simulation?.collection
-  const stop = run?.stops[0]
-  if (!stop) return
-  const { x, z, angle } = run.track.points[stop.point]
-  Object.assign(view.cam, {
-    x: x - region.x,
-    z: z - region.z,
-    zoom: 4,
-    pitch: 1.22,
-    rotation: -angle + (stop.across < 0 ? Math.PI : 0) + 1.15,
-  })
-  view.update()
+
+const pickup = $('pickup')
+pickup.onclick = () => {
+  if (view.following) view.stopFollowing()
+  else if (simulation?.collection) view.followTruck(simulation.collection)
 }
+
+function syncTruck() {
+  const run = simulation.collection
+  stats.pickups = run?.stops.length ?? 0
+  if (view.following) {
+    if (view.following.run !== run) view.stopFollowing()
+    else if (run.truck) view.trackTruck(simulation.position(run.truck))
+  }
+  if (pickup.hidden !== !run) pickup.hidden = !run
+  const active = !!view.following
+  if (pickup.getAttribute('aria-pressed') !== String(active)) {
+    pickup.setAttribute('aria-pressed', String(active))
+    pickup.querySelector('span').textContent = active ? 'Stop following' : 'Follow trash truck'
+  }
+}
+
 let last = 0
 function frame(now) {
   requestAnimationFrame(frame)
@@ -585,10 +592,7 @@ function frame(now) {
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
     if (simulation) {
-      const stops = simulation.collection?.stops
-      stats.pickups = stops?.length ?? 0
-      const show = !!stops?.[0]?.near
-      if ($('pickup').hidden === show) $('pickup').hidden = !show
+      syncTruck()
       view.traffic(simulation, walkers, metro)
       bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)

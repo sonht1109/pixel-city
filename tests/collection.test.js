@@ -26,11 +26,16 @@ test('one truck holds its lane while a worker collects the sack on the driving s
     sim.midnight()
     assert.equal(sim.cars.length, 1)
     const [truck] = sim.cars
+    assert.equal(sim.collection.truck, truck)
     assert.equal(truck.model, 'garbage')
     assert.equal(truck.stops[0].bin, bin)
-    let follower, picked, loaded, visited
+    let follower, picked, loaded, visited, departing
     for (let i = 0; i < 1200 && sim.cars.length; i++) {
       sim.step(0.05, 0)
+      if (sim.cars.includes(truck) && !truck.stops.length && truck.speed > 0) {
+        assert.equal(sim.collection.truck, truck)
+        departing = true
+      }
       if (i === 50) follower = sim.spawn(sim.paths[0])
       if (truck.d < truck.track.total && follower) assert.ok(truck.d - follower.d >= 4.5)
       const worker = collector(truck, sim.position(truck))
@@ -45,14 +50,17 @@ test('one truck holds its lane while a worker collects the sack on the driving s
         if (worker.lift > 0.9) loaded = true
       }
     }
-    assert.ok(picked && loaded)
+    assert.ok(picked && loaded && departing)
+    assert.equal(sim.collection, null)
     assert.equal(sim.finished, 2)
     assert.equal(sim.bins.filter((b) => b.empty).length, 1)
     for (const cell of sim.space.cells.values()) assert.equal(cell.size, 0)
     sim.midnight(true)
+    assert.equal(sim.collection.truck, sim.cars[0])
     assert.ok(sim.cars[0].d > 0)
     assert.ok(sim.bins.every((b) => !b.empty))
     sim.reset()
+    assert.equal(sim.collection, null)
     sim.step(1, 0)
     assert.equal(sim.cars.length, 0)
   }

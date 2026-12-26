@@ -190,13 +190,12 @@ export class Traffic {
   // The hour picker starts an already populated street. Put the truck
   // on the approach to its first stop there. Live runs enter off screen.
   midnight(preview = false) {
-    if (this.collection?.pending || this.cars.some((v) => v.stops)) return
+    if (this.collection) return
     for (const bin of this.bins) bin.empty = false
     const run = collectionRun(this)
     if (!run) return
     this.collection = {
       ...run,
-      pending: true,
       kind: CAR,
       model: 'garbage',
       half: kinds[CAR].half,
@@ -209,10 +208,8 @@ export class Traffic {
     if (preview) {
       for (const distance of [12, 8, 4]) {
         const progress = Math.max(0, run.stops[0].d - distance) / run.track.total
-        if (this.enter(this.collection, progress)) {
-          this.collection.pending = false
-          break
-        }
+        this.collection.truck = this.enter(this.collection, progress)
+        if (this.collection.truck) break
       }
     }
   }
@@ -351,7 +348,10 @@ export class Traffic {
     const count = v.claims.length
     this.space.release(v, v.d >= total ? Infinity : Math.min(v.point, v.until - 1))
     if (count !== v.claims.length) v.version++
-    if (v.d >= total) this.finished++
+    if (v.d >= total) {
+      this.finished++
+      if (v === this.collection?.truck) this.collection = null
+    }
   }
 
   // Put vehicles on the roads as after some minutes at this demand.
@@ -379,7 +379,7 @@ export class Traffic {
 
   step(dt, demand) {
     this.time += dt
-    if (this.collection?.pending && this.enter(this.collection)) this.collection.pending = false
+    if (this.collection) this.collection.truck ??= this.enter(this.collection)
     this.pace = 1 + 0.25 * Math.max(0, 1 - demand / 85)
     // Meter inflow as queues grow. Leave storage for circulating traffic,
     // especially where several saturated blocks could form a closed loop.

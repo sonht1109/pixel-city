@@ -158,7 +158,7 @@ The hour starts at the local time of the selected place. The app looks up the ti
 
 Schools, hospitals and buildings at least 20 metres tall get a green bin with a yellow lid where space allows. Ordinary houses are excluded. The bin goes near the curb, or beside the building if there is no suitable street.
 
-At midnight local time, one [garbage truck](src/collection.js) takes a random through route with up to five reachable stops. A worker carries a bag from each bin to the truck. The crew skips blocked curbs. Set the hour to **00:00** to replay a run and choose **View pickup** to zoom in when the next stop is within camera range.
+At midnight local time, one [garbage truck](src/collection.js) takes a random through route with up to five reachable stops. A worker carries a bag from each bin to the truck. The crew skips blocked curbs. Set the hour to **00:00** to replay a run and choose **Follow trash truck** to ride along between stops. Zoom or rotate while following. Pan to take control, or choose **Stop following** to return to your previous view.
 
 ### Trains
 

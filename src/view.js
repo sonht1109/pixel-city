@@ -244,12 +244,12 @@ export function clampPitch(pitch) {
   return T.MathUtils.clamp(pitch, PITCH_MIN, PITCH_MAX)
 }
 
-export function cameraBounds(w, h, scale, pitch, angle) {
+export function cameraBounds(w, h, scale, pitch, angle, range = panLimit) {
   const x = w / (2 * scale),
     z = h / (2 * scale * Math.sin(pitch))
   const c = Math.abs(Math.cos(angle)),
     s = Math.abs(Math.sin(angle))
-  const limit = (extent) => Math.max(0, Math.min(panLimit, boundary - 16 - extent))
+  const limit = (extent) => Math.max(0, Math.min(range, boundary - 16 - extent))
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
@@ -628,6 +628,7 @@ export class View {
   reset(region, camera = {}) {
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
+    this.following = null
     for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
     this.defaultPitch = 0.72
@@ -658,6 +659,26 @@ export class View {
     if (this.region) this.update()
   }
 
+  followTruck(run) {
+    this.following = { run, previous: this.cam }
+    // Keep a steady heading through turns. Zoom and orbit remain adjustable.
+    this.cam = { ...this.cam, zoom: 4, pitch: 1.22 }
+    this.dirty = true
+  }
+
+  trackTruck({ x, z }) {
+    if (this.focus.x === x && this.focus.z === z && !this.dirty) return
+    this.cam.x = x - this.region.x
+    this.cam.z = z - this.region.z
+    this.update()
+  }
+
+  stopFollowing() {
+    this.cam = this.following.previous
+    this.following = null
+    this.update()
+  }
+
   update() {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
@@ -667,7 +688,9 @@ export class View {
     this.pitch = cam.pitch
     this.scale = Math.max(w / 450, h / 265) * cam.zoom
     // Constrain the whole rotated ground footprint, including the tallest vehicle.
-    const bounds = cameraBounds(w, h, this.scale, cam.pitch, cam.rotation)
+    // Follow beyond the normal pan limit while keeping road entrances offscreen.
+    const range = this.following ? boundary : panLimit
+    const bounds = cameraBounds(w, h, this.scale, cam.pitch, cam.rotation, range)
     const limit = (n, base, span) => T.MathUtils.clamp(n, base - span, base + span)
     cam.x = limit(cam.x, region.cx - region.x, bounds.x)
     cam.z = limit(cam.z, region.cz - region.z, bounds.z)
@@ -872,6 +895,7 @@ export class View {
   }
 
   pan(dx, dz) {
+    this.following = null
     const a = this.cam.rotation,
       c = Math.cos(a),
       s = Math.sin(a)
@@ -906,7 +930,8 @@ export class View {
         const angle = (v) => Math.atan2(v.clientY - p.clientY, v.clientX - p.clientX)
         this.cam.zoom *= len(e) / Math.max(len(prev), 1)
         this.cam.rotation += angle(e) - angle(prev)
-        this.pan((e.clientX - prev.clientX) / 2, (e.clientY - prev.clientY) / 2)
+        if (this.following) this.update()
+        else this.pan((e.clientX - prev.clientX) / 2, (e.clientY - prev.clientY) / 2)
       } else if (this.orbitMode || e.buttons & 6 || e.shiftKey || e.ctrlKey) {
         this.orbit(e.clientX - prev.clientX, e.clientY - prev.clientY)
       } else this.pan(e.clientX - prev.clientX, e.clientY - prev.clientY)
@@ -948,7 +973,10 @@ export class View {
     bind('rotate-left', () => (this.cam.rotation -= Math.PI / 4))
     bind('rotate-right', () => (this.cam.rotation += Math.PI / 4))
     bind('compass', () => (this.cam.rotation = 0))
-    bind('center', () => Object.assign(this.cam, { x: 0, z: 0, zoom: 1, pitch: this.defaultPitch }))
+    bind('center', () => {
+      this.following = null
+      Object.assign(this.cam, { x: 0, z: 0, zoom: 1, pitch: this.defaultPitch })
+    })
     const orbitBtn = document.getElementById('orbit')
     if (orbitBtn) orbitBtn.onclick = () => this.setOrbitMode(!this.orbitMode)
   }

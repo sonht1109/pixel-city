@@ -135,6 +135,22 @@ try {
   assert.equal(await page.innerText('#clock'), '00:00')
   const pickups = await page.evaluate(() => window.pixelCityStats.pickups)
   assert.ok(pickups > 0 && pickups <= 5)
+  // With the angle fixed, the pin moves on screen as the camera tracks the truck.
+  const marker = () => page.locator('#marker').evaluate((el) => el.style.transform)
+  const beforeFollow = await marker()
+  await page.getByRole('button', { name: 'Follow trash truck' }).click()
+  await page.getByRole('button', { name: 'Stop following' }).waitFor()
+  const parked = await marker()
+  assert.notEqual(parked, beforeFollow)
+  await page.click('#pause')
+  await page.waitForFunction(
+    (start) => document.querySelector('#marker').style.transform !== start,
+    parked,
+  )
+  await page.click('#pause')
+  await page.click('#pickup')
+  assert.equal(await marker(), beforeFollow)
+  await page.click('#pickup')
   await page.fill('#hour', '17.25')
   await page.locator('#pickup').waitFor({ state: 'hidden' })
   const busy = await vehicles()
