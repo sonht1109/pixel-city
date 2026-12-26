@@ -23,6 +23,9 @@ import {
 
 // Labels share one texture, so a dense tile keeps only its most useful signs.
 const maxSigns = 48
+const maxShopSigns = 48
+// A main road is worth this many metres more than a lane when a sign needs a wall.
+const mainRoadGain = 25
 
 const colorTable = Uint8Array.from({ length: 256 }, (_, i) =>
   Math.round(255 * ColorManagement.colorSpaceToWorking(new Color(i / 255, 0, 0), SRGBColorSpace).r),
@@ -873,7 +876,8 @@ function inside(x, z, path) {
 
 // Size a sign board from its text. A long name uses two lines when the wall is narrow.
 export function signLayout(name, lineHeight, maxWidth, maxHeight) {
-  const widthOf = (text) => lineHeight * (text.length * 0.36 + 0.6)
+  // Thai vowel and tone marks sit above or below a letter and add no width.
+  const widthOf = (text) => lineHeight * (text.replace(/\p{M}/gu, '').length * 0.36 + 0.6)
   let lines = [name]
   let height = lineHeight
   if (widthOf(name) > maxWidth && lineHeight * 1.7 <= maxHeight) {
@@ -1013,6 +1017,7 @@ export function scenery({
       floors,
       isPart,
       hasParts: false,
+      shops: shape.shops || [],
     }
     if (isPart) parts.push(entry)
     else outlines.push(entry)
@@ -1177,9 +1182,41 @@ export function scenery({
     return false
   }
 
-  // Find the wall that faces the nearest street. Without a street, use the longest wall.
-  function streetWall(path) {
-    let best = null
+  const boxed = outlines.map((entry) => {
+    const xs = entry.path.map((p) => p.x),
+      zs = entry.path.map((p) => p.z)
+    return {
+      entry,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minZ: Math.min(...zs),
+      maxZ: Math.max(...zs),
+    }
+  })
+
+  // A wall is hidden when a neighbor that is higher than `y` touches it. `u` is the
+  // distance from the wall center.
+  function hiddenWall(body, wall, u, y) {
+    const x = wall.x + wall.ux * u + wall.ox * 0.8,
+      z = wall.z + wall.uz * u + wall.oz * 0.8
+    return boxed.some(
+      ({ entry, minX, maxX, minZ, maxZ }) =>
+        entry !== (body.parent || body) &&
+        entry.maxH > y &&
+        x >= minX &&
+        x <= maxX &&
+        z >= minZ &&
+        z <= maxZ &&
+        inside(x, z, entry.path),
+    )
+  }
+
+  // Score each wall by the street it faces. A lower score is better. A main road wins
+  // over a lane that is a little closer. Without a street, longer walls are better.
+  function streetWalls(entry) {
+    if (entry.walls) return entry.walls
+    const { path } = entry
+    const found = []
     for (let i = 0; i < path.length; i++) {
       const a = path[i],
         b = path[(i + 1) % path.length],
@@ -1187,7 +1224,7 @@ export function scenery({
       if (length < 2.4) continue
       const ux = (b.x - a.x) / length,
         uz = (b.z - a.z) / length
-      const wall = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux, uz, ox: uz, oz: -ux, length }
+      const wall = { a, b, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, ux, uz, ox: uz, oz: -ux, length }
       let score = 1e6 - length
       for (const road of streetsAtGrade) {
         // Skip far roads and roads behind the wall.
@@ -1199,21 +1236,60 @@ export function scenery({
           (road.b.x - wall.x) * wall.ox + (road.b.z - wall.z) * wall.oz,
         )
         if (front <= 0) continue
-        const d = pointToSegmentDistSq(wall.x, wall.z, road.a, road.b)
+        const d = Math.sqrt(pointToSegmentDistSq(wall.x, wall.z, road.a, road.b))
         // Prefer walls that face the street over side walls at the same distance.
         const facing = Math.abs(ux * (road.b.x - road.a.x) + uz * (road.b.z - road.a.z))
         const roadLength = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z) || 1
-        score = Math.min(score, Math.sqrt(d) + 12 * (1 - facing / roadLength))
+        const gain = road.major && d < 60 ? mainRoadGain : 0
+        score = Math.min(score, d + 12 * (1 - facing / roadLength) - gain)
       }
-      if (!best || score < best.score) best = { ...wall, score }
+      found.push({ ...wall, score })
     }
-    return best
+    entry.walls = found.sort((v, w) => v.score - w.score)
+    return entry.walls
   }
 
-  function addFront({ path, h, minH }, category, wallTop) {
+  // Use the best wall that no neighbor covers at the given height.
+  function streetWall(entry, y = 3) {
+    const found = streetWalls(entry)
+    return found.find((wall) => !hiddenWall(entry, wall, 0, y)) || found[0]
+  }
+
+  // Keep the space of a sign or an awning. `u` is the distance from the wall center.
+  function reserve(wall, u, width, y, height) {
+    wall.taken ??= []
+    wall.taken.push({ from: u - width / 2, to: u + width / 2, y, top: y + height })
+  }
+
+  // Find the free space on a wall that is nearest to `u`.
+  function freeSpace(wall, u, width, y, height) {
+    const limit = (wall.length - width) / 2 - 0.1
+    if (limit < 0) return null
+    const gap = 0.3
+    const taken = (wall.taken || []).filter((t) => t.y < y + height && t.top > y)
+    const wanted = Math.max(-limit, Math.min(limit, u))
+    return [wanted, ...taken.flatMap((t) => [t.from - gap - width / 2, t.to + gap + width / 2])]
+      .filter(
+        (c) =>
+          Math.abs(c) <= limit &&
+          taken.every((t) => c + width / 2 <= t.from - 0.2 || c - width / 2 >= t.to + 0.2),
+      )
+      .sort((a, b) => Math.abs(a - wanted) - Math.abs(b - wanted))[0]
+  }
+
+  // A building drawn as parts uses the walls of its parts.
+  function wallBodies(entry) {
+    if (!entry.hasParts) return [entry]
+    const own = parts.filter((p) => p.parent === entry)
+    const grounded = own.filter((p) => p.minH <= 0.2)
+    return grounded.length ? grounded : own
+  }
+
+  function addFront(entry, category, wallTop) {
+    const { h, minH } = entry
     const design = placeDesigns[category]
     if (!design?.accent || design.front === 'none' || minH > 0.2 || wallTop < 3.4) return
-    const wall = streetWall(path)
+    const wall = streetWall(entry)
     if (!wall) return
     const angle = Math.atan2(wall.uz, wall.ux)
     const put = (y, out, width, height, depth, color) =>
@@ -1230,6 +1306,7 @@ export function scenery({
       )
     const width = Math.min(wall.length * 0.92, 18)
     if (design.front === 'awning') {
+      reserve(wall, 0, width, 2.35, 0.38)
       put(2.55, 0.6, width, 0.18, 1.2, design.accent)
       put(2.35, 1.14, width, 0.24, 0.12, 0xfff4e2)
     } else if (design.front === 'entrance') {
@@ -1241,61 +1318,111 @@ export function scenery({
     if (design.front === 'cross' && wallTop >= 5) {
       const size = Math.min(2.4, wall.length * 0.5)
       const y = Math.min(wallTop, h) - 0.7 - size
+      reserve(wall, 0, size, y, size)
       put(y, 0.1, size, size, 0.2, 0xffffff)
       put(y + size * 0.4, 0.2, size * 0.7, size * 0.2, 0.2, design.accent)
       put(y + size * 0.15, 0.2, size * 0.2, size * 0.7, 0.2, design.accent)
     }
   }
 
+  function hang(wall, u, { lines, width, height }, y, name, kind) {
+    const out = 0.2
+    reserve(wall, u, width, y, height)
+    return {
+      name,
+      lines,
+      x: wall.x + wall.ux * u + wall.ox * out,
+      y,
+      z: wall.z + wall.uz * u + wall.oz * out,
+      width,
+      height,
+      depth: 0.36,
+      angle: Math.atan2(wall.uz, wall.ux),
+      kind,
+    }
+  }
+
   // Mount the name on the street wall: over the shopfront, or below the roof of a
-  // large building. A building drawn as parts uses the walls of its parts.
-  function wallSign(entry) {
+  // large building. The view shows two adjacent walls, so a large building can repeat
+  // its name on the opposite side.
+  function nameSign(entry, opposite = false) {
     const raw = (entry.tags.name || entry.tags['name:en'] || '').trim()
     if (!raw) return null
     const name = raw.length > 36 ? raw.slice(0, 35).trimEnd() + '…' : raw
-    let bodies = [entry]
-    if (entry.hasParts) {
-      const own = parts.filter((p) => p.parent === entry)
-      const grounded = own.filter((p) => p.minH <= 0.2)
-      bodies = grounded.length ? grounded : own
-    }
+    const category = placeCategory(entry.tags)
+    const front = placeDesigns[category]?.front
+    const storefront = front === 'awning' || front === 'band'
+    // A hospital has its cross near the roof, so its name stays low.
+    const canBeHigh = (body) =>
+      body.minH > 0.2 || (!storefront && front !== 'cross' && body.wallTop >= 12)
+    const isHigh = (body, wall) => body.minH > 0.2 || (canBeHigh(body) && wall.length >= 8)
+    const signHeight = (body) => (canBeHigh(body) ? body.wallTop - 2 : 3)
     let wall = null,
       body = null
-    for (const candidate of bodies) {
-      const found = streetWall(candidate.path)
-      if (found && (!wall || found.score < wall.score)) {
+    for (const candidate of wallBodies(entry)) {
+      if (!opposite) {
+        const found = streetWall(candidate, signHeight(candidate))
+        if (!found || (wall && found.score >= wall.score)) continue
+        wall = found
+        body = candidate
+        continue
+      }
+      const first = entry.nameWall
+      if (!first?.high) return null
+      for (const found of streetWalls(candidate)) {
+        if (found.ox * first.ox + found.oz * first.oz > -0.7) continue
+        if (found.length < 8 || (wall && found.length <= wall.length)) continue
+        if (!isHigh(candidate, found)) continue
+        if (hiddenWall(candidate, found, 0, signHeight(candidate))) continue
         wall = found
         body = candidate
       }
     }
     if (!wall) return null
     const { wallTop, minH } = body
-    const category = placeCategory(entry.tags)
-    const front = placeDesigns[category]?.front
-    const storefront = front === 'awning' || front === 'band'
-    // A hospital has its cross near the roof, so its name stays low.
-    const high =
-      minH > 0.2 || (!storefront && front !== 'cross' && wallTop >= 12 && wall.length >= 8)
+    const high = isHigh(body, wall)
+    if (!opposite) entry.nameWall = { ox: wall.ox, oz: wall.oz, high }
     const room = wallTop - minH - 0.6
     const lineHeight = Math.min(high ? 2.2 : 1.5, Math.max(0.7, room * 0.4))
     const maxWidth = Math.min(wall.length * 0.92, high ? 20 : 14)
-    const { lines, width, height } = signLayout(name, lineHeight, maxWidth, room)
+    const layout = signLayout(name, lineHeight, maxWidth, room)
     const top = wallTop - 0.6
-    const y = high ? top - height : Math.max(minH, Math.min(2.95, top - height))
-    const out = 0.2
-    return {
-      name,
-      lines,
-      x: wall.x + wall.ox * out,
-      y,
-      z: wall.z + wall.oz * out,
-      // A narrow shopfront has a board across its full width.
-      width: storefront && wall.length <= 9 ? maxWidth : width,
-      height,
-      depth: 0.36,
-      angle: Math.atan2(wall.uz, wall.ux),
-      kind: signKind(category),
+    const y = high ? top - layout.height : Math.max(minH, Math.min(2.95, top - layout.height))
+    // A narrow shopfront has a board across its full width.
+    if (storefront && wall.length <= 9) layout.width = maxWidth
+    return hang(wall, 0, layout, y, name, signKind(category))
+  }
+
+  // Hang a shop sign at street level, on the wall near the shop that faces a street.
+  function shopSign(entry, shop) {
+    const spots = []
+    for (const body of wallBodies(entry)) {
+      if (body.minH > 0.2 || body.wallTop < 3.8) continue
+      for (const wall of streetWalls(body)) {
+        const cost =
+          Math.sqrt(pointToSegmentDistSq(shop.x, shop.z, wall.a, wall.b)) +
+          Math.min(100, wall.score)
+        spots.push({ body, wall, cost })
+      }
     }
+    spots.sort((a, b) => a.cost - b.cost)
+    for (const { body, wall, cost } of spots) {
+      if (cost > spots[0].cost + 20) break
+      const top = body.wallTop - 0.5
+      const lineHeight = 1.15
+      const layout = signLayout(
+        shop.name,
+        lineHeight,
+        Math.min(wall.length * 0.92, 7),
+        Math.max(lineHeight, top - 2.95),
+      )
+      const y = Math.min(2.95, top - layout.height)
+      const wanted = (shop.x - wall.x) * wall.ux + (shop.z - wall.z) * wall.uz
+      const u = freeSpace(wall, wanted, layout.width, y, layout.height)
+      if (u == null || hiddenWall(body, wall, u, y)) continue
+      return hang(wall, u, layout, y, shop.name, shop.kind)
+    }
+    return null
   }
 
   function renderBuilding(entry) {
@@ -1481,13 +1608,10 @@ export function scenery({
 
   const signs = []
   const seenSigns = new Set()
-  for (const entry of named) {
-    if (signs.length >= maxSigns) break
-    if (entry.area < 30 && !isStation(entry.tags)) continue
-    const sign = wallSign(entry)
-    if (!sign) continue
+  function show(sign) {
+    if (!sign) return
     const key = [sign.name, Math.round(sign.x), Math.round(sign.z)].join('|')
-    if (seenSigns.has(key)) continue
+    if (seenSigns.has(key)) return
     seenSigns.add(key)
     signs.push(sign)
     const { background, trim } = signPalette(sign.kind)
@@ -1496,6 +1620,18 @@ export function scenery({
     // A wider, thinner board behind the panel makes the frame.
     box(boxes, x, y - 0.1, z, width + 0.2, height + 0.2, depth - 0.1, trim, angle)
   }
+  const signed = named.filter((entry) => entry.area >= 30 || isStation(entry.tags))
+  // Every building gets one name before a large building gets its second one.
+  for (const opposite of [false, true])
+    for (const entry of signed) if (signs.length < maxSigns) show(nameSign(entry, opposite))
+
+  const shops = outlines
+    .filter((entry) => !['roof', 'carport'].includes(buildingKind(entry.tags)))
+    .flatMap((entry) => entry.shops.map((shop, order) => ({ entry, shop, order })))
+    .sort((a, b) => a.shop.rank - b.shop.rank || a.order - b.order || a.entry.id - b.entry.id)
+  const names = signs.length
+  for (const { entry, shop } of shops)
+    if (signs.length < names + maxShopSigns) show(shopSign(entry, shop))
 
   return {
     surface: solid.pack(),

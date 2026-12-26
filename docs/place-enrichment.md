@@ -32,6 +32,18 @@ Decisions and changes from the draft:
   The map data has no sign design, so these are estimates. A sign hangs on the wall
   that faces the nearest street: above a shopfront, or below the roof of a large
   building.
+- **Address names:** a building without a name uses `addr:housename`. Many towers have
+  their name only there. OSM data wins, so a Foursquare name does not replace it.
+- **Shop signs:** the `pixel:shops` tag lists up to 4 shops of a building. The size rule
+  for large buildings does not apply, because a shop sign does not change the building.
+  A tile shows at most 48 shop signs, in addition to 48 name signs. The old frontend
+  ignores the tag.
+- **Recent places win:** one year of age counts as 5 m of distance. The import skips
+  places without an update for 5 years. It also drops an older place when a newer one
+  has the same address and group.
+- **Name signs face the main road:** a main road counts as 25 m closer than a lane. A
+  large building repeats its name on the opposite side, after all other names have a
+  sign. A wall that a neighbor covers gets no sign.
 - **Radius:** 25 m stays. In the densest Hanoi cell, OSM POIs alone set a category
   for 1,385 of 8,407 buildings. Bangkok is not tuned yet.
 - **Chunk size:** the dense Hanoi cells grow by about 1.3%.
@@ -91,7 +103,8 @@ CREATE TABLE places (
   tag_key TEXT,
   tag_value TEXT,
   lat REAL NOT NULL,
-  lon REAL NOT NULL
+  lon REAL NOT NULL,
+  date_refreshed TEXT
 );
 
 CREATE VIRTUAL TABLE places_rtree USING rtree(

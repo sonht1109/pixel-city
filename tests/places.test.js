@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyBuilding, scenery, signLayout } from '../src/geometry.js'
-import { placeName } from '../src/map.js'
+import { metres, placeName, splitMap } from '../src/map.js'
 import {
   estimateFloors,
   genericDesign,
   inheritPlace,
   placeCategory,
+  placeShops,
   signPalette,
 } from '../src/places.js'
+import { signAtlas } from '../src/view.js'
 
 const rect = (cx, cz, w, d) => [
   { x: cx - w / 2, z: cz - d / 2 },
@@ -124,6 +126,164 @@ test('a shop awning and its sign hang on the wall that faces the street', () => 
   assert.equal(boxesOf(0x2f9d8f, plain).length, 0)
   const canopy = scenery({ shapes: [shape(1, { building: 'roof', amenity: 'fuel' })], trees: [] })
   assert.equal(boxesOf(0x2f8f57, canopy).length, 0)
+})
+
+const street = (z, major = false) => ({
+  a: { x: -60, z },
+  b: { x: 60, z },
+  base: major ? 10 : 5,
+  width: major ? 14 : 5,
+  level: 0,
+  length: 120,
+  major,
+})
+// The direction a sign faces, as the sign of z.
+const facing = (sign) => Math.sign(-Math.cos(sign.angle))
+
+test('a sign faces the main road when a lane on the other side is closer', () => {
+  const lane = street(-10)
+  const signsOf = (tags, nearby) => scenery({ shapes: [shape(1, tags)], trees: [], nearby }).signs
+  for (const tags of [
+    { building: 'yes', shop: 'gift', name: 'Gift' },
+    { building: 'apartments', name: 'Tower', height: '40' },
+  ]) {
+    assert.equal(facing(signsOf(tags, [lane, street(20, true)])[0]), 1)
+    assert.equal(facing(signsOf(tags, [lane, street(20)])[0]), -1)
+    // A far main road does not win.
+    assert.equal(facing(signsOf(tags, [lane, street(58, true)])[0]), -1)
+  }
+})
+
+test('only a large building repeats its name on the opposite side', () => {
+  const signsOf = (tags, others = []) =>
+    scenery({ shapes: [shape(1, tags), ...others], trees: [], nearby: [street(20)] }).signs
+  const tower = { building: 'office', name: 'Tower', height: '40' }
+  const both = signsOf(tower)
+  assert.deepEqual(both.map(facing), [1, -1])
+  assert.equal(signsOf({ building: 'yes', name: 'House' }).length, 1)
+  assert.equal(signsOf({ ...tower, shop: 'gift' }).length, 1)
+  // A neighbor that is as high covers the back wall. A low neighbor does not.
+  const neighbor = (height) => shape(2, { building: 'yes', height }, 0, -10)
+  assert.equal(signsOf(tower, [neighbor('40')]).length, 1)
+  assert.equal(signsOf(tower, [neighbor('8')]).length, 2)
+  // Second signs do not use the space of other names.
+  const many = Array.from({ length: 47 }, (_, i) =>
+    shape(i + 10, { building: 'yes', name: 'House ' + i }, (i + 2) * 30),
+  )
+  const full = signsOf(tower, many)
+  assert.equal(full.length, 48)
+  assert.equal(new Set(full.map((s) => s.name)).size, 48)
+})
+
+test('a covered street wall gives its sign to the next wall', () => {
+  const { signs } = scenery({
+    shapes: [
+      shape(1, { building: 'yes', name: 'House' }),
+      shape(2, { building: 'yes', height: '12' }, 0, 10),
+    ],
+    trees: [],
+    nearby: [street(20)],
+  })
+  assert.notEqual(facing(signs[0]), 1)
+})
+
+const shopAt = (name, x, rank = 2, kind = 'shop', z = 4) => ({ name, kind, x, z, rank })
+
+test('shops get street signs that do not overlap or change the building', () => {
+  const plain = shape(1, { building: 'apartments', height: '30', name: 'Tower' }, 0, 0, 40, 10)
+  const shops = [
+    shopAt('7-Eleven', 0, 0, 'convenience'),
+    shopAt('Coffee', 1),
+    shopAt('Bakery', -1),
+    shopAt('Pharmacy with a long name', 2),
+  ]
+  const build = (extra) =>
+    scenery({ shapes: [{ ...plain, ...extra }], trees: [], nearby: [street(12)] })
+  const before = build({})
+  const after = build({ shops })
+  assert.deepEqual(after.facade, before.facade)
+  assert.deepEqual(after.signs.slice(0, 2), before.signs)
+  const added = after.signs.slice(2)
+  assert.deepEqual(
+    added.map((s) => s.name),
+    shops.map((s) => s.name),
+  )
+  assert.equal(added[0].kind, 'convenience')
+  assert.ok(Math.abs(added[0].x) < 0.01)
+  for (const sign of added) {
+    assert.equal(facing(sign), 1)
+    assert.ok(sign.y > 2 && sign.y + sign.height < 6)
+    assert.ok(Math.abs(sign.x) + sign.width / 2 <= 20)
+    for (const other of added)
+      if (other !== sign)
+        assert.ok(Math.abs(sign.x - other.x) >= (sign.width + other.width) / 2 + 0.2)
+  }
+  assert.equal(
+    build({ shops, tags: { ...plain.tags, building: 'roof', name: '' } }).signs.length,
+    0,
+  )
+})
+
+test('a shop sign keeps clear of the name and the awning of a shopfront', () => {
+  const tags = { building: 'yes', shop: 'gift', name: 'Gift', height: '4.4' }
+  const built = (width) =>
+    scenery({
+      shapes: [{ ...shape(1, tags, 0, 0, width, 30), shops: [shopAt('Coffee', 0, 2, 'food', 15)] }],
+      trees: [],
+      nearby: [street(20)],
+    }).signs
+  // The name board uses the full width of a narrow front.
+  assert.deepEqual(
+    built(5)
+      .filter((s) => facing(s) === 1)
+      .map((s) => s.name),
+    ['Gift'],
+  )
+  const [name, shop] = built(24)
+  assert.ok(Math.abs(name.x - shop.x) >= (name.width + shop.width) / 2 + 0.2)
+  assert.ok(shop.y >= 2.73)
+})
+
+test('a dense tile shows convenience stores first and limits shop signs', () => {
+  const shapes = Array.from({ length: 70 }, (_, i) => ({
+    ...shape(i + 1, { building: 'house' }, i * 20),
+    shops: [i < 60 ? shopAt('Cafe ' + i, i * 20, 4, 'food') : shopAt('Mart ' + i, i * 20, 0)],
+  }))
+  const { signs } = scenery({ shapes, trees: [] })
+  assert.equal(signs.length, 48)
+  assert.ok(signs.slice(0, 10).every((s) => s.name.startsWith('Mart')))
+})
+
+test('the texture of a full tile stays within the limit of mobile GPUs', () => {
+  for (const [lines, width, height] of [
+    [1, 14, 0.7],
+    [2, 20, 3.74],
+    [2, 14, 1.19],
+  ]) {
+    const signs = Array.from({ length: 96 }, () => ({ lines: Array(lines), width, height }))
+    const atlas = signAtlas(signs)
+    assert.ok(atlas.width <= 4096 && atlas.height <= 4096)
+  }
+})
+
+test('shops from the map service become points near their building', () => {
+  const shop = ['7-Eleven', 'convenience', 0.0001, 0.0002, 0]
+  const bad = [null, 'x', [], ['', 'shop', 0, 0, 0], ['A', 'shop', null, 0, 0], ['B', 'shop', 0, 0]]
+  assert.equal(placeShops({ 'pixel:shops': [...bad, shop] }).length, 1)
+  for (const value of [undefined, 'text', {}, 3])
+    assert.deepEqual(placeShops({ 'pixel:shops': value }), [])
+  const data = {
+    nodes: { 1: [0, 0.0001], 2: [0, 0.0003], 3: [0.0002, 0.0003], 4: [0.0002, 0.0001] },
+    ways: [[1, [1, 2, 3, 4, 1], { building: 'house', 'pixel:shops': [shop] }]],
+    turns: [],
+  }
+  const region = { lat: 0, lon: 0, dx: metres }
+  const tile = splitMap(data, region, [{ id: '0,-1', i: 0, j: -1 }]).get('0,-1')
+  const [point] = tile.shapes[0].shops
+  assert.equal(point.name, '7-Eleven')
+  assert.ok(
+    Math.abs(point.x - 0.0002 * metres) < 0.01 && Math.abs(point.z + 0.0001 * metres) < 0.01,
+  )
 })
 
 test('a dense tile keeps stations and mapped names within the sign limit', () => {

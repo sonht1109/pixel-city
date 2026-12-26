@@ -1,6 +1,24 @@
 // The map service adds this tag when a building takes its name from a nearby place.
 export const addedNameTag = 'pixel:name'
 
+/**
+ * Read the shops that the map service found in a building. Each item is
+ * [name, kind, latitude, longitude, rank]. Skip items that are not valid.
+ */
+export function placeShops(tags) {
+  const list = tags['pixel:shops']
+  if (!Array.isArray(list)) return []
+  return list
+    .filter(
+      (item) =>
+        Array.isArray(item) &&
+        typeof item[0] === 'string' &&
+        item[0].trim() &&
+        [item[2], item[3], item[4]].every(Number.isFinite),
+    )
+    .map(([name, kind, lat, lon, rank]) => ({ name: name.trim(), kind, lat, lon, rank }))
+}
+
 const placeKeys = [
   'amenity',
   'shop',
@@ -181,8 +199,10 @@ export const placeDesigns = {
   },
 }
 
+const signColors = { station: '#155e6b', convenience: '#0b6b3a' }
+
 export function signPalette(kind) {
-  const background = kind === 'station' ? '#155e6b' : placeDesigns[kind]?.sign || '#1e3f7a'
+  const background = signColors[kind] || placeDesigns[kind]?.sign || '#1e3f7a'
   return { background, text: '#fff8e7', trim: 0xf4ead2 }
 }
 

@@ -224,10 +224,12 @@ test('named buildings and stations get a signboard on a wall', () => {
       },
     ],
   })
-  assert.equal(out.signs.length, 2)
+  // Both names come first. Then each large building repeats its name on the other side.
   assert.deepEqual(
     out.signs.map((s) => [s.name, s.kind]),
     [
+      ['Ga La Thành', 'station'],
+      ['Tower', 'building'],
       ['Ga La Thành', 'station'],
       ['Tower', 'building'],
     ],

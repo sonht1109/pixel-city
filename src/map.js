@@ -1,5 +1,5 @@
 import { groundStyle, islandGround, waterGround } from './ground.js'
-import { addedNameTag } from './places.js'
+import { addedNameTag, placeShops } from './places.js'
 import { splitArea, splitSea, waterAreas } from './water.js'
 
 export const samples = [
@@ -16,7 +16,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 21
+export const generator = 22
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -579,6 +579,13 @@ export function splitMap(data, region, missing) {
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
       const shape = { id, path, tags, x, z }
+      const shops = placeShops(tags)
+      if (shops.length)
+        shape.shops = shops.map(({ lat, lon, ...shop }) => ({
+          ...shop,
+          x: (lon - region.lon) * region.dx,
+          z: (region.lat - lat) * metres,
+        }))
       if (isPart) {
         buildingParts.push(shape)
       } else {

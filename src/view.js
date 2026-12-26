@@ -250,6 +250,9 @@ export function cameraBounds(w, h, scale, pitch, angle) {
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
+// A tile has at most 96 signs, so six columns of this width are enough.
+const maxSignPixels = 640
+
 // Fill columns from top to bottom. Some mobile GPUs reject a texture side above 4096.
 export function signAtlas(signs) {
   const pad = 4,
@@ -259,13 +262,15 @@ export function signAtlas(signs) {
     columnWidth = 0,
     bottom = pad
   const rows = signs.map((sign) => {
-    const height = sign.lines.length > 1 ? 108 : 64
+    const tall = sign.lines.length > 1 ? 108 : 64
+    const height = Math.round(Math.min(tall, (maxSignPixels * sign.height) / sign.width))
     if (y + height + pad > limit) {
       x += columnWidth
       y = pad
       columnWidth = 0
     }
-    const width = Math.max(64, Math.round(height * (sign.width / sign.height)))
+    const wide = Math.round(height * (sign.width / sign.height))
+    const width = Math.min(maxSignPixels, Math.max(64, wide))
     const row = { sign, width, height, x, y }
     columnWidth = Math.max(columnWidth, width + pad * 2)
     y += height + pad
