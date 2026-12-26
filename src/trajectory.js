@@ -17,9 +17,9 @@ export function lanePlan(path, variant, side, kind = CAR) {
       const arrow = e.arrows?.[j]
       if (!arrow || arrow === 'none' || arrow.includes(direction)) allowed.push(j)
     }
-    // Keep cars in the two leftmost lanes of their carriageway. Mapped
-    // arrows take precedence when neither of those lanes serves the turn.
-    const count = bike || kind === BUS ? e.count : Math.min(2, e.count)
+    // Use the full width of major roads. On smaller streets prefer the
+    // two leftmost lanes unless a mapped arrow requires a different lane.
+    const count = bike || kind === BUS || e.major ? e.count : Math.min(2, e.count)
     const preferred = allowed.filter((j) => j < count)
     const choices = preferred.length ? preferred : allowed
     const choice = bike ? Math.floor(variant / 2) : variant
@@ -92,6 +92,7 @@ export function makeTrack(
   side,
   kind = CAR,
   lanes = lanePlan(path, variant, side, kind),
+  quiet,
 ) {
   const bike = kind === BIKE
   const { stop: reach } = kinds[kind]
@@ -103,36 +104,40 @@ export function makeTrack(
       d = starts[i] + e.length
     starts.push(d)
     if (i === path.length - 1) continue
-    // Offset lanes narrow in curves. Keep the bike and its neighbors out of
-    // the bend until the whole turning movement fits, including the exit.
     const next = path[i + 1]
-    const bend =
-      e.dx * next.dx + e.dz * next.dz < 0.998 ||
-      Math.abs(lanes[i + 1].offset - lanes[i].offset) > 0.25
-    if (!e.junction && !(bike && bend && (lanes[i].filter || lanes[i + 1].filter))) continue
+    const turnCos = e.dx * next.dx + e.dz * next.dz
+    const shift = Math.abs(lanes[i + 1].offset - lanes[i].offset) > 0.25
+    // Keep filtering bikes clear of tight turns and lane transitions. A
+    // gentle curve along the same divider only needs normal swept claims.
+    const bend = turnCos < 0.985 || shift // About 10 degrees.
+    const filtering = bike && (lanes[i].filter || lanes[i + 1].filter)
+    const bypass =
+      !bend && e.major && next.major && !e.rail && e.way === next.way && quiet?.has(e.b)
+    if ((!e.junction || bypass) && !(filtering && bend)) continue
     const simple = e.b.neighbors.size <= 2
-    const radius =
-      lanes[i].filter || lanes[i + 1].filter ? 14 : simple && !bend && !e.rail ? 3 : e.b.radius + 2
-    const before = d - radius - reach
-    const after = d + radius + reach + 0.15
-    const last = zones.at(-1)
-    // Multiple heads at a single junction represent entry and exit stop lines.
-    const signal = e.signal && e.signal !== previousSignal ? e : null
+    const radius = filtering && bend ? 14 : simple && !bend && !e.rail ? 3 : e.b.radius + 2
+    // Multiple heads at one junction represent entry and exit stop lines.
+    const zone = {
+      before: Math.max(0, d - radius - reach),
+      after: d + radius + reach + 0.15,
+      signal: e.signal && e.signal !== previousSignal ? e : null,
+      stop: e.b.tag === 'stop',
+      rails: e.rail ? [e.rail] : [],
+      priority: e.b.tag === 'give_way' ? 0 : e.priority,
+    }
     if (e.signal) previousSignal = e.signal
-    if (last && before - last.after < 3) {
-      last.after = Math.max(last.after, after)
-      last.signal ??= signal
-      last.stop ||= e.b.tag === 'stop'
-      if (e.rail) last.rails.push(e.rail)
-    } else
-      zones.push({
-        before: Math.max(0, before),
-        after,
-        signal,
-        stop: e.b.tag === 'stop',
-        rails: e.rail ? [e.rail] : [],
-        priority: e.b.tag === 'give_way' ? 0 : e.priority,
-      })
+    // A wide turn can start before a nearby stop line. Merge back to the
+    // earliest safe waiting point, keeping the first signal and priority.
+    while (zones.length && zone.before - zones.at(-1).after < 3) {
+      const last = zones.pop()
+      zone.before = Math.min(zone.before, last.before)
+      zone.after = Math.max(zone.after, last.after)
+      zone.signal = last.signal ?? zone.signal
+      zone.priority = last.priority
+      zone.stop ||= last.stop
+      zone.rails.push(...last.rails)
+    }
+    zones.push(zone)
   }
   const total = starts.at(-1)
   // Smooth the offset polyline before sampling headings. This keeps a turn

@@ -48,6 +48,22 @@ function deepInQueue(v) {
 const nearLight = ({ track, d }) =>
   track.lights.some(({ before, after }) => before - d < 25 && d - after < 10)
 
+// An unused side road cannot send traffic across the queue. Count both
+// directions together, including one-way branches that only enter the road.
+function quietJunctions(edges, paths) {
+  const used = new Set(paths.flatMap((route) => route.path))
+  const arms = new Map()
+  for (const edge of edges) {
+    const { a, b } = edge
+    for (const node of [a, b]) {
+      if (node.neighbors.size !== 3 || node.tag) continue
+      if (!arms.has(node)) arms.set(node, new Set())
+      if (edge.major || used.has(edge)) arms.get(node).add(node === a ? b : a)
+    }
+  }
+  return new Set([...arms].filter(([, active]) => active.size === 2).map(([node]) => node))
+}
+
 export class Traffic {
   constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
     this.x = x
@@ -61,6 +77,7 @@ export class Traffic {
     this.skinWeights = skinWeightsFor(regionCodes)
     this.side = left ? -1 : 1
     this.paths = routes(edges, x, z, this.random)
+    this.quiet = quietJunctions(edges, this.paths)
     this.time = 0
     this.reset()
     this.tracks = new WeakMap()
@@ -101,7 +118,7 @@ export class Traffic {
             lanes[i].filter === t.track.lanes[i].filter,
         ),
     )
-    const track = match?.track ?? makeTrack(path, variant, this.side, kind, lanes)
+    const track = match?.track ?? makeTrack(path, variant, this.side, kind, lanes, this.quiet)
     if (!match) choices.push({ kind, path, track })
     list[key] = track
     return track
@@ -283,7 +300,7 @@ export class Traffic {
     for (let i = until + 1; i <= end; i++)
       if (points[i].gate || other.points[i].gate || points[i].d !== other.points[i].d) return
     const room = this.gap(track, v.kind, until, v)
-    if (room >= 25 || this.gap(other, v.kind, until, v) < Math.max(20, room + 6)) return
+    if (!room || room >= 25 || this.gap(other, v.kind, until, v) < Math.max(20, room + 6)) return
     const next = laneChange(track, other, until, end)
     if (this.space.reserve(v, until, end, next)) return
     v.other = track.destination ?? track
@@ -379,7 +396,9 @@ export class Traffic {
     this.queued = 0
     for (const v of this.cars) {
       if (v.wait > 0.5) this.queued++
-      if (v.speed > 1 && !(v.checkLane > this.time)) {
+      // A stopped driver can use a new opening when the blocker moves.
+      const opening = v.wait > 1 && v.blocker && v.blocker.version !== v.versionSeen
+      if ((v.speed > 1 || opening) && !(v.checkLane > this.time)) {
         v.checkLane = this.time + 0.5
         this.changeLane(v)
       }
