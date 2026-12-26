@@ -28,7 +28,10 @@ Decisions and changes from the draft:
 - **Added names** have a `pixel:name` tag with the source, `osm` or `foursquare`.
 - **Failed enrichment:** the chunk is served with OSM shapes only and `no-store`, so
   Nginx does not keep it.
-- **Signs:** a tile shows at most 48 roof signs. Stations and mapped names come first.
+- **Signs:** a tile shows at most 48 signs. Stations and mapped names come first.
+  The map data has no sign design, so these are estimates. A sign hangs on the wall
+  that faces the nearest street: above a shopfront, or below the roof of a large
+  building.
 - **Radius:** 25 m stays. In the densest Hanoi cell, OSM POIs alone set a category
   for 1,385 of 8,407 buildings. Bangkok is not tuned yet.
 - **Chunk size:** the dense Hanoi cells grow by about 1.3%.

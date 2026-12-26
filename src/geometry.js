@@ -870,6 +870,29 @@ function inside(x, z, path) {
   }
   return hit
 }
+
+// Size a sign board from its text. A long name uses two lines when the wall is narrow.
+export function signLayout(name, lineHeight, maxWidth, maxHeight) {
+  const widthOf = (text) => lineHeight * (text.length * 0.36 + 0.6)
+  let lines = [name]
+  let height = lineHeight
+  if (widthOf(name) > maxWidth && lineHeight * 1.7 <= maxHeight) {
+    const spaces = [...name.matchAll(/\s+/g)].map((m) => m.index)
+    const middle = name.length / 2
+    spaces.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))
+    if (spaces.length) {
+      // Drop a separator such as a dash at the line break.
+      lines = [
+        name.slice(0, spaces[0]).replace(/\s*[-–|,]$/, ''),
+        name.slice(spaces[0]).replace(/^\s+([-–|]\s+)?/, ''),
+      ]
+      height = lineHeight * 1.7
+    }
+  }
+  const width = Math.min(maxWidth, Math.max(2.2, ...lines.map(widthOf)))
+  return { lines, width, height }
+}
+
 export function scenery({
   shapes,
   trees,
@@ -1008,8 +1031,6 @@ export function scenery({
     }
   }
 
-  const signs = []
-  const seenSigns = new Set()
   const isStation = (t) => placeCategory(t) === 'station'
   const named = [...outlines, ...parts.filter((p) => !p.parent || !p.parent.tags.name)].filter(
     (entry) => entry.tags.name || entry.tags['name:en'],
@@ -1023,69 +1044,6 @@ export function scenery({
         b.area - a.area ||
         a.id - b.id,
     )
-  for (const entry of named) {
-    if (signs.length >= maxSigns) break
-    const raw = (entry.tags.name || entry.tags['name:en'] || '').trim()
-    if (!raw) continue
-    const name = raw.length > 36 ? raw.slice(0, 35).trimEnd() + '…' : raw
-    const station = isStation(entry.tags)
-    if (entry.area < 30 && !station) continue
-    let longest = 0,
-      angle = 0,
-      mx = entry.x,
-      mz = entry.z,
-      bestScore = -Infinity
-    for (let i = 0; i < entry.path.length; i++) {
-      const a = entry.path[i],
-        b = entry.path[(i + 1) % entry.path.length],
-        dx = b.x - a.x,
-        dz = b.z - a.z,
-        len = Math.hypot(dx, dz)
-      if (len < 0.5) continue
-      // Prefer the roof edge facing the default camera so text is readable.
-      const ox = dz / len,
-        oz = -dx / len
-      const score = (ox * -0.581 + oz * 0.814) * Math.min(1, len / 6)
-      if (score > bestScore) {
-        bestScore = score
-        longest = len
-        angle = Math.atan2(dz, dx)
-        mx = (a.x + b.x) / 2
-        mz = (a.z + b.z) / 2
-      }
-    }
-    const key = [name, Math.round(mx), Math.round(mz)].join('|')
-    if (seenSigns.has(key)) continue
-    seenSigns.add(key)
-    const top = entry.maxH
-    const boardH = Math.max(2.0, Math.min(3.4, top * 0.15))
-    const boardW = Math.min(
-      12,
-      Math.max(2.8, boardH * (name.length * 0.3 + 0.8)),
-      Math.max(2.2, longest * 0.85),
-    )
-    const dx = Math.cos(angle),
-      dz = Math.sin(angle)
-    const bx = mx - dz * 0.15,
-      bz = mz + dx * 0.15
-    const boardD = 0.4
-    const baseY = top + 0.12
-    const kind = signKind(placeCategory(entry.tags))
-    const color = parseInt(signPalette(kind).background.slice(1), 16)
-    box(boxes, bx, baseY, bz, boardW, boardH, boardD, color, angle)
-    signs.push({
-      name,
-      x: bx,
-      y: baseY,
-      z: bz,
-      width: boardW,
-      height: boardH,
-      depth: boardD,
-      angle,
-      kind,
-    })
-  }
-
   for (const p of stations) {
     if (outlines.some((o) => o.h > 2.5 && inside(p.x, p.z, o.path))) continue
     box(boxes, p.x, 0, p.z, 0.3, 4.2, 0.3, 0x5c6a77)
@@ -1289,6 +1247,57 @@ export function scenery({
     }
   }
 
+  // Mount the name on the street wall: over the shopfront, or below the roof of a
+  // large building. A building drawn as parts uses the walls of its parts.
+  function wallSign(entry) {
+    const raw = (entry.tags.name || entry.tags['name:en'] || '').trim()
+    if (!raw) return null
+    const name = raw.length > 36 ? raw.slice(0, 35).trimEnd() + '…' : raw
+    let bodies = [entry]
+    if (entry.hasParts) {
+      const own = parts.filter((p) => p.parent === entry)
+      const grounded = own.filter((p) => p.minH <= 0.2)
+      bodies = grounded.length ? grounded : own
+    }
+    let wall = null,
+      body = null
+    for (const candidate of bodies) {
+      const found = streetWall(candidate.path)
+      if (found && (!wall || found.score < wall.score)) {
+        wall = found
+        body = candidate
+      }
+    }
+    if (!wall) return null
+    const { wallTop, minH } = body
+    const category = placeCategory(entry.tags)
+    const front = placeDesigns[category]?.front
+    const storefront = front === 'awning' || front === 'band'
+    // A hospital has its cross near the roof, so its name stays low.
+    const high =
+      minH > 0.2 || (!storefront && front !== 'cross' && wallTop >= 12 && wall.length >= 8)
+    const room = wallTop - minH - 0.6
+    const lineHeight = Math.min(high ? 2.2 : 1.5, Math.max(0.7, room * 0.4))
+    const maxWidth = Math.min(wall.length * 0.92, high ? 20 : 14)
+    const { lines, width, height } = signLayout(name, lineHeight, maxWidth, room)
+    const top = wallTop - 0.6
+    const y = high ? top - height : Math.max(minH, Math.min(2.95, top - height))
+    const out = 0.2
+    return {
+      name,
+      lines,
+      x: wall.x + wall.ox * out,
+      y,
+      z: wall.z + wall.oz * out,
+      // A narrow shopfront has a board across its full width.
+      width: storefront && wall.length <= 9 ? maxWidth : width,
+      height,
+      depth: 0.36,
+      angle: Math.atan2(wall.uz, wall.ux),
+      kind: signKind(category),
+    }
+  }
+
   function renderBuilding(entry) {
     const { id, path, x, z, area, h, minH, floors, isPart, parent } = entry
     const pt = parent?.tags || {}
@@ -1400,6 +1409,7 @@ export function scenery({
       )
     }
     const effectiveWallTop = slopedRoof ? wallTop : h
+    entry.wallTop = effectiveWallTop
 
     if (effectiveWallTop - minH > 0.05 || skillion) {
       for (let i = 0; i < path.length; i++) {
@@ -1468,6 +1478,24 @@ export function scenery({
     if (!outline.hasParts) renderBuilding(outline)
   }
   for (const part of parts) renderBuilding(part)
+
+  const signs = []
+  const seenSigns = new Set()
+  for (const entry of named) {
+    if (signs.length >= maxSigns) break
+    if (entry.area < 30 && !isStation(entry.tags)) continue
+    const sign = wallSign(entry)
+    if (!sign) continue
+    const key = [sign.name, Math.round(sign.x), Math.round(sign.z)].join('|')
+    if (seenSigns.has(key)) continue
+    seenSigns.add(key)
+    signs.push(sign)
+    const { background, trim } = signPalette(sign.kind)
+    const { x, y, z, width, height, depth, angle } = sign
+    box(boxes, x, y, z, width, height, depth, parseInt(background.slice(1), 16), angle)
+    // A wider, thinner board behind the panel makes the frame.
+    box(boxes, x, y - 0.1, z, width + 0.2, height + 0.2, depth - 0.1, trim, angle)
+  }
 
   return {
     surface: solid.pack(),

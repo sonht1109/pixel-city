@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyBuilding, scenery } from '../src/geometry.js'
+import { classifyBuilding, scenery, signLayout } from '../src/geometry.js'
 import { placeName } from '../src/map.js'
 import {
   estimateFloors,
@@ -92,7 +92,7 @@ test('unknown buildings vary by footprint and stay the same across rebuilds', ()
   assert.deepEqual(genericDesign({ area: 900, aspect: 1.2, frontage: 28, levels: 4 }, 5), {})
 })
 
-test('a shop awning hangs outside the wall that faces the street', () => {
+test('a shop awning and its sign hang on the wall that faces the street', () => {
   const road = (z) => ({
     a: { x: -40, z },
     b: { x: 40, z },
@@ -104,7 +104,7 @@ test('a shop awning hangs outside the wall that faces the street', () => {
   for (const z of [-12, 12]) {
     const nearby = [road(z)]
     const shop = scenery({
-      shapes: [shape(1, { building: 'yes', shop: 'gift' })],
+      shapes: [shape(1, { building: 'yes', shop: 'gift', name: 'Gift' })],
       trees: [],
       nearby,
     })
@@ -114,6 +114,11 @@ test('a shop awning hangs outside the wall that faces the street', () => {
       assert.ok(Math.abs(x) < 0.01)
       assert.ok(bz * Math.sign(z) > 5 && bz * Math.sign(z) < 6.5)
     }
+    // The name hangs on the same wall, above the awning, and faces the road.
+    const [sign] = shop.signs
+    assert.ok(sign.z * Math.sign(z) > 5 && sign.z * Math.sign(z) < 5.5)
+    assert.ok(sign.y > 2.73)
+    assert.equal(Math.sign(-Math.cos(sign.angle)), Math.sign(z))
   }
   const plain = scenery({ shapes: [shape(1, { building: 'yes' })], trees: [] })
   assert.equal(boxesOf(0x2f9d8f, plain).length, 0)
@@ -139,6 +144,16 @@ test('a dense tile keeps stations and mapped names within the sign limit', () =>
     ],
   )
   assert.notEqual(signPalette('shop').background, signPalette('building').background)
+})
+
+test('a long name uses two lines on a narrow wall', () => {
+  const name = 'Bánh xèo - Nem cuốn'
+  const narrow = signLayout(name, 1.5, 4, 10)
+  assert.deepEqual(narrow.lines, ['Bánh xèo', 'Nem cuốn'])
+  assert.ok(narrow.width <= 4 && narrow.height > 1.5)
+  assert.deepEqual(signLayout(name, 1.5, 14, 10).lines, [name])
+  assert.deepEqual(signLayout(name, 1.5, 4, 2).lines, [name])
+  assert.deepEqual(signLayout('Supercalifragilistic', 1.5, 4, 10).lines, ['Supercalifragilistic'])
 })
 
 test('an added business name does not name the neighborhood', () => {

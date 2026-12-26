@@ -198,7 +198,7 @@ test('elevated railway viaducts render tracks without joining the road graph', (
   assert.ok(built.boxes.length > 0)
 })
 
-test('named buildings and stations get a roof signboard', () => {
+test('named buildings and stations get a signboard on a wall', () => {
   const rect = [
     { x: -15, z: -10 },
     { x: 15, z: -10 },
@@ -232,7 +232,9 @@ test('named buildings and stations get a roof signboard', () => {
       ['Tower', 'building'],
     ],
   )
-  assert.ok(out.signs.every((s) => s.width > 2 && s.height >= 1.8 && s.depth > 0.2))
+  const [station] = out.signs
+  assert.ok(out.signs.every((s) => s.width > 2 && s.height >= 1 && s.depth > 0.2))
+  assert.ok(station.y > 3 && station.y + station.height < 18)
   assert.ok(out.boxes.length >= 2 * 8 * 4)
 })
 

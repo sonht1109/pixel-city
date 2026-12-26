@@ -182,8 +182,8 @@ export const placeDesigns = {
 }
 
 export function signPalette(kind) {
-  if (kind === 'station') return { background: '#155e6b', edge: '#dff1ef' }
-  return { background: placeDesigns[kind]?.sign || '#1e3f7a', edge: '#e8eef8' }
+  const background = kind === 'station' ? '#155e6b' : placeDesigns[kind]?.sign || '#1e3f7a'
+  return { background, text: '#fff8e7', trim: 0xf4ead2 }
 }
 
 export const signKind = (category) =>

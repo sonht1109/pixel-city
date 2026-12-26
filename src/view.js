@@ -253,13 +253,13 @@ export function cameraBounds(w, h, scale, pitch, angle) {
 // Fill columns from top to bottom. Some mobile GPUs reject a texture side above 4096.
 export function signAtlas(signs) {
   const pad = 4,
-    height = 64,
     limit = 2048
   let x = 0,
     y = pad,
     columnWidth = 0,
     bottom = pad
   const rows = signs.map((sign) => {
+    const height = sign.lines.length > 1 ? 108 : 64
     if (y + height + pad > limit) {
       x += columnWidth
       y = pad
@@ -275,81 +275,75 @@ export function signAtlas(signs) {
   return { rows, width: Math.max(1, x + columnWidth), height: bottom }
 }
 
+const signFont = (size) => `${size}px VT323, monospace`
+
 function makeSignTexture(signs, maxAnisotropy) {
   const layout = signAtlas(signs)
   const canvas = document.createElement('canvas')
   canvas.width = layout.width
   canvas.height = layout.height
   const ctx = canvas.getContext('2d')
-  for (const row of layout.rows) {
-    const { sign, width, height, x, y } = row
-    const palette = signPalette(sign.kind)
-    ctx.fillStyle = palette.background
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  for (const { sign, width, height, x, y } of layout.rows) {
+    const { background, text } = signPalette(sign.kind)
+    ctx.fillStyle = background
     ctx.fillRect(x, y, width, height)
-    ctx.fillStyle = palette.edge
-    ctx.fillRect(x, y, width, 2)
-    ctx.fillRect(x, y + height - 2, width, 2)
-    ctx.fillStyle = '#ffffff'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    let size = Math.round(height * 0.8)
-    ctx.font = `${size}px VT323, monospace`
-    while (size > 14 && ctx.measureText(sign.name).width > width - 12) {
-      size -= 2
-      ctx.font = `${size}px VT323, monospace`
+    // Shade the lower edge so the panel does not look flat.
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)'
+    ctx.fillRect(x, y + height - 5, width, 5)
+    const { lines } = sign
+    const step = (height - 8) / lines.length
+    let size = Math.round(step * 1.02)
+    ctx.font = signFont(size)
+    const widest = Math.max(...lines.map((line) => ctx.measureText(line).width))
+    if (widest > width - 14) {
+      size = Math.max(10, Math.floor((size * (width - 14)) / widest))
+      ctx.font = signFont(size)
     }
-    ctx.fillText(sign.name, x + width / 2, y + height / 2 + 2)
+    // The pixel font is thin. An outline in the same color keeps it readable from far.
+    ctx.fillStyle = ctx.strokeStyle = text
+    ctx.lineWidth = size / 28
+    lines.forEach((line, i) => {
+      const cy = y + 3 + step * (i + 0.5)
+      ctx.strokeText(line, x + width / 2, cy, width - 8)
+      ctx.fillText(line, x + width / 2, cy, width - 8)
+    })
   }
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
   texture.wrapS = texture.wrapT = T.ClampToEdgeWrapping
-  texture.magFilter = T.NearestFilter
+  texture.magFilter = T.LinearFilter
   texture.minFilter = T.LinearMipmapLinearFilter
   texture.anisotropy = Math.min(8, maxAnisotropy)
-  texture.needsUpdate = true
   return { texture, layout }
 }
 
+// Only the street side has text. The other side touches the wall.
 function signGeometry(signs, layout) {
   const positions = [],
     uvs = [],
     indices = []
-  for (let i = 0; i < signs.length; i++) {
-    const sign = signs[i],
-      row = layout.rows[i],
-      dx = Math.cos(sign.angle),
-      dz = Math.sin(sign.angle),
-      ox = dz,
-      oz = -dx,
+  signs.forEach((sign, i) => {
+    const row = layout.rows[i],
+      dx = Math.cos(sign.angle) * (sign.width / 2),
+      dz = Math.sin(sign.angle) * (sign.width / 2),
       off = sign.depth / 2 + 0.02,
-      w = sign.width / 2,
-      h = sign.height / 2,
-      cy = sign.y + h,
-      x = sign.x + ox * off,
-      z = sign.z + oz * off
+      x = sign.x + Math.sin(sign.angle) * off,
+      z = sign.z - Math.cos(sign.angle) * off,
+      y0 = sign.y,
+      y1 = sign.y + sign.height
     const u0 = row.x / layout.width,
       u1 = (row.x + row.width) / layout.width,
-      vTop = 1 - row.y / layout.height,
-      vBottom = 1 - (row.y + row.height) / layout.height
-    const back = -sign.depth / 2 - 0.02
-    const bx = sign.x + ox * back,
-      bz = sign.z + oz * back
-    const faces = [
-      [x + dx * w, z + dz * w, x - dx * w, z - dz * w],
-      [bx - dx * w, bz - dz * w, bx + dx * w, bz + dz * w],
-    ]
-    for (const [lx, lz, rx, rz] of faces) {
-      const base = positions.length / 3
-      positions.push(
-        lx, cy - h, lz,
-        rx, cy - h, rz,
-        rx, cy + h, rz,
-        lx, cy + h, lz,
-      )
-      uvs.push(u0, vBottom, u1, vBottom, u1, vTop, u0, vTop)
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
-    }
-  }
+      v0 = 1 - (row.y + row.height) / layout.height,
+      v1 = 1 - row.y / layout.height
+    const base = positions.length / 3
+    positions.push(x + dx, y0, z + dz, x - dx, y0, z - dz)
+    positions.push(x - dx, y1, z - dz, x + dx, y1, z + dz)
+    uvs.push(u0, v0, u1, v0, u1, v1, u0, v1)
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  })
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(positions), 3))
   geometry.setAttribute('uv', new T.BufferAttribute(new Float32Array(uvs), 2))
@@ -383,7 +377,7 @@ export class View {
     this.maxAnisotropy = maxAnisotropy
     if (document.fonts?.load) {
       document.fonts
-        .load('48px VT323')
+        .load('48px VT323', 'Aăạđ')
         .then(() => {
           for (const group of this.signGroups.values()) {
             const old = group.material.map
@@ -726,7 +720,11 @@ export class View {
     this.batches.set(key, group)
     if (data.signs?.length) {
       const { texture, layout } = makeSignTexture(data.signs, this.maxAnisotropy)
-      const material = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide, toneMapped: false })
+      const material = new T.MeshBasicMaterial({
+        map: texture,
+        side: T.DoubleSide,
+        toneMapped: false,
+      })
       const mesh = new T.Mesh(signGeometry(data.signs, layout), material)
       group.add(mesh)
       this.signGroups.set(key, { signs: data.signs, material })
