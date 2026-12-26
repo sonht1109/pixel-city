@@ -71,6 +71,7 @@
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
 - [ ] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight. A worker gets out to empty curbside bins and loads the bags into the truck.
+- [ ] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
 - [ ] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
 
 ### Later ideas
