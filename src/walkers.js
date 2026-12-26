@@ -2,6 +2,7 @@ import { boundary, rng } from './map.js'
 import { green, phaseTime } from './network.js'
 import { cellAt, swept } from './occupancy.js'
 import { mixFor, skinTone, skinWeightsFor, weighted } from './regions.js'
+import { closed } from './metro.js'
 import { routeKinds } from './traffic.js'
 import { activity, trips } from './day.js'
 import { attachDoors, wayTo } from './doors.js'
@@ -252,6 +253,17 @@ function measure(points) {
   })
 }
 
+function everyMetre(points) {
+  return points.slice(1).flatMap((b, i) => {
+    const a = points[i]
+    const count = Math.ceil(b.d - a.d) || 1
+    return Array.from({ length: count + 1 }, (_, k) => ({
+      x: a.x + ((b.x - a.x) * k) / count,
+      z: a.z + ((b.z - a.z) * k) / count,
+    }))
+  })
+}
+
 function footprints(points) {
   const rects = []
   for (let i = 1; i < points.length; i++) {
@@ -305,7 +317,7 @@ function signalFor(points, signals) {
   return best
 }
 
-function network(roads, edges, buildings, ground) {
+function network(roads, edges, buildings, ground, metro) {
   const signals = edges.filter((e) => e.signal)
   const paved = pavement(pathways(roads), ground)
   const doors = attachDoors(paved, buildings, ground)
@@ -329,6 +341,7 @@ function network(roads, edges, buildings, ground) {
         points: track,
         rects: footprints(track),
         signal: signalFor(track, signals),
+        rail: metro?.over(everyMetre(track)),
         gate: gates.get(id),
       })
     }
@@ -379,6 +392,7 @@ export class Walkers {
     roads,
     edges,
     sim,
+    metro,
     buildings = [],
     cx = 0,
     cz = 0,
@@ -409,7 +423,8 @@ export class Walkers {
           if (rect.y < 2.2 && rect.top > -2.2) ground.sweep(rect)
         }
       }
-    Object.assign(this, network(roads, edges, buildings, ground))
+    for (const box of metro?.footprints() ?? []) ground.sweep(box)
+    Object.assign(this, network(roads, edges, buildings, ground, metro))
     this.places = new Map()
     for (const door of this.doors) {
       // Prefer places close to the pin, where people can be seen.
@@ -579,15 +594,16 @@ export class Walkers {
     party.link = best
   }
 
-  // Start only on red for vehicles, with time to reach the far side.
+  // Start only on red for vehicles and without a train near, with time to reach the far side.
   enter(party) {
-    const { signal, gate, rects, length } = party.link
+    const { signal, rail, gate, rects, length } = party.link
     const { time } = this.sim
     const needed = (length + (party.members.length - 1) * gap) / (party.speed * 1.35)
     if (signal) {
       const left = phaseTime - ((time + signal.signal.offset) % phaseTime)
       if (green(signal, time) || left < Math.min(needed, 9)) return false
     }
+    if (rail && closed(rail, time, needed + 2)) return false
     // Cross in groups, then leave a gap so that vehicles get their turn.
     if (time > gate.join && time < gate.next) return false
     if (!this.sim.space.cross(party, rects)) return false

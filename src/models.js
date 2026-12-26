@@ -2,11 +2,12 @@ import { cyclo, motorbike, tuktuk } from './bikes.js'
 import { axle, cars, taxi } from './cars.js'
 import { green, phaseTime } from './network.js'
 import { cream, glass, headlight, ink, paint, sides, silver } from './palette.js'
+import { barrierLift, carLength } from './metro.js'
 import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
 export { pedestrian } from './figures.js'
 
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
-export const maxBoxes = { vehicle: 46, walker: 33 }
+export const maxBoxes = { vehicle: 46, walker: 33, train: 28, barrier: 8 }
 
 function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
   shadow(10.5, 2.65)
@@ -61,6 +62,76 @@ export function vehicle(parts, v, clothing, turning = 0) {
   else if (v.model === 'taxi') taxi(parts, v.brand, brake)
   else cars[v.model](parts, color, brake)
   if (turning) turnSignal(parts, v.kind, turning)
+}
+
+const liveries = [0x2f9e5b, 0xe2483d, 0x2b6fd0, 0xf0a020, 0x8a4fb5, 0x16a3a3]
+
+// Tracks of the same line share its name, so their trains have the same color.
+function livery(line) {
+  let hash = 7
+  for (const c of line) hash = (hash * 31 + c.codePointAt(0)) >>> 0
+  return liveries[hash % liveries.length]
+}
+
+export function train({ box, lamp, pool, shadow }, { line, end }, dark) {
+  // The lights inside are on after sunset.
+  const pane = (...args) => (dark ? lamp(...args, 0xffe3a6) : box(...args, glass))
+  const color = livery(line)
+  const long = carLength
+  shadow(long, 3.1)
+  for (const x of [-4.6, 4.6]) box(x, 0.36, 2.9, 0.56, 1.9, ink)
+  box(0, 0.62, long - 0.5, 0.36, 2.3, 0x3a4453)
+  box(0, 1.28, long, 1.1, 2.7, 0xeef1f3)
+  box(0, 0.94, long + 0.02, 0.32, 2.74, color)
+  pane(0, 2.22, long - 0.04, 0.96, 2.66)
+  box(0, 2.84, long, 0.36, 2.7, color)
+  box(0, 3.1, long - 0.3, 0.2, 2.34, silver)
+  for (const x of [-3.4, 3.4]) box(x, 3.27, 2.6, 0.2, 1.6, 0x8d9aa8)
+  for (const x of [-6.7, -2.2, 2.2, 6.7]) box(x, 2.2, 0.5, 1, 2.7, 0xeef1f3)
+  for (const x of [-4.4, 0, 4.4]) {
+    box(x, 1.72, 1.5, 1.96, 2.76, 0xd3dae0)
+    for (const s of sides) box(x + s * 0.36, 2.1, 0.52, 0.86, 2.78, dark ? 0xc9a868 : glass)
+  }
+  if (!end) return
+  const front = (end * long) / 2
+  box(front, 2.16, 0.16, 1.1, 2.3, ink)
+  box(front, 1.22, 0.14, 0.5, 2.5, color)
+  for (const s of sides)
+    lamp(front + end * 0.06, 1.3, 0.1, 0.26, 0.42, end > 0 ? headlight : 0xff3b30, s * 0.92)
+  if (end > 0) pool(front + 6, 0.12, 12, 1, 5, 0xffe6a8)
+}
+
+// The arm reaches from the edge of the road over the lanes that come to the tracks.
+export function barrierPosition({ a, b, dx, dz, yB, post, width, one, length, rail }, side) {
+  const back = Math.min(b.radius + 1.4, length * 0.9)
+  return {
+    rail,
+    reach: one ? width + 0.4 : post,
+    x: b.x - dx * back - dz * post * side,
+    y: yB,
+    z: b.z - dz * back + dx * post * side,
+    angle: Math.atan2(-dx * side, dz * side),
+  }
+}
+
+export function barrier({ box, lamp, shadow }, { rail, reach }, time) {
+  const lift = barrierLift(rail, time)
+  const tilt = lift * 1.35
+  shadow(0.9, 0.9)
+  box(0, 0.6, 0.5, 1.2, 0.5, 0xffbb29)
+  box(0, 1.5, 0.16, 2.6, 0.16, 0x485364)
+  box(0, 2.75, 0.3, 0.5, 1.1, ink)
+  const parts = 5
+  for (let i = 0; i < parts; i++) {
+    const d = ((i + 0.5) * reach) / parts
+    const color = i % 2 ? 0xfffaf0 : 0xe2483d
+    box(Math.cos(tilt) * d, 1.15 + Math.sin(tilt) * d, reach / parts, 0.16, 0.14, color, 0.2, tilt)
+  }
+  // Two red lamps blink in turn while the barrier is down.
+  for (const s of sides) {
+    const on = lift < 1 && Math.floor(time * 2) % 2 === (s > 0 ? 1 : 0)
+    lamp(0, 2.75, 0.36, 0.32, 0.32, on ? 0xff383b : 0x652833, s * 0.3)
+  }
 }
 
 export function signalPosition(edge, side) {

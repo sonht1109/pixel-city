@@ -16,7 +16,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 23
+export const generator = 25
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
@@ -310,6 +310,9 @@ const railTypes = new Set([
   'narrow_gauge',
   'funicular',
 ])
+// Trams share the street with cars, and a funicular needs its own cars.
+const trainTypes = new Set(['rail', 'subway', 'light_rail', 'monorail', 'narrow_gauge'])
+const oneTrack = { tracks: 1, width: 4.4 }
 export function railInfo(tags) {
   const tracks = Math.min(
     2,
@@ -321,12 +324,43 @@ export function railInfo(tags) {
     modes: 0,
     walk: false,
     highway: false,
-    width: tracks > 1 ? 8.2 : 4.4,
     lanes: 1,
     major: false,
     base: 0,
     rail: true,
-    tracks,
+    ...(tracks > 1 ? { tracks, width: 8.2 } : oneTrack),
+    trains: trainTypes.has(tags?.railway),
+    service: !!tags?.service,
+    line: tags?.name || '',
+    limit: speedLimit(tags?.maxspeed, 10),
+  }
+}
+
+// Many maps draw each track of a line as its own way, but give both ways the track
+// count of the line. Such a way is one track.
+function splitDoubleTracks(ways) {
+  const rails = ways.filter(({ road }) => road.rail && !road.service)
+  const beside = (p, other) =>
+    other.path.some((b, i) => {
+      if (!i) return false
+      const a = other.path[i - 1]
+      const dx = b.x - a.x,
+        dz = b.z - a.z
+      const t = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)
+      if (t < 0 || t > 1) return false
+      const distance = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t)
+      // The next way of the same track shares a point, so it is not beside this one.
+      return distance > 1 && distance < 25
+    })
+  for (const way of ways) {
+    const { path, road } = way
+    if (!road.rail || road.tracks < 2) continue
+    const others = rails.filter(
+      (o) => o !== way && o.road.line === road.line && o.level === way.level,
+    )
+    const near = path.filter((p) => others.some((o) => beside(p, o))).length
+    if (near < path.length / 2) continue
+    way.road = { ...road, ...oneTrack }
   }
 }
 export function waterwayWidth(tags) {
@@ -471,6 +505,7 @@ export function splitMap(data, region, missing) {
         ground: [],
         approaches,
         nearby: [],
+        rails: [],
         stations: [],
       },
     ]),
@@ -541,6 +576,9 @@ export function splitMap(data, region, missing) {
     const building = isBuilding || isPart
     const railWay = railTypes.has(tags.railway) && !tags.highway
     const tunnel = tags.tunnel === 'yes'
+    // Trains go out of sight where a track continues below the ground.
+    if (railWay && !building && (tunnel || +tags.layer < 0))
+      for (const ref of refs) if (points.has(ref)) points.get(ref).portal = true
     if (tunnel && (!tags.highway || tags.area === 'yes' || building)) continue
     if (building ? tags.location === 'underground' : !tunnel && +tags.layer < 0) continue
     const path = refs.map((n) => points.get(n))
@@ -643,6 +681,7 @@ export function splitMap(data, region, missing) {
     }
     linearWays.push({ id, path, road, water, bridge, level })
   }
+  splitDoubleTracks(linearWays)
   if (coasts.length) splitSea(coasts, areaTiles)
   // Mark the buildings on school grounds. Often only the grounds have a use on the map.
   for (const { shapes } of buckets.values())
@@ -777,6 +816,18 @@ export function splitMap(data, region, missing) {
           yB: elevAt(curD),
         }
         owner?.roads.push(segment)
+        // A long station building can reach far out of its tile.
+        if (road.rail && !tunnel)
+          for (const tile of buckets.values()) {
+            const [west, north, east, south] = tile.bounds
+            if (
+              Math.max(prev.x, next.x) > west - size &&
+              Math.min(prev.x, next.x) < east + size &&
+              Math.max(prev.z, next.z) > north - size &&
+              Math.min(prev.z, next.z) < south + size
+            )
+              tile.rails.push(segment)
+          }
         // Include neighboring roads and waterways for junctions and tree
         // placement even when the segment's owner is already cached.
         if ((road.base || water || road.rail) && !tunnel) {

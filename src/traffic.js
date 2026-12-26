@@ -1,5 +1,6 @@
 import { rng } from './map.js'
 import { routes, green } from './network.js'
+import { closed } from './metro.js'
 import { makeTrack, interpolate } from './trajectory.js'
 import { Occupancy } from './occupancy.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
@@ -128,11 +129,17 @@ export class Traffic {
       v.s = v.d - starts[v.index]
     }
     const entry = track.points[v.point]
-    if (entry.gate?.signal && !green(entry.gate.signal, this.time)) return
+    if (entry.gate && !this.clear(entry.gate)) return
     v.until = entry.end
     if (this.space.reserve(v, v.point, v.until)) return
     this.cars.push(v)
     return v
+  }
+
+  // Check the signal, and leave time to clear the tracks before the next train.
+  clear({ signal, rails, before, after }) {
+    if (signal && !green(signal, this.time)) return false
+    return !rails.some((rail) => closed(rail, this.time, 3 + (after - before) / 3.5))
   }
 
   extend(v) {
@@ -141,7 +148,7 @@ export class Traffic {
     if (v.blocker && v.versionSeen === v.blocker.version) return false
     v.blocker = null
     if (p.gate) {
-      if (p.gate.signal && !green(p.gate.signal, this.time)) return false
+      if (!this.clear(p.gate)) return false
       if (p.gate.stop && v.wait < 0.75) return false
     }
     const blocker = this.space.reserve(v, v.until, p.end)

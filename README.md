@@ -67,7 +67,7 @@
 - [x] Let students walk in groups of two or three and tell each other jokes.
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
-- [ ] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+- [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
 
 ### Later ideas
 
@@ -142,6 +142,14 @@ On a weekend, most people go out to eat and shop, and few go to the office or to
 Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. A honk shows a [joke or a small pixel drawing](src/honks.js), or both. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
+
+### Trains
+
+[Trains](src/metro.js) run on mapped `rail`, `subway`, `light_rail`, `monorail` and `narrow_gauge` tracks, on the ground or elevated. Trams, tracks below the ground and lines that use only yard or siding tracks have no trains. On a line with two tracks, a train comes every 80 seconds in each direction and keeps to the driving side. On a single track, the directions take turns, so the interval is longer. At most eight tracks have trains in one scene.
+
+Trains stop for 14 seconds at mapped stations. At the end of a track they wait and go back. A building that a track passes through has an open hall at the level of the track, and stations have platforms there. A station without a mapped height ends just above this hall. Tracks that end at a switch in the scene have no trains. All positions depend only on the simulation clock. The timetable is illustrative and uses no real schedules.
+
+A road or footpath that meets a track on the ground is a level crossing. The barrier closes before a train comes, and vehicles and walkers wait until the train has passed. The road and the track must share a node on the map. A ground ramp next to a short rail bridge is an estimate, so a train there can pass low over a road.
 
 ### Atmosphere and themes
 

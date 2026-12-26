@@ -399,6 +399,38 @@ function nearSegments(x, z, list, margin) {
   return false
 }
 
+// Height of the deck below a track, and of the wire above it.
+const deckDepth = 0.9
+const wireHeight = 5
+
+// Find the levels of a building where tracks pass through it.
+function trackHalls({ path, minH, h }, rails) {
+  const halls = []
+  for (const r of rails) {
+    const count = Math.ceil(r.length / 2)
+    let length = 0
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count
+      if (inside(r.a.x + (r.b.x - r.a.x) * t, r.a.z + (r.b.z - r.a.z) * t, path))
+        length += r.length / count
+    }
+    const bottom = Math.min(r.yA, r.yB) - deckDepth,
+      top = Math.max(r.yA, r.yB) + wireHeight
+    // Small supports below the deck and storeys above the wire stay as they are.
+    if (length < 1 || h <= bottom + 0.6 || minH >= top) continue
+    halls.push({ bottom, top, tracks: [r] })
+  }
+  halls.sort((a, b) => a.bottom - b.bottom)
+  return halls.reduce((merged, hall) => {
+    const last = merged.at(-1)
+    if (last && hall.bottom < last.top + 1.5) {
+      last.top = Math.max(last.top, hall.top)
+      last.tracks.push(...hall.tracks)
+    } else merged.push(hall)
+    return merged
+  }, [])
+}
+
 // Water is already split into convex pieces around islands. Include shared
 // edges so a trunk on a triangulation seam cannot slip through.
 function waterTest(water, nearby, shores = []) {
@@ -611,28 +643,46 @@ export function streets(
         const parapetW = 0.34,
           parapetH = 0.62,
           parapetOff = deckW / 2 - parapetW / 2
-        for (const side of [-1, 1]) {
-          mesh.prism(
-            a,
-            b,
-            dx,
-            dz,
-            side * parapetOff,
-            parapetW,
-            yA + parapetH,
-            yB + parapetH,
-            yA,
-            yB,
-            0xeef0ed,
-            0xd1d6db,
-          )
-        }
+        const others = nearby.filter((r) => r.rail && r.way !== way && r.level === level)
+        // Trains on the next track need this space.
+        const blocked = (dist, off) =>
+          others.some((r) => {
+            const reach = r.tracks > 1 ? 4.2 : 2.6
+            const x = a.x + dx * dist - dz * off,
+              z = a.z + dz * dist + dx * off
+            return pointToSegmentDistSq(x, z, r.a, r.b) < reach * reach
+          })
+        const at = (dist) => ({ x: a.x + dx * dist, z: a.z + dz * dist })
+        const pieces = others.length ? Math.ceil(len / 4) : 1
+        for (const side of [-1, 1])
+          for (let i = 0; i < pieces; i++) {
+            const from = (i * len) / pieces,
+              to = ((i + 1) * len) / pieces
+            if ([from, (from + to) / 2, to].some((d) => blocked(d, side * parapetOff))) continue
+            mesh.prism(
+              at(from),
+              at(to),
+              dx,
+              dz,
+              side * parapetOff,
+              parapetW,
+              yAt(from) + parapetH,
+              yAt(to) + parapetH,
+              yAt(from),
+              yAt(to),
+              0xeef0ed,
+              0xd1d6db,
+            )
+          }
         for (let j = 4; j < len - 2; j += 27) {
           const py = yAt(j)
           if (py < 1) continue
           const px = a.x + dx * j,
             pz = a.z + dz * j
-          const poleOff = deckW / 2 - 0.22
+          const poleOff = [1, -1]
+            .map((side) => side * (deckW / 2 - 0.22))
+            .find((off) => !blocked(j, off))
+          if (!poleOff) continue
           box(boxes, px - dz * poleOff, py, pz + dx * poleOff, 0.22, 4.4, 0.22, 0x98a3ae, angle)
           box(boxes, px, py + 4.25, pz, 0.12, 0.14, deckW, 0x98a3ae, angle)
         }
@@ -907,6 +957,7 @@ export function scenery({
   ground = [],
   approaches = [],
   nearby = roads,
+  rails = [],
   stations = [],
 }) {
   const solid = new Mesh(),
@@ -1020,6 +1071,7 @@ export function scenery({
       hasParts: false,
       shops: shape.shops || [],
       campus: shape.campus,
+      fixed: height > 0,
     }
     if (isPart) parts.push(entry)
     else outlines.push(entry)
@@ -1039,6 +1091,91 @@ export function scenery({
   }
 
   const isStation = (t) => placeCategory(t) === 'station'
+  // Trains need room inside a building. Split it into the storeys below and above the
+  // tracks, with an open hall between them.
+  for (const entry of [...outlines.filter((o) => !o.hasParts), ...parts]) {
+    const halls = trackHalls(entry, rails)
+    if (!halls.length) continue
+    const station = isStation(entry.tags) || isStation(entry.parent?.tags || {})
+    const roof = halls.at(-1).top + 2
+    // An estimated height can be wrong. A mapped height stays.
+    if (!entry.fixed && (station || entry.h < roof)) entry.h = entry.maxH = roof
+    const pieces = []
+    let floor = entry.minH
+    for (const { bottom, top } of [...halls, { bottom: entry.h }]) {
+      if (bottom - floor >= 1) pieces.push({ minH: floor, h: bottom })
+      floor = Math.max(floor, top)
+    }
+    const parent = entry.parent || entry
+    if (entry.parent) parts.splice(parts.indexOf(entry), 1)
+    entry.hasParts = true
+    for (const { minH, h } of pieces) {
+      const last = h === entry.h
+      // The top of a lower piece is the floor of the hall.
+      const floorTags = { 'roof:shape': 'flat', 'roof:colour': '#b7babb' }
+      const tags = last ? entry.tags : { ...entry.tags, ...floorTags }
+      parts.push({ ...entry, tags, minH, h, maxH: h, floors: 0, isPart: true, parent, hasParts: false })
+    }
+    parent.maxH = Math.max(parent === entry ? 0 : parent.maxH, ...pieces.map((p) => p.h))
+    for (const hall of halls) addHall(entry, hall, station, pieces)
+  }
+
+  // Columns carry the storeys above, and platforms run beside the tracks.
+  function addHall({ path }, { bottom, top, tracks }, station, pieces) {
+    const onTrack = (x, z, reach) =>
+      tracks.some((r) => {
+        const free = reach + (r.tracks > 1 ? 1.65 : 0)
+        return pointToSegmentDistSq(x, z, r.a, r.b) < free * free
+      })
+    const foot = Math.max(0, pieces.findLast((p) => p.h <= bottom + 0.01)?.h ?? 0)
+    if (pieces.some((p) => p.minH >= top - 0.01))
+      path.forEach((a, i) => {
+        const b = path[(i + 1) % path.length]
+        const length = Math.hypot(b.x - a.x, b.z - a.z)
+        const angle = Math.atan2(b.z - a.z, b.x - a.x)
+        const count = Math.max(1, Math.round(length / 9))
+        for (let k = 0; k < count; k++) {
+          const d = (k * length) / count + 0.4
+          // Stay inside the wall.
+          const x = a.x + Math.cos(angle) * d - Math.sin(angle) * 0.4,
+            z = a.z + Math.sin(angle) * d + Math.cos(angle) * 0.4
+          if (!onTrack(x, z, 2.2)) box(boxes, x, foot, z, 0.6, top - foot, 0.6, 0xe4e7e6, angle)
+        }
+      })
+    if (!station) return
+    for (const r of tracks) {
+      if (!r.trains) continue
+      const dx = (r.b.x - r.a.x) / r.length,
+        dz = (r.b.z - r.a.z) / r.length
+      const count = Math.ceil(r.length / 4)
+      const step = r.length / count
+      const edge = r.tracks > 1 ? 3.3 : 1.65
+      const wide = 3.2
+      for (const side of [-1, 1])
+        for (let i = 0; i < count; i++) {
+          const d = (i + 0.5) * step
+          const at = (along, off) => ({
+            x: r.a.x + dx * along - dz * off * side,
+            z: r.a.z + dz * along + dx * off * side,
+          })
+          const p = at(d, edge + wide / 2)
+          const corners = [d - step / 2, d + step / 2].flatMap((along) => [
+            at(along, edge + 0.05),
+            at(along, edge + wide),
+          ])
+          if (!corners.every((c) => inside(c.x, c.z, path))) continue
+          const others = tracks.filter((o) => o.way !== r.way)
+          if ([p, ...corners].some((c) => nearSegments(c.x, c.z, others, -0.6))) continue
+          const y = r.yA + ((r.yB - r.yA) * d) / r.length
+          const angle = Math.atan2(dz, dx)
+          const base = Math.max(0, y - 0.9)
+          box(boxes, p.x, base, p.z, step + 0.1, y + 1.1 - base, wide, 0xd9d5cb, angle)
+          const line = at(d, edge + 0.35)
+          box(boxes, line.x, y + 1.1, line.z, step + 0.1, 0.03, 0.3, 0xffc434, angle)
+        }
+    }
+  }
+
   const named = [...outlines, ...parts.filter((p) => !p.parent || !p.parent.tags.name)].filter(
     (entry) => entry.tags.name || entry.tags['name:en'],
   )
@@ -1607,7 +1744,7 @@ export function scenery({
     buildings.push({ path, h, ...buildingUses(outline.tags, { area, h, shops, campus }) })
     if (!outline.hasParts) renderBuilding(outline)
   }
-  for (const part of parts) renderBuilding(part)
+  for (const part of parts) if (!part.hasParts) renderBuilding(part)
 
   const signs = []
   const seenSigns = new Set()

@@ -55,7 +55,7 @@ export function makeTrack(path, variant, side, kind = CAR) {
     if (!e.junction && !(bike && bend && (lanes[i].filter || lanes[i + 1].filter))) continue
     const simple = e.b.neighbors.size <= 2
     const radius =
-      lanes[i].filter || lanes[i + 1].filter ? 14 : simple && !bend ? 3 : e.b.radius + 2
+      lanes[i].filter || lanes[i + 1].filter ? 14 : simple && !bend && !e.rail ? 3 : e.b.radius + 2
     const before = d - radius - reach
     const after = d + radius + reach + 0.15
     const last = zones.at(-1)
@@ -66,12 +66,14 @@ export function makeTrack(path, variant, side, kind = CAR) {
       last.after = Math.max(last.after, after)
       last.signal ??= signal
       last.stop ||= e.b.tag === 'stop'
+      if (e.rail) last.rails.push(e.rail)
     } else
       zones.push({
         before: Math.max(0, before),
         after,
         signal,
         stop: e.b.tag === 'stop',
+        rails: e.rail ? [e.rail] : [],
         priority: e.b.tag === 'give_way' ? 0 : e.priority,
       })
   }

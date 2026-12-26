@@ -30,7 +30,8 @@ export function green(edge, time) {
   return !edge.signal || Math.floor((time + edge.signal.offset) / phaseTime) % 2 === edge.phase
 }
 
-export function graph(roads, turns = []) {
+// Crossings hold the timetable of the trains at each road node on a track.
+export function graph(roads, turns = [], crossings = new Map()) {
   const nodes = new Map(),
     edges = []
   function node(p) {
@@ -81,7 +82,12 @@ export function graph(roads, turns = []) {
   const chains = turns.filter((t) => Array.isArray(t[1]))
   for (const rule of turns) nodes.get(rule[1])?.rules.push(rule)
   for (const e of edges) {
-    e.junction = e.b.neighbors.size > 2 || ['traffic_signals', 'stop', 'give_way'].includes(e.b.tag)
+    const rail = crossings.get(e.b.id)
+    if (rail && Math.abs(rail.y - e.yB) < 1) e.rail = rail
+    e.junction =
+      e.b.neighbors.size > 2 ||
+      !!e.rail ||
+      ['traffic_signals', 'stop', 'give_way'].includes(e.b.tag)
     e.chains = chains.filter((t) => t[1].includes(e.way))
     e.next = e.b.out.filter(
       (f) =>

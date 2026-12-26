@@ -3,7 +3,8 @@ import { loadingGround } from './ground.js'
 import { boundary, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
-import { maxBoxes, pedestrian, trafficLight, vehicle } from './models.js'
+import { maxTrainCars } from './metro.js'
+import { barrier, maxBoxes, pedestrian, trafficLight, train, vehicle } from './models.js'
 import { signPalette } from './places.js'
 
 const cube = new T.BoxGeometry()
@@ -474,11 +475,16 @@ export class View {
     }
     const maxVehicles = 350,
       maxWalkers = 240
-    const maxSignals = 600
+    const maxSignals = 600,
+      maxBarriers = 40
     this.movers = instances(
       cube,
       this.paint,
-      maxVehicles * maxBoxes.vehicle + maxWalkers * maxBoxes.walker + maxSignals * 10,
+      maxVehicles * maxBoxes.vehicle +
+        maxWalkers * maxBoxes.walker +
+        maxSignals * 10 +
+        maxTrainCars * maxBoxes.train +
+        maxBarriers * maxBoxes.barrier,
     )
     this.umbrellas = instances(
       umbrellaGeometry(),
@@ -499,11 +505,11 @@ export class View {
         opacity: 0.45,
         depthWrite: false,
       }),
-      maxVehicles + maxWalkers + maxSignals,
+      maxVehicles + maxWalkers + maxSignals + maxTrainCars + maxBarriers,
     )
     // Lamps ignore scene light, so they stay bright at night.
     const lit = new T.MeshBasicMaterial({ toneMapped: false })
-    this.lamps = instances(cube, lit, maxVehicles * 7)
+    this.lamps = instances(cube, lit, maxVehicles * 7 + maxTrainCars * 3 + maxBarriers * 2)
     this.lenses = instances(
       new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateZ(Math.PI / 2),
       lit,
@@ -518,7 +524,7 @@ export class View {
         depthWrite: false,
         fog: false,
       }),
-      maxVehicles * 3 + maxSignals,
+      maxVehicles * 3 + maxSignals + maxTrainCars,
     )
     this.trafficMeshes = [
       this.movers,
@@ -533,6 +539,7 @@ export class View {
     this.precipitation = new Precipitation()
     this.scene.add(this.precipitation.mesh)
     this.signals = []
+    this.barriers = []
     this.focus = new T.Vector3()
     this.clock = 0
     this.setLook(defaultLook)
@@ -741,7 +748,7 @@ export class View {
     this.dirty = true
   }
 
-  traffic(sim, walkers) {
+  traffic(sim, walkers, metro) {
     this.clock = sim.time
     const { camera, vector } = this
     for (const mesh of this.trafficMeshes) mesh.count = 0
@@ -750,7 +757,7 @@ export class View {
     }
     // All parts of an actor share a heading. Cull the whole model at once,
     // leaving room for headlight pools outside the vehicle footprint.
-    let x, y, z, angle, cos, sin
+    let x, y, z, angle, cos, sin, slope, pitch
     const beginModel = (position, margin) => {
       vector.set(position.x, position.y, position.z).applyMatrix4(camera.matrixWorldInverse)
       if (Math.abs(vector.x) > camera.right + margin || Math.abs(vector.y) > camera.top + margin)
@@ -761,6 +768,8 @@ export class View {
       angle = position.angle
       cos = Math.cos(angle)
       sin = Math.sin(angle)
+      slope = position.slope ?? 0
+      pitch = Math.atan(slope)
       return true
     }
     const place =
@@ -769,14 +778,14 @@ export class View {
         put(
           mesh,
           x + cos * offset - sin * side,
-          y + height,
+          y + height + offset * slope,
           z + sin * offset + cos * side,
           w,
           h,
           d,
           angle,
           color,
-          tilt,
+          tilt + pitch,
         )
     const parts = {
       box: place(this.movers),
@@ -801,6 +810,9 @@ export class View {
     for (const signal of this.signals) {
       if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)
     }
+    for (const car of metro?.cars(sim.time) ?? [])
+      if (beginModel(car, 15)) train(parts, car, this.look.glow > 0)
+    for (const p of this.barriers) if (beginModel(p, 12)) barrier(parts, p, sim.time)
     for (const mesh of this.trafficMeshes) {
       if (!mesh.count) continue
       for (const buffer of [mesh.instanceMatrix, mesh.instanceColor]) {

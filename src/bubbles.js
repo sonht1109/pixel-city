@@ -1,5 +1,5 @@
 import { drawingSvg, honkLine } from './honks.js'
-import { chatter } from './jokes.js'
+import { chatter, hasCompany } from './jokes.js'
 import { BUS } from './vehicles.js'
 
 const honkTime = 3
@@ -19,12 +19,15 @@ export class Bubbles {
 
   update(view, sim, walkers) {
     const lines = []
+    const position = (w) => walkers.position(w)
+    const onScreen = (w) => view.project(position(w), 1).visible
     for (const party of walkers?.parties ?? []) {
       const line = chatter(party, sim.time)
       if (!line) continue
       // Do not start in the middle of a joke.
       if (!line.opening && !this.shown.has(party)) continue
-      const at = view.project(walkers.position(line.speaker), 2.7)
+      if (!hasCompany(line.speaker, party.members.filter(onScreen), position)) continue
+      const at = view.project(position(line.speaker), 2.7)
       if (at.visible) lines.push({ owner: party, type: 'talk', text: line.text, at })
     }
     for (const v of sim.cars) {

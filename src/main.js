@@ -39,6 +39,7 @@ import {
 } from './locations.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
+import { Metro } from './metro.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
@@ -46,7 +47,7 @@ import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
 import { Horns } from './horns.js'
-import { signalPosition } from './models.js'
+import { barrierPosition, signalPosition } from './models.js'
 import {
   configuredEndpoint,
   defaultMapUrl,
@@ -85,6 +86,7 @@ let view,
   pin,
   simulation,
   walkers,
+  metro,
   look,
   day = liveDay,
   now,
@@ -362,7 +364,7 @@ function showLocation() {
   activeCountryCode =
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
-  simulation = walkers = null
+  simulation = walkers = metro = null
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -407,9 +409,23 @@ function startTraffic() {
   const roads = data.flatMap((t) => t.roads)
   const ground = baseGround(data, size)
   view.base.material.color.setHex(ground)
+  // Trains are decoration. Without them, the level crossings stay open.
+  try {
+    metro = new Metro({
+      roads,
+      stations: data.flatMap((t) => t.stations),
+      cx: region.cx,
+      cz: region.cz,
+      left: $('left').checked,
+    })
+  } catch (error) {
+    metro = null
+    console.warn('Trains are unavailable here.', error)
+  }
   const edges = graph(
     roads,
     data.flatMap((t) => t.turns),
+    metro?.crossings,
   )
   simulation = new Traffic(
     edges,
@@ -420,12 +436,17 @@ function startTraffic() {
     region.regionCodes,
   )
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
+  // One barrier before a group of tracks is enough.
+  view.barriers = edges
+    .filter((e) => e.rail && !(e.length < 15 && metro.crossings.has(e.a.id)))
+    .map((e) => barrierPosition(e, simulation.side))
   // Walkers are decoration. Traffic must still run if they cannot be built.
   try {
     walkers = new Walkers({
       roads,
       edges,
       sim: simulation,
+      metro,
       regionCodes: region.regionCodes,
       buildings: data.flatMap((t) => t.detail.buildings),
       cx: region.cx,
@@ -452,11 +473,12 @@ function startTraffic() {
 function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
-  view.traffic(simulation, walkers)
+  view.traffic(simulation, walkers, metro)
   view.dirty = true
   Object.assign(stats, {
     vehicles: simulation.cars.length,
     walkers: walkers?.people.length ?? 0,
+    trainLines: metro?.lines.length ?? 0,
   })
 }
 
@@ -541,7 +563,7 @@ function frame(now) {
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
     if (simulation) {
-      view.traffic(simulation, walkers)
+      view.traffic(simulation, walkers, metro)
       bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
     }

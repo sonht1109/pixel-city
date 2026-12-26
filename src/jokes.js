@@ -71,6 +71,16 @@ const laughs = ['Hahaha!', 'Hihihi!', 'LOL!', 'Good one!', 'Oh no…', 'Stop, my
 // Seconds of one round: the question, the answer, the laugh and a break.
 const [answer, laugh, quiet, round] = [4.5, 8, 10, 17]
 
+/** Members at the same spot, for example at a door, look like one person. */
+export function hasCompany(speaker, members, position) {
+  const a = position(speaker)
+  return members.some((other) => {
+    if (other === speaker) return false
+    const b = position(other)
+    return Math.hypot(a.x - b.x, a.z - b.z) >= 0.5
+  })
+}
+
 /** What a group says now: one line from one member, or nothing. */
 export function chatter({ members, talk }, time) {
   if (members.length < 2) return null
