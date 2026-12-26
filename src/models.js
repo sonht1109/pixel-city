@@ -2,11 +2,11 @@ import { cyclo, motorbike, tuktuk } from './bikes.js'
 import { axle, cars, taxi } from './cars.js'
 import { green, phaseTime } from './network.js'
 import { cream, glass, headlight, ink, paint, sides, silver } from './palette.js'
-import { BIKE, BUS, CYCLO, TUKTUK } from './vehicles.js'
+import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
 export { pedestrian } from './figures.js'
 
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
-export const maxBoxes = { vehicle: 46, walker: 30 }
+export const maxBoxes = { vehicle: 46, walker: 33 }
 
 function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
   shadow(10.5, 2.65)
@@ -38,7 +38,20 @@ function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
   pool(-6, 0.12, 3.2, 1, 3, brake)
 }
 
-export function vehicle(parts, v, clothing) {
+const amber = 0xffa01e
+
+// Lamps at the front and the rear corner on the side of the turn.
+function turnSignal({ lamp, pool }, kind, side) {
+  const { half, width } = kinds[kind]
+  const [size, y] = kind === BUS ? [0.5, 1.4] : kind === BIKE ? [0.22, 1.16] : [0.42, 0.98]
+  for (const end of sides) {
+    const x = end * (kind === BIKE ? half - 0.24 : half - size / 2 + 0.06)
+    lamp(x, y, size, size, size, amber, side * (width - size / 2))
+  }
+  pool(half * 0.6, 0.13, 3.4, 1, 3, amber, side * width)
+}
+
+export function vehicle(parts, v, clothing, turning = 0) {
   const brake = v.speed < 1.2 ? 0xff3b30 : 0xb32937
   const color = paint[v.color]
   if (v.kind === BUS) bus(parts, v.brand, brake)
@@ -47,6 +60,7 @@ export function vehicle(parts, v, clothing) {
   else if (v.kind === TUKTUK) tuktuk(parts, v, color, brake, clothing)
   else if (v.model === 'taxi') taxi(parts, v.brand, brake)
   else cars[v.model](parts, color, brake)
+  if (turning) turnSignal(parts, v.kind, turning)
 }
 
 export function signalPosition(edge, side) {

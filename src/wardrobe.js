@@ -93,6 +93,53 @@ const looks = {
     ],
   },
 }
+// Clothes for a role have the same weight everywhere, and the bag is part of them.
+const workBags = ['briefcase', 'briefcase', 'tote', 'backpack']
+const vest = { cut: 'vest', top: light, trim: suits, legs: suits, bag: workBags }
+const suit = { cut: 'suit', top: suits, trim: knits, legs: 'top', bag: workBags }
+const overcoat = { cut: 'wool', top: suits, trim: knits, bag: workBags, winter: true }
+const pencil = { bottom: 'pencil', legs: suits }
+const long = { bottom: 'trousers', shoes: 0x4a2f25 }
+const blouse = { cut: 'blouse', top: light, ...pencil, bag: workBags }
+const shirt = { cut: 'office', top: light, trim: coats, ...long, bag: workBags }
+const workwear = {
+  hot: { women: [blouse, { ...vest, ...pencil }], men: [shirt, { ...vest, ...long }] },
+  mild: {
+    women: [blouse, { ...vest, ...pencil }, { ...suit, ...pencil, legs: 'top' }],
+    men: [shirt, { ...vest, ...long }, { ...suit, ...long }],
+  },
+  cool: {
+    women: [
+      { ...suit, ...long },
+      { ...suit, ...pencil, tights },
+      { ...vest, ...long },
+    ],
+    men: [
+      { ...suit, ...long },
+      { ...vest, ...long },
+    ],
+  },
+  cold: { women: [{ ...overcoat, ...long }], men: [{ ...overcoat, ...long }] },
+}
+
+const navy = 0x2c4a8f
+const uniforms = {
+  // White shirts with the red scarf of a pupil.
+  scarf: { trim: 0xe5352b, women: { bottom: 'skirt' }, men: { bottom: 'trousers' } },
+  tie: { trim: navy, women: { bottom: 'skirt' }, men: { bottom: 'shorts' } },
+}
+function uniform({ uniform = 'tie' }, tier, sex) {
+  const { trim, [sex]: part } = uniforms[uniform]
+  const look = { cut: 'uniform', top: cream, trim, legs: navy, bag: 'backpack', ...part }
+  if (tier === 'cool') Object.assign(look, { cut: 'bomber', top: navy })
+  if (tier === 'cold') Object.assign(look, { cut: 'puffer', top: navy, winter: true })
+  if (tier === 'cool' || tier === 'cold') {
+    if (sex === 'women') look.tights = tights
+    else look.bottom = 'trousers'
+  }
+  return look
+}
+
 const winterHats = {
   women: ['slouchy', 'ears', 'pom', 'cuffed', 'beret', 'striped'],
   men: ['cuffed', 'pom', 'striped', 'flaps', 'slouchy'],
@@ -126,7 +173,12 @@ function body(style = 0) {
   return { sex, hair: pick(hairCuts[sex]), hairColor: pick(hairs), tie: pick(knits) }
 }
 
-export function dress({ style, mix = mixFor() }, { tier, rain, sunny }) {
+function looksFor(role, mix, tier, sex) {
+  if (role === 'worker') return workwear[tier][sex]
+  return role === 'student' ? [uniform(mix, tier, sex)] : null
+}
+
+export function dress({ style, mix = mixFor(), role }, { tier, rain, sunny }) {
   const person = body(style)
   const { sex } = person
   const { random, chance, pick } = roll(style, 1 + tiers.indexOf(tier))
@@ -137,7 +189,9 @@ export function dress({ style, mix = mixFor() }, { tier, rain, sunny }) {
   const cape = rain ? random() : 1
   const [ponchos, hoods] = mix.wardrobe === 'vietnam' ? [0.32, 0.45] : [0.08, 0.35]
   const gloves = tier === 'cold' ? ink : undefined
-  if (cape < hoods)
+  const own = looksFor(role, mix, tier, sex)
+  // Office workers bring an umbrella, so their clothes and bags stay visible.
+  if (cape < hoods && role !== 'worker')
     return {
       ...person,
       cut: cape < ponchos ? 'poncho' : 'slicker',
@@ -147,16 +201,19 @@ export function dress({ style, mix = mixFor() }, { tier, rain, sunny }) {
       legs: pick(trousers),
       shoes: pick(slickers),
       gloves,
+      bag: role === 'student' && cape >= ponchos ? 'backpack' : undefined,
+      bagColor: pick(puffers),
     }
 
   const options = looks[tier][sex].filter(([, , look]) => !look.sun || (sunny && !rain))
-  const [, , look] =
+  const [, , casual] =
     options[
       weighted(
         options.map((option) => option[sets.indexOf(mix.wardrobe)]),
         random(),
       )
     ]
+  const look = own ? pick(own) : casual
   const top = choose(look.top)
   let hat = look.winter ? pick(winterHats[sex]) : choose(look.hat, 0)
   // Wide or tall hats do not fit below an umbrella.
@@ -177,8 +234,9 @@ export function dress({ style, mix = mixFor() }, { tier, rain, sunny }) {
     hatColor: choose(hatColors[hat], knits),
     hatTrim: hat === 'flaps' ? 0xe8d2ae : cream,
     shades: sunny && !rain && chance(look.shades ?? (tier === 'hot' ? 0.3 : 0)),
-    bag: chance(0.5) ? look.bag : undefined,
-    bagColor: pick(leather),
+    bag:
+      role === 'shopper' ? 'shopping' : own ? choose(look.bag) : chance(0.5) ? look.bag : undefined,
+    bagColor: pick(role === 'student' || role === 'shopper' ? puffers : leather),
     umbrella: rain ? pick(canopies) : undefined,
   }
 }

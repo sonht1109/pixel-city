@@ -65,6 +65,72 @@ test('red forms a queue, green releases in order, higher demand extends the queu
   assert.ok(rush > run(20))
   assert.equal(run(95), rush)
 })
+test('drivers honk in a jam, but not at a red light or on a free road', () => {
+  const horns = (sim, seconds) => {
+    const honked = new Set()
+    for (let i = 0; i < seconds / 0.05; i++) {
+      sim.step(0.05, 0)
+      for (const v of sim.cars) if (v.honk === sim.time) honked.add(v)
+    }
+    return honked
+  }
+  const red = junction()
+  const first = red.spawn(red.paths[0])
+  assert.equal(horns(red, 40).size, 0, 'the first driver waits for the light, then drives away')
+  assert.equal(red.finished, 1)
+
+  const jam = junction()
+  const lead = jam.spawn(jam.paths[0])
+  jam.time = 12
+  while (lead.index === 0 || lead.s < 6) jam.step(0.05, 0)
+  lead.max = 0
+  const follower = jam.spawn(jam.paths[0])
+  assert.ok(horns(jam, 120).has(follower))
+  assert.ok(first.honk === undefined)
+})
+test('a turn signal is on before and during a turn, and off on the way straight on', () => {
+  const center = point(2, 0, 0)
+  const roads = [
+    road(1, point(1, 0, 60), center),
+    road(2, center, point(3, 0, -60)),
+    road(3, center, point(4, 60, 0)),
+    road(4, center, point(5, -60, 0)),
+  ]
+  const [from, straight, right, left] = graph(roads)
+  for (const [to, side] of [
+    [straight, 0],
+    [right, 1],
+    [left, -1],
+  ]) {
+    const sim = new Traffic([])
+    const v = sim.spawn({ path: [from, to], modes: 1 })
+    const at = (d) => sim.signalSide({ ...v, d })
+    assert.deepEqual([10, 35, 60, 90].map(at), [0, side, side, 0])
+  }
+})
+test('a new hour fills the roads at once without overlaps or stops inside a junction', () => {
+  const sim = junction()
+  const [route] = sim.paths
+  route.modes = 1
+  for (let i = 0; i < 200; i++) sim.spawn(route, i / 200)
+  assert.ok(sim.cars.length > 4)
+  const spots = sim.cars.map((v) => v.d).sort((a, b) => a - b)
+  spots.forEach((d, i) => {
+    if (i) assert.ok(d - spots[i - 1] >= 4.5)
+    assert.ok(d < 42 - 2.25 || d > 42 + 2.25, 'the junction stays free')
+  })
+  const count = sim.cars.length
+  for (let i = 0; i < 2400; i++) sim.step(0.05, 0)
+  assert.equal(sim.finished, count)
+
+  sim.reset()
+  assert.equal(sim.cars.length, 0)
+  sim.fill(5)
+  const quiet = sim.cars.length
+  sim.reset()
+  sim.fill(95)
+  assert.ok(sim.cars.length > quiet)
+})
 test('a blocked exit stops the next vehicle even on green', () => {
   const sim = junction()
   const lead = sim.spawn(sim.paths[0])
@@ -640,13 +706,14 @@ test('walkers keep to quiet streets, cross on red and never meet a vehicle', () 
 
   let crossed = 0
   for (let i = 0; i < 8000; i++) {
-    const waiting = walkers.people.filter((w) => !w.crossing)
+    const waiting = walkers.people.filter((w) => !w.party.crossing)
     sim.step(0.05, 70)
     walkers.step(0.05)
     for (const w of walkers.people) {
-      if (!w.crossing || !w.link.signal) continue
+      const { crossing, link } = w.party
+      if (!crossing || !link.signal) continue
       if (waiting.includes(w)) {
-        assert.equal(green(w.link.signal, sim.time), false)
+        assert.equal(green(link.signal, sim.time), false)
         crossed++
       }
       const p = walkers.position(w)
@@ -658,6 +725,70 @@ test('walkers keep to quiet streets, cross on red and never meet a vehicle', () 
   }
   assert.ok(crossed > 5)
   assert.ok(sim.finished > 20)
+})
+
+test('people walk from door to door for the hour, and only to mapped schools', () => {
+  const street = (way, a, b) => ({ ...road(way, a, b), ...roadInfo({ highway: 'residential' }) })
+  const roads = [
+    street(1, point(1, -200, 0), point(2, 0, 0)),
+    street(1, point(2, 0, 0), point(3, 200, 0)),
+    street(2, point(2, 0, 0), point(4, 0, 200)),
+  ]
+  const block = (x, z, uses) => ({
+    path: [
+      { x: x - 6, z: z - 6 },
+      { x: x + 6, z: z - 6 },
+      { x: x + 6, z: z + 6 },
+      { x: x - 6, z: z + 6 },
+    ],
+    h: 10,
+    size: 30,
+    uses,
+  })
+  const homes = [-160, -130, 130, 160].map((x) => block(x, -15, ['home']))
+  const offices = [-100, 100].map((x) => block(x, 15, ['work']))
+  const school = block(15, 150, ['school'])
+  // This home stands behind an office, so it has no way to the street.
+  const hidden = block(-100, 34, ['home'])
+  const edges = graph(roads)
+  function crowd(buildings, plan) {
+    const sim = new Traffic(edges, 0, 0, false, 5)
+    const walkers = new Walkers({ roads, edges, sim, buildings, plan: { crowd: 1, ...plan } })
+    const seen = new Set(),
+      arrived = new Set()
+    for (let i = 0; i < 6000; i++) {
+      walkers.step(0.05)
+      for (const party of walkers.parties) {
+        seen.add(party)
+        if (party.link === party.goal?.entry) arrived.add(party)
+      }
+      for (const w of walkers.people) assert.ok(Number.isFinite(walkers.position(w).x))
+    }
+    return { walkers, seen: [...seen], arrived }
+  }
+  const all = [...homes, ...offices, school, hidden]
+  const day = crowd(all, { trips: { commute: 1, school: 1 } })
+  assert.equal(day.walkers.doors.length, all.length - 1, 'a hidden building has no door')
+  assert.ok(day.arrived.size > 5)
+  const roles = (list) => new Set(list.map((party) => party.members[0].role))
+  assert.deepEqual(roles(day.seen), new Set(['worker', 'student']))
+  for (const { goal, members } of day.seen) {
+    if (members[0].role === 'student') assert.deepEqual(goal.uses, ['school'])
+    assert.ok(members.length <= 3 && (members.length === 1 || members[0].role === 'student'))
+  }
+  assert.ok(day.seen.some((party) => party.members.length === 3))
+  assert.ok(day.walkers.parties.length < day.seen.length, 'people leave at their destination')
+
+  const plan = { trips: { commute: 1, school: 5 } }
+  const noSchool = crowd([...homes, ...offices], plan)
+  assert.deepEqual(roles(noSchool.seen), new Set(['worker']))
+
+  // A quieter hour needs fewer people.
+  const { walkers } = day
+  const busy = walkers.people.length
+  walkers.plan = { crowd: 0.2, trips: { commute: 1 } }
+  walkers.reset()
+  assert.ok(walkers.people.length > 0 && walkers.people.length < busy / 2)
 })
 
 test('looks fall back per setting and change light, weather and theme independently', () => {

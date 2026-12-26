@@ -12,7 +12,7 @@
 
 - [x] Generate 3D streets, buildings, trees and water from OpenStreetMap for Hoàn Kiếm Lake in Hanoi.
 - [x] Pan, zoom and rotate the map on desktop and touchscreens.
-- [x] Share a link that restores the pin, camera, traffic demand, driving side and pause state.
+- [x] Share a link that restores the pin, camera, hour, driving side and pause state.
 - [x] Compare intersections and building footprints in the sample with the [source extract](#checks).
 - [ ] Ask residents which streets they recognize.
 
@@ -56,6 +56,19 @@
 - [ ] Package the render-only build for Lively Wallpaper and Wallpaper Engine, and export a video loop fallback.
 - [ ] Measure GPU use, memory and laptop battery drain against a static wallpaper.
 
+### 7. Daily activities
+
+- [x] Replace the traffic slider with an hour picker. It starts at the local time of the selected place, and traffic and light follow the hour.
+- [x] Give people trips between real buildings: home to office from 8 to 10 AM, then home or to food, clothes and shopping centers from 4 to 6 PM.
+- [x] Send students to nearby schools and back, only where a school is mapped.
+- [x] Make nights quiet, with fewer walkers, bikes and cars.
+- [x] Make weekends different, with fewer workers and students and more people out for food and shopping.
+- [x] Dress office workers in suits, vests and work bags, and students in uniforms with backpacks.
+- [x] Let students walk in groups of two or three and tell each other jokes.
+- [x] Let drivers and riders honk in a traffic jam.
+- [x] Blink turn signals on vehicles before and during a left or right turn.
+- [ ] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+
 ### Later ideas
 
 - [x] Add walkers on quiet streets, footpaths and crossings, and buses on major roads.
@@ -80,7 +93,7 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
-- The slider controls **new trips**. Existing vehicles finish their trips when demand drops to zero. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, demand, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
+- The slider picks the **hour of the day**. **Now** follows the local time of the place, and **Workday** and **Weekend** override its weekday. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
 
 ### Build and map coverage
 
@@ -110,15 +123,35 @@ For coasts, Pixel City fills the sea on the right of each `natural=coastline` wa
 
 The worker builds a 500 m neighborhood with extra scenery and routing space in a 4 × 4 grid of 250 m tiles. It assigns buildings and segments to one tile each and reconnects roads by node ID. Remote pins anchor to fixed 16 km global zones and fetch missing 500 m map chunks so nearby pins reuse cached tiles and OSM data offline. Memory and IndexedDB cache the mesh buffers, instance data, road graph fragments and remote chunks (up to 400 tiles and 200 chunks on disk). Sample revisions and a 30-day expiry for remote data trigger revalidation, with automatic fallback to saved data when offline. Change `generator` in `src/map.js` when changing the cached format or baked appearance.
 
+### Daily activities
+
+The [daily schedule](src/day.js) sets the traffic for each hour of a workday or a weekend. A workday is busiest from 8 to 10 AM and from 4 to 6 PM. These levels are illustrative and use no live traffic data.
+
+People walk from [door to door](src/doors.js). A building counts as a home, an office, a school, a shop or a place to eat from its map tags and its shops. A building without a known use counts as an office when it is large, and as a home when it is small. The door is in the wall closest to a pavement that people can reach.
+
+| Workday | Main trips |
+| --- | --- |
+| 6 to 10 AM | Home to office, home to school |
+| 12 to 1:30 PM | Office to lunch and back |
+| 4 to 6 PM | Office and school to home, or to food, clothes and shopping centers first |
+| 6 to 10 PM | Out to eat and shop, then home with shopping bags |
+| 10 PM to 6 AM | A few people on their way home |
+
+On a weekend, most people go out to eat and shop, and few go to the office or to school. Students appear only where the map has a school that people can reach. If the map shows few shops or offices, some people go to other buildings.
+
+Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders who wait in a queue for a long time honk. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
+
+The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
+
 ### Atmosphere and themes
 
-**Time of day** and **Weather** default to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
+**Time of day** follows the picked hour, with day, dusk or night from the height of the sun at the pin. **Weather** defaults to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
 
-When either setting is live, the browser sends the displayed pin’s latitude and longitude rounded to three decimal places to [Open-Meteo](https://open-meteo.com/), including for local maps. It checks temperature, daylight and weather every 15 minutes. Choose fixed values for both settings to stop these requests.
+When either setting is automatic, the browser sends the displayed pin’s latitude and longitude rounded to three decimal places to [Open-Meteo](https://open-meteo.com/), including for local maps. It checks temperature and weather every 15 minutes. Choose fixed values for both settings to stop these requests.
 
 The footer shows the temperature in °C when available. Clothes follow it in four steps: hot from 30°C, mild from 22°C, cool from 15°C, and cold below that or in snow. Without a temperature, people dress for mild weather. In rain, from drizzle to thunderstorms, walkers carry umbrellas or wear hooded coats and ponchos, and everyone on a motorbike wears a raincoat. Manually selecting snow or rain also changes their clothing.
 
-If a check fails, the browser retries after five minutes. It keeps the last conditions for that pin and labels them **Last**. Until the first successful report, live weather defaults to clear and live lighting defaults to day.
+If a check fails, the browser retries after five minutes. It keeps the last conditions for that pin and labels them **Last**. Until the first successful report, live weather defaults to clear.
 
 [Time, weather and theme settings](src/atmosphere.js) change lights, fog and shader uniforms. Loaded tiles stay as built. At night, some windows light up and lamps, signals and headlights glow. Rain darkens surfaces and adds puddles to paved ground. Snow settles on flat surfaces. Rain and snow are instanced particles.
 
@@ -130,11 +163,11 @@ The [street models](docs/traffic.png) include animated pedestrians, helmeted rid
 
 Cars choose lanes by the planned turn, mapped lane arrows and the number of lanes in each direction. They follow smoothed paths and use mapped speed limits or road-class estimates. Bikes can filter between wide through lanes at a reduced speed. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 
-A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. Buses are about 10 metres long. They use only routes where every street is a major road. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
+A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. A turn signal blinks from 30 metres before a left or right turn until the vehicle leaves the junction. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. Buses are about 10 metres long. They use only routes where every street is a major road. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
 
 Walkers use the pavement of residential streets, living streets, unclassified streets and service roads, and mapped footpaths. They stay off bridges, highways and the pavement of main roads. They cross a main road only at a mapped crossing or signal, and never cross a motorway or trunk road. The rules use road types, because land use is often missing from the map.
 
-Before stepping into the path of vehicles, a walker waits for red at a signal and reserves the whole crossing. Vehicles then wait until the walker has passed. Groups leave gaps so that vehicles also get a turn. A walker who waits too long takes another way.
+Before stepping into the path of vehicles, a walker waits for red at a signal and reserves the whole crossing. Vehicles then wait until the walker has passed. Groups leave gaps so that vehicles also get a turn. A walker who waits too long takes another way. A group crosses together, and the crossing stays reserved until its last member is across.
 
 Signals and traffic are simulated. The model does not evaluate conditional access rules or every vehicle-specific restriction. Lane selection and signal grouping are estimates. The map widens very narrow two-way roads for passing clearance. Detailed elevation profiles, complete multipolygon assembly and live traffic feeds remain outside this prototype.
 
@@ -181,7 +214,7 @@ On a modern laptop, aim for moving traffic within 3–8 seconds on a cold load a
 
 Windows has no API for live HTML wallpaper. Third-party hosts such as [Lively Wallpaper](https://github.com/rocksdanister/lively) and Wallpaper Engine place a borderless browser window behind the desktop icons and load a normal web page. The plan is a render-only build that such a host can load.
 
-- Prepare the scene in the normal app: choose the pin, camera, theme, traffic level and fixed time and weather, then save the baked scene.
+- Prepare the scene in the normal app: choose the pin, camera, theme, hour and fixed weather, then save the baked scene.
 - Package `index.html`, assets and the saved scene for the host. The wallpaper page must not request map, weather, font or other data while it renders.
 - Use a fixed or slow-orbit camera framed for the desktop, including space for desktop icons.
 - Cap the frame rate and use fewer vehicles than the interactive app. Pause the simulation when the host reports that the wallpaper is hidden or the desktop is locked.
@@ -213,7 +246,7 @@ Update the source notices and the revision in `src/map.js` when replacing these 
 
 ## Original concept and goals
 
-Imagine opening `21.027843412445435, 105.85230032633304` in Hanoi. Hoàn Kiếm Lake appears, buildings rise along its shore, and motorbikes queue behind a bus. Drag the traffic slider toward rush hour and watch the queue stretch back through the next block. Share the view with a friend or reopen it tomorrow without rebuilding the neighborhood.
+Imagine opening `21.027843412445435, 105.85230032633304` in Hanoi. Hoàn Kiếm Lake appears, buildings rise along its shore, and motorbikes queue behind a bus. Move the hour to 5 PM and watch the queue stretch back through the next block. Share the view with a friend or reopen it tomorrow without rebuilding the neighborhood.
 
 The first release should answer two questions. Can people recognize their own street? Can they see how a decision at one junction affects traffic down the road?
 
@@ -222,7 +255,7 @@ The first release should answer two questions. Can people recognize their own st
 1. Paste decimal coordinates, choose a sample location, or open a link such as `/?lat=21.027843412445435&lon=105.85230032633304`. Validate the point before requesting data.
 2. Start with a **500 × 500 metre** window around the pin. Show the nearest streets first, then add buildings, trees and traffic. Keep the camera usable while details load.
 3. Pan, zoom and rotate an angled orthographic view. Use a limited palette, crisp pixel edges, stepped roofs and simple windows. Preserve the bends in the roads and the shapes of the blocks.
-4. Pause the simulation or adjust traffic from quiet to rush hour. Keep **Simulated traffic** visible. A shared link restores the place, camera and traffic setting. Each visitor runs their own simulation.
+4. Pause the simulation or pick an hour of the day. Keep **Simulated** visible. A shared link restores the place, camera and hour. Each visitor runs their own simulation.
 5. Revisit the same area and see the saved scenery immediately where available. If map coverage is sparse, show what is mapped and explain missing detail. Never invent streets to fill gaps.
 
 ## Level 2 traffic
@@ -234,7 +267,7 @@ Vehicles follow the real street network. Their trips, signal timing and congesti
 | Routes | Build a directed road graph from connected OpenStreetMap nodes. Respect one-way streets, access, mapped turn restrictions and local driving side. A bridge crossing a street creates no turn unless the roads connect. |
 | Movement | Start with cars and motorbikes. Follow curved lanes, slow for the vehicle ahead and leave a gap when stopped. Spawn only on routes with a reachable exit. |
 | Junctions | Use simple phases at mapped signals. Yield at unsignalized crossings and wait for room beyond the intersection before entering. |
-| Congestion | Change trip arrival rates with the slider. Let queues form from braking, turning and waiting. Reduce new trips if entry lanes fill up. |
+| Congestion | Change trip arrival rates with the hour of the day. Let queues form from braking, turning and waiting. Reduce new trips if entry lanes fill up. |
 | Edges | Route through a buffer outside the camera view. Let vehicles finish trips off screen. Keep isolated or ambiguous roads visible as scenery. |
 
 The [junction tests](tests/city.test.js) use a fixed seed to check that cars stop on red, leave in order on green and wait outside a blocked junction. They also check that higher demand produces a longer queue.

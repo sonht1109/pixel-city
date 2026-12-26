@@ -42,7 +42,10 @@ import { Traffic, graph } from './traffic.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
+import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
+import { Bubbles } from './bubbles.js'
+import { Horns } from './horns.js'
 import { signalPosition } from './models.js'
 import {
   configuredEndpoint,
@@ -83,6 +86,9 @@ let view,
   simulation,
   walkers,
   look,
+  day = liveDay,
+  now,
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   paused = false,
   request = 0,
   tiles,
@@ -103,6 +109,8 @@ let activeEndpoint = buildEndpoint || defaultMapUrl
 let endpointRequest = null
 let hintToken = 0
 const stats = (window.pixelCityStats = {})
+const bubbles = new Bubbles($('bubbles'))
+const horns = new Horns()
 function notice(message, retry = false, timeout = 0) {
   clearTimeout(timer)
   $('notice').hidden = !message
@@ -322,6 +330,9 @@ async function load(next, camera, push = false) {
     }
   }
   if (id !== request || !pending) return
+  const localZone = await timeZone(next, target.regionCodes)
+  if (id !== request || !pending) return
+  pending.zone = localZone
   if (!local) {
     const source = sourceFor(pending)
     if (!source) {
@@ -344,11 +355,15 @@ function showLocation() {
   if (push) history.pushState({}, '', `?lat=${next.lat}&lon=${next.lon}`)
   pin = next
   region = target
+  zone = pending.zone
+  // A new place starts at its own local time.
+  if (push) day = liveDay
   activeCountry = country
   activeCountryCode =
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = null
+  bubbles.clear()
   warning = pending.warning || ''
   pending = null
   firstStreet = false
@@ -378,11 +393,12 @@ function showLocation() {
   $('dismiss').hidden = false
   $('marker').hidden = true
   view.reset(region, camera)
+  syncDay()
   syncWeather()
 }
 
 function advance(dt) {
-  simulation.step(dt, +$('demand').value)
+  simulation.step(dt, now.traffic)
   walkers?.step(dt)
 }
 
@@ -414,25 +430,34 @@ function startTraffic() {
       buildings: data.flatMap((t) => t.detail.buildings),
       cx: region.cx,
       cz: region.cz,
+      plan: now,
     })
   } catch (error) {
     walkers = null
     console.warn('Walkers are unavailable here.', error)
   }
-  for (let i = 0; i < 520; i++) advance(0.125)
-  view.traffic(simulation, walkers)
-  view.dirty = true
+  settle()
   const buildings = data.reduce((n, t) => n + t.detail.buildings.length, 0)
   Object.assign(stats, {
     ground,
     buildings,
     segments: roads.length,
     routes: simulation.paths.length,
-    vehicles: simulation.cars.length,
-    walkers: walkers?.people.length ?? 0,
   })
   if (!simulation.paths.length) warning = 'No drivable through-routes here. Showing mapped scenery.'
   else if (buildings < 8) warning = 'Few buildings are mapped here. Showing available detail.'
+}
+
+// Start with the usual traffic of the hour, and give queues some time to form.
+function settle() {
+  simulation.fill(now.traffic)
+  for (let i = 0; i < 240; i++) advance(0.125)
+  view.traffic(simulation, walkers)
+  view.dirty = true
+  Object.assign(stats, {
+    vehicles: simulation.cars.length,
+    walkers: walkers?.people.length ?? 0,
+  })
 }
 
 worker.onmessage = ({ data }) => {
@@ -515,7 +540,11 @@ function frame(now) {
   }
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
-    if (simulation) view.traffic(simulation, walkers)
+    if (simulation) {
+      view.traffic(simulation, walkers)
+      bubbles.update(view, simulation, walkers)
+      horns.update(view, simulation)
+    }
     view.draw()
   }
 }
@@ -663,6 +692,8 @@ $('clear').onclick = () => {
 $('show-pin').onchange = () => {
   $('marker').hidden = !$('show-pin').checked || !tiles.size
 }
+$('show-bubbles').onchange = () => ($('bubbles').hidden = !$('show-bubbles').checked)
+$('sounds').onchange = () => horns.set($('sounds').checked)
 $('left').onchange = () => {
   if (simulation) startTraffic()
 }
@@ -701,23 +732,25 @@ function syncWeather() {
 
 function displayWeather() {
   // Keep the chosen modes in storage and share links, even as conditions change.
-  view.setLook(look, current)
+  view.setLook(look, { ...current, time: now.light })
   $('weather-info').hidden = !usesLiveData()
   const status = $('weather-status')
   status.hidden = !weatherPin
-  const labels = {}
-  for (const key of ['time', 'weather']) {
-    const select = $(key)
-    labels[key] = current && select.querySelector(`[value="${current[key]}"]`).textContent
-    select.querySelector('[value="auto"]').textContent = labels[key]
-      ? (weatherFailed ? 'Last' : 'Live') + ' · ' + labels[key]
-      : 'Live'
-  }
+  const option = (key, value) => $(key).querySelector(`[value="${value}"]`)
+  option('time', 'auto').textContent = 'Follow the hour · ' + option('time', now.light).textContent
+  const label = current && option('weather', current.weather).textContent
+  option('weather', 'auto').textContent = label
+    ? (weatherFailed ? 'Last' : 'Live') + ' · ' + label
+    : 'Live'
   if (!weatherPin) return
-  const label = look.weather === 'auto' ? labels.weather : labels.time
-  const degrees = current?.temperature == null ? '' : current.temperature + '°C · '
-  status.textContent = label
-    ? (weatherFailed ? 'Last · ' : '') + degrees + label + ' · Open-Meteo'
+  const report = [
+    weatherFailed && 'Last',
+    current?.temperature != null && current.temperature + '°C',
+    look.weather === 'auto' && label,
+    'Open-Meteo',
+  ]
+  status.textContent = current
+    ? report.filter(Boolean).join(' · ')
     : weatherFailed
       ? 'Live data unavailable'
       : 'Checking conditions…'
@@ -754,23 +787,57 @@ function pause(value) {
   renderRecent()
 }
 $('pause').onclick = () => pause(!paused)
-$('demand').oninput = () => {
-  $('percent').textContent = $('demand').value + '%'
-  $('demand').style.setProperty('--fill', $('demand').value + '%')
+function syncDay() {
+  now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
+  if (walkers) walkers.plan = now
+  const slider = $('hour')
+  slider.value = now.hour
+  slider.setAttribute('aria-valuetext', now.clock)
+  slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
+  $('clock').textContent = now.clock
+  $('activity').textContent = now.name
+  $('now').setAttribute('aria-pressed', day.hour === 'auto' && day.type === 'auto')
+  for (const button of document.querySelectorAll('[data-day]'))
+    button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
+  displayWeather()
 }
+// Start the streets again, so the new hour shows at once.
+function restart() {
+  if (!simulation) return
+  simulation.reset()
+  walkers?.reset()
+  settle()
+}
+function changeDay(change) {
+  day = { ...day, ...change }
+  syncDay()
+  restart()
+}
+$('hour').oninput = () => {
+  day = { ...day, hour: +$('hour').value }
+  syncDay()
+}
+$('hour').onchange = restart
+$('now').onclick = () => changeDay(liveDay)
+for (const button of document.querySelectorAll('[data-day]'))
+  button.onclick = () => changeDay({ type: button.dataset.day })
+setInterval(() => {
+  if (day.hour === 'auto') syncDay()
+}, 20_000)
 const dialog = document.querySelector('dialog')
 $('share').onclick = () => {
   const url = new URL(location.pathname, location.origin)
   const params = {
     lat: pin.lat,
     lon: pin.lon,
-    traffic: $('demand').value,
     paused: +paused,
     left: +$('left').checked,
     ...view.cam,
   }
   for (const [k, v] of Object.entries(params))
     url.searchParams.set(k, String(+Number(v).toFixed(8)))
+  url.searchParams.set('hour', day.hour)
+  url.searchParams.set('day', day.type)
   for (const [k, v] of Object.entries(look)) url.searchParams.set(k, v)
   $('link').value = url.href
   $('copy').querySelector('span').textContent = 'Copy link'
@@ -800,10 +867,11 @@ function restore() {
   for (const key of ['x', 'z', 'rotation', 'pitch', 'zoom'])
     if (q.has(key) && Number.isFinite(+q.get(key))) camera[key] = +q.get(key)
   // A shared look applies to this visit and does not replace the saved one.
-  applyLook(pickLook((key) => q.get(key), look ?? savedLook()))
+  look = pickLook((key) => q.get(key), look ?? savedLook())
+  day = pickDay((key) => q.get(key))
+  syncDay()
+  applyLook(look)
   pause(q.get('paused') === '1')
-  $('demand').value = q.get('traffic') ?? 55
-  $('demand').oninput()
   if (p && q.has('left')) p.left = q.get('left') === '1'
   if (p && supported(p)) load(p, camera)
   else {

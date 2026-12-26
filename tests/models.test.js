@@ -46,7 +46,8 @@ test('pins select the most specific available preset across world regions', () =
 test('regional presets change only looks and stay consistent across reloads', () => {
   function crowd(regionCodes) {
     const walkers = new Walkers({ roads: [], edges: [], sim: { paths: [] }, regionCodes })
-    return Array.from({ length: 240 }, () => walkers.add(null))
+    for (let i = 0; i < 240; i++) walkers.add(null)
+    return walkers.people
   }
   const fallback = crowd()
   const eastAsia = crowd(['030'])
@@ -54,7 +55,7 @@ test('regional presets change only looks and stay consistent across reloads', ()
   assert.deepEqual(crowd(['unknown']), fallback)
   assert.deepEqual(crowd(['030']), eastAsia)
   assert.notDeepEqual(eastAsia, southAmerica)
-  const withoutLooks = ({ skin, mix, ...walker }) => walker
+  const withoutLooks = ({ skin, mix, party, ...walker }) => walker
   for (const people of [eastAsia, southAmerica]) {
     assert.deepEqual(people.map(withoutLooks), fallback.map(withoutLooks))
     assert.deepEqual(new Set(people.map((w) => w.skin)), new Set([0, 1, 2, 3]))
@@ -90,6 +91,7 @@ test('all vehicle variants fit the footprint reserved by traffic', () => {
                   parts,
                   { kind, model, brand, mix, style, pillion, skin: i % 4, color: i % 8, speed: 5 },
                   clothing,
+                  (i % 3) - 1,
                 )
                 assert.ok(boxes <= maxBoxes.vehicle, `${model} uses ${boxes} boxes`)
               }
@@ -178,6 +180,7 @@ test('only walkers carry umbrellas and everyone dresses for the weather', () => 
       for (let i = 0; i < 1000; i++) {
         const before = walkers.length
         const walker = { style: i * 7919, mix, skin: 1, speed: 1.2, walked: 1, wait: 0 }
+        walker.role = [undefined, 'worker', 'student', 'shopper'][i % 4]
         pedestrian(parts, walker, clothing)
         assert.ok(walkers.length - before <= maxBoxes.walker)
       }
@@ -211,6 +214,32 @@ test('everyone on two wheels wears a raincoat in rain, in brand colors on a bike
         }
       }
     }
+})
+
+test('workers wear office clothes with a bag and students wear a uniform with a backpack', () => {
+  const crowd = (role, mix, clothing) =>
+    Array.from({ length: 300 }, (_, i) => dress({ style: i * 7919, mix, role }, clothing))
+  const cuts = (list) => new Set(list.map((o) => o.cut))
+  for (const mix of mixes)
+    for (const clothing of outfits) {
+      const workers = crowd('worker', mix, clothing)
+      assert.ok(workers.every((o) => ['briefcase', 'tote', 'backpack'].includes(o.bag)))
+      const students = crowd('student', mix, clothing)
+      if (clothing.rain)
+        assert.ok(students.every((o) => o.bag === 'backpack' || o.cut === 'poncho'))
+      else {
+        assert.ok(students.every((o) => o.bag === 'backpack'))
+        assert.equal(cuts(students).size, 1)
+        assert.ok(crowd('shopper', mix, clothing).every((o) => o.bag === 'shopping'))
+      }
+    }
+  const mild = { tier: 'mild', rain: false, sunny: true }
+  assert.deepEqual(
+    cuts(crowd('worker', vietnam, mild)),
+    new Set(['blouse', 'vest', 'suit', 'office']),
+  )
+  assert.equal(crowd('student', vietnam, mild)[0].trim, 0xe5352b, 'pupils in Vietnam wear a scarf')
+  assert.notEqual(crowd('student', thailand, mild)[0].trim, 0xe5352b)
 })
 
 test('a walker keeps the same hair and body as the weather changes', () => {

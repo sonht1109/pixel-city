@@ -33,6 +33,7 @@
           <path fill="#fffdf2" d="M19 14h6v3h2v6h-2v2h-6v-2h-2v-6h2z" />
         </svg>
       </div>
+      <div id="bubbles" aria-hidden="true"></div>
       <header>
         <div class="card brand">
           <h1><img src="/logo.svg" alt="" />Pixel City</h1>
@@ -129,6 +130,8 @@
       <section id="settings" class="card menu" hidden>
         <h2>Map settings</h2>
         <label>Show map pin<input type="checkbox" id="show-pin" checked /></label>
+        <label>Speech bubbles<input type="checkbox" id="show-bubbles" checked /></label>
+        <label>Horn sounds<input type="checkbox" id="sounds" /></label>
         <label>Shadows<input type="checkbox" id="shadows" checked /></label>
         <label
           >Graphics quality<select id="quality">
@@ -140,7 +143,7 @@
         <h3>Atmosphere</h3>
         <label
           >Time of day<select id="time">
-            <option value="auto">Live</option>
+            <option value="auto">Follow the hour</option>
             <option value="day">Day</option>
             <option value="dusk">Dusk</option>
             <option value="night">Night</option>
@@ -188,21 +191,27 @@
         <button class="card yellow" id="pause" aria-label="Pause traffic">
           <i data-lucide="pause"></i>
         </button>
-        <div class="density">
-          <label for="demand"
-            ><span id="status"></span>Simulated traffic<output for="demand" id="percent"
-              >55%</output
-            ></label
-          >
+        <div class="day">
+          <label for="hour"
+            ><span id="status"></span><span id="activity"></span
+            ><output for="hour" id="clock"></output
+          ></label>
           <input
             type="range"
-            id="demand"
+            id="hour"
             min="0"
-            max="100"
-            value="55"
-            aria-label="Traffic demand"
+            max="23.75"
+            step="0.25"
+            aria-label="Simulated hour"
           />
-          <div class="ends"><span>Quiet</span><span>Rush hour</span></div>
+          <div class="day-type">
+            <span>Simulated</span>
+            <button id="now" aria-pressed="true" title="Follow the local time of this place">
+              Now
+            </button>
+            <button data-day="workday" aria-pressed="false">Workday</button>
+            <button data-day="weekend" aria-pressed="false">Weekend</button>
+          </div>
         </div>
       </div>
       <nav aria-label="Map controls">
@@ -274,8 +283,7 @@
         <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
         <h2>Share view</h2>
         <p>
-          This link saves your pin, camera, traffic and atmosphere. Visitors run their own
-          simulation.
+          This link saves your pin, camera, hour and atmosphere. Visitors run their own simulation.
         </p>
         <input id="link" readonly aria-label="Share link" /><button class="card yellow" id="copy">
           <i data-lucide="copy"></i><span>Copy link</span>

@@ -136,7 +136,22 @@ export function makeTrack(path, variant, side, kind = CAR) {
     p.end = j + 1
     if (p.gate) while (p.end < points.length - 1 && points[p.end].d < p.gate.after) p.end++
   }
-  return { points, starts, lanes, total }
+  return { points, starts, lanes, total, turns: turnsOf(path, starts, points) }
+}
+
+// Where to use the turn signal. Compare headings on both sides of a junction, because
+// one turn can go over several short edges. A side of 1 is right, and -1 is left.
+function turnsOf(path, starts, points) {
+  const list = []
+  const headingAt = (d) => (points.find((p) => p.d >= d) ?? points.at(-1)).angle
+  for (let i = 0; i < path.length - 1; i++) {
+    const { junction, b } = path[i]
+    if (!junction || !(b.neighbors?.size > 2)) continue
+    const at = starts[i + 1]
+    const delta = angleDelta(headingAt(at - 12), headingAt(at + 12))
+    if (Math.abs(delta) > 0.6) list.push({ from: at - 30, to: at + 8, side: Math.sign(delta) })
+  }
+  return list
 }
 
 export function interpolate(points, i, d) {

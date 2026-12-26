@@ -19,20 +19,37 @@ export function routeKinds({ path, modes }) {
   return list
 }
 
+// New trips per second.
+const arrivalRate = (demand) => 0.05 + Math.pow(demand / 100, 1.9) * 4.87
+
+// No vehicle can stop between a gate and the far side of its junction.
+function insideJunction(points, i) {
+  if (points[i].gate) return true
+  for (let k = i - 1; k >= 0; k--) if (points[k].gate) return points[k].end > i
+  return false
+}
+
 export class Traffic {
   constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
     this.random = rng(seed)
     // Looks have their own sequence, so new styles do not change the flow of trips.
     this.looks = rng(seed ^ 0x5bd1e995)
+    this.moods = rng(seed ^ 0x2f6b1a7d)
     this.mix = mixFor(regionCodes)
     this.skinWeights = skinWeightsFor(regionCodes)
     this.side = left ? -1 : 1
     this.paths = routes(edges, x, z, this.random)
-    this.cars = []
-    this.space = new Occupancy()
-    this.time = this.arrivals = this.finished = this.queued = 0
+    this.time = 0
+    this.reset()
     this.tracks = new WeakMap()
     this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
+  }
+
+  // Empty the streets, but keep the routes and the signal clock.
+  reset() {
+    this.cars = []
+    this.space = new Occupancy()
+    this.arrivals = this.finished = this.queued = 0
   }
 
   track(route, kind) {
@@ -41,7 +58,8 @@ export class Traffic {
     return (list[kind] ??= makeTrack(route.path, route.variant || 0, this.side, kind))
   }
 
-  spawn(route) {
+  // A trip can also start part of the way along its route, between two junctions.
+  spawn(route, progress = 0) {
     const { path, modes } = route
     let kind = modes === 2 || (modes === 3 && this.random() < this.mix.bikes) ? BIKE : CAR
     route.kinds ??= routeKinds(route)
@@ -83,10 +101,19 @@ export class Traffic {
       wait: 0,
       version: 0,
     }
-    const entry = track.points[0]
+    if (progress) {
+      const { points, starts } = track
+      const from = points.findIndex((p) => p.d >= progress * track.total)
+      if (from < 1 || from >= points.length - 1 || insideJunction(points, from)) return
+      v.point = from
+      v.d = points[from].d
+      while (v.d >= starts[v.index + 1]) v.index++
+      v.s = v.d - starts[v.index]
+    }
+    const entry = track.points[v.point]
     if (entry.gate?.signal && !green(entry.gate.signal, this.time)) return
     v.until = entry.end
-    if (this.space.reserve(v, 0, v.until)) return
+    if (this.space.reserve(v, v.point, v.until)) return
     this.cars.push(v)
     return v
   }
@@ -148,6 +175,28 @@ export class Traffic {
     if (v.d >= total) this.finished++
   }
 
+  // Put vehicles on the roads as after some minutes at this demand.
+  fill(demand) {
+    if (!this.paths.length || !(demand > 0)) return
+    const trip = 160
+    const count = Math.min(arrivalRate(demand) * trip, this.capacity * 0.55)
+    for (let tries = 0; tries < count * 5 && this.cars.length < count; tries++)
+      this.spawn(this.paths[Math.floor(this.random() * this.paths.length)], this.random())
+  }
+
+  // The side of the turn signal: 1 is right, -1 is left and 0 is off.
+  signalSide({ track, d }) {
+    return track.turns.find(({ from, to }) => d > from && d < to)?.side ?? 0
+  }
+
+  // Drivers stuck in a queue lose patience. At a red light the first one waits quietly.
+  vent(v, dt) {
+    if (v.wait < 7 || v.kind === CYCLO || this.time - v.honk < 3) return
+    const { signal } = v.track.points[v.until].gate ?? {}
+    if (signal && !green(signal, this.time)) return
+    if (this.moods() < dt * Math.min(0.06, v.wait / 400)) v.honk = this.time
+  }
+
   step(dt, demand) {
     this.time += dt
     // Meter inflow as queues grow. Leave storage for circulating traffic,
@@ -155,7 +204,7 @@ export class Traffic {
     const pressure = (this.cars.length + this.queued) / this.capacity
     const flow = Math.min(1, Math.max(0, (1 - pressure) * 3))
     if (this.paths.length && demand > 0 && flow > 0) {
-      this.arrivals += dt * flow * (0.05 + Math.pow(demand / 100, 1.9) * 4.87)
+      this.arrivals += dt * flow * arrivalRate(demand)
       while (this.arrivals >= 1) {
         this.spawn(this.paths[Math.floor(this.random() * this.paths.length)])
         this.arrivals--
@@ -174,6 +223,7 @@ export class Traffic {
     }
     gates.sort((a, b) => b.priority - a.priority)
     for (const v of gates) this.advance(v, dt)
+    for (const v of this.cars) this.vent(v, dt)
     this.cars = this.cars.filter((v) => v.index < v.path.length)
   }
 

@@ -113,7 +113,8 @@ export class Occupancy {
       return null
     }
 
-    if (start === 0) {
+    const joining = !v.dependencies
+    if (joining) {
       v.track.bins ??= indexTrack(v.track, v.kind)
       v.dependencies = new Set()
       for (const other of this.active) if (needs(v, other.stop)) v.dependencies.add(other)
@@ -134,7 +135,7 @@ export class Occupancy {
       for (const next of v.dependencies) if (reaches(next, blocked, seen)) return next
     }
 
-    if (start === 0) this.register(v)
+    if (joining) this.register(v)
     else for (const other of v.blocked) other.dependencies.delete(v)
     for (const other of blocked) other.dependencies.add(v)
     v.blocked = blocked
@@ -175,9 +176,11 @@ export class Occupancy {
 
   // Walkers take a whole crossing at once and never stop on it. Their claims
   // always clear, so they cannot close a circular wait. They ignore each other.
+  // Claims end at a distance walked, so that a group can still leave one crossing
+  // when it enters the next.
   cross(walker, rects) {
     if (rects.some((rect) => this.holder(rect, walker, true))) return false
-    rects.forEach((rect, i) => this.claim(walker, rect, i + 1))
+    for (const rect of rects) this.claim(walker, rect, walker.walked + rect.end)
     return true
   }
 

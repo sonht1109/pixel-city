@@ -15,6 +15,7 @@ import {
   estimateFloors,
   genericDesign,
   inheritPlace,
+  buildingUses,
   placeCategory,
   placeDesigns,
   signKind,
@@ -1018,6 +1019,7 @@ export function scenery({
       isPart,
       hasParts: false,
       shops: shape.shops || [],
+      campus: shape.campus,
     }
     if (isPart) parts.push(entry)
     else outlines.push(entry)
@@ -1601,7 +1603,8 @@ export function scenery({
   let footprint = 0
   for (const outline of outlines) {
     footprint += outline.area
-    buildings.push({ path: outline.path, h: outline.maxH })
+    const { path, maxH: h, area, shops, campus } = outline
+    buildings.push({ path, h, ...buildingUses(outline.tags, { area, h, shops, campus }) })
     if (!outline.hasParts) renderBuilding(outline)
   }
   for (const part of parts) renderBuilding(part)

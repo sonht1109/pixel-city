@@ -58,8 +58,8 @@ function checkBodies(sim, walkers) {
   const bins = new Map()
   const people = walkers.people
   for (const v of [...sim.cars, ...people]) {
-    const { x, y, z, angle } = v.walker ? walkers.position(v) : sim.position(v)
-    const [l, w] = v.walker ? [0.25, 0.25] : bodies[v.kind]
+    const { x, y, z, angle } = v.party ? walkers.position(v) : sim.position(v)
+    const [l, w] = v.party ? [0.25, 0.25] : bodies[v.kind]
     assert.ok(Number.isFinite(x + z + angle))
     const a = {
       x,
@@ -89,13 +89,13 @@ function checkBodies(sim, walkers) {
           )
             continue
           assert.fail(
-            (v.walker ? 'Walker inside a vehicle at ' : 'Overlapping vehicles at ') +
+            (v.party ? 'Walker inside a vehicle at ' : 'Overlapping vehicles at ') +
               [sim.time, x, z],
           )
         }
       }
     // Walkers may pass each other, so only vehicles count as obstacles.
-    if (v.walker) continue
+    if (v.party) continue
     if (!bins.has(id)) bins.set(id, [])
     bins.get(id).push(a)
   }
@@ -154,10 +154,11 @@ for (const pin of selected) {
     bikes = 0,
     cyclos = 0,
     tuktuks = 0,
-    crossed = 0
+    crossed = 0,
+    groups = 0
   const spawn = sim.spawn.bind(sim)
-  sim.spawn = (route) => {
-    const vehicle = spawn(route)
+  sim.spawn = (route, progress) => {
+    const vehicle = spawn(route, progress)
     if (vehicle) started++
     if (vehicle?.kind === BUS) buses++
     if (vehicle?.kind === BIKE) bikes++
@@ -169,6 +170,7 @@ for (const pin of selected) {
   walkers.enter = (w) => {
     const entered = enter(w)
     if (entered) crossed++
+    if (entered && w.members.length > 1) groups++
     return entered
   }
   assert.ok(sim.paths.length)
@@ -176,6 +178,8 @@ for (const pin of selected) {
   let completed = 0,
     peak = 0
   const dt = 0.05
+  sim.fill(demand)
+  checkBodies(sim, walkers)
   for (let i = 1; i <= 1800 / dt; i++) {
     sim.step(dt, demand)
     walkers.step(dt)
@@ -196,7 +200,7 @@ for (const pin of selected) {
   }
   assert.equal(sim.cars.length, 0, 'all trips must clear after demand ends')
   assert.equal(sim.finished, started, 'every admitted vehicle must finish')
-  assert.ok(crossed > 0)
+  assert.ok(crossed > 0 && groups > 0)
   assert.equal(
     buses > 0,
     sim.paths.some((route) => routeKinds(route).includes(BUS)),
@@ -221,6 +225,8 @@ for (const pin of selected) {
     'walkers',
     crossed,
     'crossings',
+    groups,
+    'by groups',
     Math.round(sim.time - start),
     'seconds to drain',
   )

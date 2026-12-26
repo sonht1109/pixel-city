@@ -3,6 +3,7 @@ import test from 'node:test'
 import { classifyBuilding, scenery, signLayout } from '../src/geometry.js'
 import { metres, placeName, splitMap } from '../src/map.js'
 import {
+  buildingUses,
   estimateFloors,
   genericDesign,
   inheritPlace,
@@ -53,6 +54,43 @@ test('mapped and merged tags resolve to one building category', () => {
     shop: 'gift',
   })
   assert.deepEqual(inheritPlace({ amenity: 'bank' }, { shop: 'gift' }), {})
+})
+
+test('a building gets its uses from its tags, size, shops and school grounds', () => {
+  const small = { area: 80, h: 10 }
+  const uses = (tags, extra) => buildingUses({ building: 'yes', ...tags }, { ...small, ...extra })
+  for (const [tags, extra, expected] of [
+    [{}, {}, ['home']],
+    [{}, { area: 600 }, ['work']],
+    [{}, { h: 40 }, ['work']],
+    [{}, { campus: true }, ['school']],
+    [{ amenity: 'cafe' }, { campus: true }, ['food', 'shop']],
+    [{ building: 'office' }, {}, ['work']],
+    [{ amenity: 'school' }, {}, ['school']],
+    [{ shop: 'clothes' }, {}, ['shop']],
+    [{}, { shops: [{ kind: 'food' }] }, ['home', 'food', 'shop']],
+    [{}, { shops: [{ kind: 'convenience' }] }, ['home', 'shop']],
+    [{ building: 'roof' }, {}, []],
+    [{ amenity: 'place_of_worship' }, {}, []],
+  ])
+    assert.deepEqual(uses(tags, extra).uses, expected)
+  assert.ok(uses({ shop: 'mall' }).size > uses({ shop: 'clothes' }).size)
+
+  const at = (lat, lon) => [lat, lon]
+  const nodes = { 1: at(-3e-4, -3e-4), 2: at(-3e-4, 3e-4), 3: at(3e-4, 3e-4), 4: at(3e-4, -3e-4) }
+  Object.assign(nodes, { 5: at(0, 0), 6: at(0, 1e-4), 7: at(1e-4, 1e-4), 8: at(1e-4, 0) })
+  const data = {
+    nodes,
+    turns: [],
+    ways: [
+      [1, [1, 2, 3, 4, 1], { amenity: 'school' }],
+      [2, [5, 6, 7, 8, 5], { building: 'yes' }],
+    ],
+  }
+  const tile = { id: '0,-1', i: 0, j: -1 }
+  const region = { lat: 0, lon: 0, dx: metres }
+  const [building] = scenery(splitMap(data, region, [tile]).get(tile.id)).buildings
+  assert.deepEqual(building.uses, ['school'])
 })
 
 test('category colors yield to mapped colors, materials and roof shapes', () => {

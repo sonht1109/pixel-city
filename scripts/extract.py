@@ -47,7 +47,7 @@ for item in reader:
         if 'building' in tags or 'building:part' in tags:
             tags.update((k, v) for k, v in item.tags if k in building_fields)
         if not any(k in tags for k in ('highway','railway','building','building:part','leisure','natural','landuse','landcover','waterway')) and not (
-                tags.get('amenity') == 'parking' or tags.get('place') == 'square' or
+                tags.get('amenity') in ('parking','school','college','university','kindergarten') or tags.get('place') == 'square' or
                 (tags.get('area') == 'yes' and 'surface' in tags)):
             continue
         ways.append([item.id, [n.ref for n in item.nodes], tags])

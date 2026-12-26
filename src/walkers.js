@@ -1,8 +1,10 @@
 import { boundary, rng } from './map.js'
 import { green, phaseTime } from './network.js'
 import { cellAt, swept } from './occupancy.js'
-import { mixFor, skinTone, skinWeightsFor } from './regions.js'
+import { mixFor, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { routeKinds } from './traffic.js'
+import { activity, trips } from './day.js'
+import { attachDoors, wayTo } from './doors.js'
 
 const extent = boundary - 25
 const cell = 0.5
@@ -303,9 +305,11 @@ function signalFor(points, signals) {
   return best
 }
 
-function network(roads, edges, ground) {
+function network(roads, edges, buildings, ground) {
   const signals = edges.filter((e) => e.signal)
-  const nodes = pavement(pathways(roads), ground).filter((n) => !n.shared)
+  const paved = pavement(pathways(roads), ground)
+  const doors = attachDoors(paved, buildings, ground)
+  const nodes = paved.filter((n) => !n.shared)
   const gates = new Map()
   nodes.forEach((n, i) => (n.id = i))
   for (const n of nodes) {
@@ -356,15 +360,37 @@ function network(roads, edges, ground) {
     const links = group.flatMap((n) => n.links)
     if (links.reduce((sum, l) => sum + (l.rects ? 0 : l.length), 0) > 80) kept.push(...links)
   }
-  return kept
+  const used = [...new Set(kept.map((l) => l.from))]
+  used.forEach((n, i) => Object.assign(n, { id: i, into: [] }))
+  for (const link of kept) {
+    // Prefer a longer way on the pavement to a wait at the curb.
+    link.cost = link.length + (link.signal ? 20 : link.rects ? 12 : 0)
+    link.to.into.push(link)
+  }
+  return { links: kept, nodes: used, doors: doors.filter(({ node }) => used[node.id] === node) }
 }
 
+// Metres between two people in a group.
+const gap = 0.8
+const maxPeople = 240
+
 export class Walkers {
-  constructor({ roads, edges, sim, buildings = [], cx = 0, cz = 0, seed = 721, regionCodes }) {
+  constructor({
+    roads,
+    edges,
+    sim,
+    buildings = [],
+    cx = 0,
+    cz = 0,
+    seed = 721,
+    regionCodes,
+    plan = activity(9, false),
+  }) {
     this.random = rng(seed)
     this.skinWeights = skinWeightsFor(regionCodes)
     this.mix = mixFor(regionCodes)
     this.sim = sim
+    this.plan = plan
     const ground = new Ground(cx, cz)
     for (const b of buildings) ground.build(b.path)
     for (const { a, b, width, length, ...r } of roads) {
@@ -383,40 +409,154 @@ export class Walkers {
           if (rect.y < 2.2 && rect.top > -2.2) ground.sweep(rect)
         }
       }
-    this.links = network(roads, edges, ground)
-    this.people = []
-    const safe = this.links.filter((l) => !l.rects && l.length > 1)
-    const total = safe.reduce((sum, l) => sum + l.length, 0)
-    const count = Math.min(240, Math.round(total / 60))
-    for (let i = 0; i < count; i++) {
-      let pick = this.random() * total
-      const link = safe.find((l) => (pick -= l.length) <= 0) ?? safe[0]
-      this.add(link, this.random() * link.length)
+    Object.assign(this, network(roads, edges, buildings, ground))
+    this.places = new Map()
+    for (const door of this.doors) {
+      // Prefer places close to the pin, where people can be seen.
+      const distance = Math.hypot(door.inside.x - cx, door.inside.z - cz)
+      door.size /= 1 + (distance / 150) ** 2
+      for (const use of door.uses) {
+        if (!this.places.has(use)) this.places.set(use, [])
+        this.places.get(use).push(door)
+      }
     }
+    this.ways = new Map()
+    this.safe = this.links.filter((l) => !l.rects && l.length > 1)
+    this.paved = this.safe.reduce((sum, l) => sum + l.length, 0)
+    this.reset()
   }
 
-  add(link, d = 0) {
-    const w = {
+  // Place a new crowd in the middle of its trips. Call this after a reset of the
+  // traffic, which drops all claims.
+  reset() {
+    this.parties = []
+    this.people = []
+    this.due = 0
+    for (const { gate } of this.links) if (gate) gate.join = gate.next = 0
+    const target = this.target()
+    for (let tries = 0; this.people.length < target && tries < 3 * maxPeople; tries++)
+      this.start(this.random())
+  }
+
+  target() {
+    const { paved, doors, plan } = this
+    const largest = Math.min(maxPeople, Math.round(paved / 60), doors.length * 8 || maxPeople)
+    return Math.round(largest * plan.crowd)
+  }
+
+  add(link, { d = 0, role, size = 1 } = {}) {
+    const party = {
       walker: true,
       link,
       d,
       walked: d, // Keep the walk cycle continuous when d resets at a junction.
       speed: 1.1 + this.random() * 0.5,
-      drift: this.random() * 0.4 - 0.2,
-      style: Math.floor(this.random() * 2 ** 32),
-      mix: this.mix,
-      skin: skinTone(this.skinWeights, this.random()),
+      trail: [],
+      spread: size > 1 ? 1 : 0,
       claims: [],
       version: 0,
       wait: 0,
       patience: 16 + this.random() * 14,
       crossing: false,
+      talk: this.random() * 1000, // Each group is at another point of another joke.
     }
-    this.people.push(w)
-    return w
+    party.members = Array.from({ length: size }, (_, i) => ({
+      party,
+      role,
+      // Members of a group walk behind each other on alternate sides.
+      drift: size > 1 ? (i % 2 ? -0.2 : 0.2) : this.random() * 0.4 - 0.2,
+      speed: party.speed,
+      style: Math.floor(this.random() * 2 ** 32),
+      mix: this.mix,
+      skin: skinTone(this.skinWeights, this.random()),
+    }))
+    this.parties.push(party)
+    this.people.push(...party.members)
+    this.pose(party)
+    return party
   }
 
-  choose(w, node, last) {
+  // Pick a place by its size. Maps miss many small shops and offices, so where the
+  // map shows only a few, people also go to other buildings.
+  door(use) {
+    const known = this.places.get(use) ?? []
+    const list = use === 'school' || this.random() < known.length / 4 ? known : this.doors
+    let pick = this.random() * list.reduce((sum, door) => sum + door.size, 0)
+    return list.find((door) => (pick -= door.size) <= 0) ?? list[0]
+  }
+
+  way(node) {
+    if (!this.ways.has(node)) this.ways.set(node, wayTo(node, this.nodes.length))
+    return this.ways.get(node)
+  }
+
+  // Start one trip of the current hour. "progress" is the part that is already done.
+  start(progress = 0) {
+    const options = Object.entries(this.plan.trips).filter(([name]) =>
+      [trips[name].from, trips[name].to].every((use) => use !== 'school' || this.places.has(use)),
+    )
+    if (!this.links.length || !options.length) return
+    const { role, from, to } = trips[weighted(Object.fromEntries(options), this.random())]
+    const size = role === 'student' ? [1, 2, 2, 2, 3, 3, 3][Math.floor(this.random() * 7)] : 1
+    if (this.people.length + size > maxPeople) return
+    if (!this.doors.length || (!to && progress)) {
+      if (!this.safe.length) return
+      let pick = this.random() * this.paved
+      const link = this.safe.find((l) => (pick -= l.length) <= 0) ?? this.safe[0]
+      const party = this.add(link, { d: this.random() * link.length, role, size })
+      party.stroll = 60 + this.random() * 240
+      return party
+    }
+    for (let tries = 0; tries < 30; tries++) {
+      const a = this.door(from ?? 'home')
+      if (!to) {
+        const party = this.add(a.exit, { role, size })
+        party.stroll = 60 + this.random() * 240
+        return party
+      }
+      const b = this.door(to)
+      const length = this.way(b.node)[a.node.id]
+      if (a === b || !(length > 40 && length < 900)) continue
+      const party = this.add(a.exit, { role, size })
+      party.goal = b
+      if (progress) {
+        this.skip(party, progress * length)
+        // Nobody may start on a crossing behind the group.
+        party.spread = 0
+        this.pose(party)
+      }
+      return party
+    }
+  }
+
+  // Move a new party along its way, but never into the middle of a crossing.
+  skip(party, distance) {
+    while (party.link !== party.goal.entry && (distance > 0 || party.link.rects)) {
+      distance -= party.link.length
+      this.leave(party)
+    }
+  }
+
+  // Take the next link after the end of this one.
+  leave(party) {
+    const { link, trail } = party
+    trail.unshift(link)
+    let length = 0
+    const kept = trail.findIndex((l) => (length += l.length) > 2 * gap)
+    if (kept >= 0) trail.length = kept + 1
+    party.crossing = false
+    this.choose(party, link.to)
+  }
+
+  choose(party, node) {
+    const last = party.trail[0] ?? party.link
+    const { goal, refused } = party
+    party.d = party.wait = 0
+    if (goal?.node === node) {
+      party.link = goal.entry
+      return
+    }
+    const cost = goal && this.way(goal.node)
     const { points } = last
     const a = points.at(-2),
       b = points.at(-1)
@@ -426,29 +566,31 @@ export class Walkers {
     for (const link of node.links) {
       const [p, q] = link.points
       const ahead = Math.cos(Math.atan2(q.z - p.z, q.x - p.x) - heading)
-      const value =
-        this.random() + ahead * 0.5 - (link === w.refused ? 4 : 0) - (link.to === last.from ? 3 : 0)
-      if (value > score) {
+      const value = goal
+        ? -link.cost - cost[link.to.id] - (link === refused ? 150 : 0)
+        : this.random() + ahead * 0.5 - (link === refused ? 4 : 0) - (link.to === last.from ? 3 : 0)
+      if (value > score || !best) {
         score = value
         best = link
       }
     }
-    w.link = best
-    w.d = w.wait = 0
+    // After a detour, the crossing is an option again.
+    if (goal && best !== refused) party.refused = null
+    party.link = best
   }
 
   // Start only on red for vehicles, with time to reach the far side.
-  enter(w) {
-    const { signal, gate, rects, length } = w.link
+  enter(party) {
+    const { signal, gate, rects, length } = party.link
     const { time } = this.sim
-    const needed = length / (w.speed * 1.35)
+    const needed = (length + (party.members.length - 1) * gap) / (party.speed * 1.35)
     if (signal) {
       const left = phaseTime - ((time + signal.signal.offset) % phaseTime)
       if (green(signal, time) || left < Math.min(needed, 9)) return false
     }
     // Cross in groups, then leave a gap so that vehicles get their turn.
     if (time > gate.join && time < gate.next) return false
-    if (!this.sim.space.cross(w, rects)) return false
+    if (!this.sim.space.cross(party, rects)) return false
     if (time >= gate.next) {
       gate.join = time + 2.5
       gate.next = time + needed + 10
@@ -457,50 +599,112 @@ export class Walkers {
   }
 
   step(dt) {
-    for (const w of this.people) {
-      if (w.link.rects && !w.crossing) {
-        w.crossing = this.enter(w)
-        if (!w.crossing) {
-          w.wait += dt
-          if (w.wait > w.patience) {
-            w.refused = w.link
-            this.choose(w, w.link.from, w.back ?? w.link)
-          }
-          continue
-        }
-      }
-      w.wait = 0
-      const step = dt * w.speed * (w.crossing ? 1.35 : 1)
-      w.d += step
-      w.walked += step
-      if (w.crossing) {
-        const { rects, length } = w.link
-        const passed = w.d >= length ? Infinity : rects.filter((r) => r.end <= w.d).length
-        const held = w.claims.length
-        this.sim.space.release(w, passed)
-        if (held !== w.claims.length) w.version++
-      }
-      if (w.d < w.link.length) continue
-      w.crossing = false
-      w.back = w.link
-      this.choose(w, w.link.to, w.link)
+    this.due -= dt
+    if (this.due <= 0) {
+      this.due = 0.4
+      const target = this.target()
+      if (this.people.length < target) this.start()
+      // Without doors, people can only leave on the pavement.
+      else if (!this.doors.length && this.people.length > target)
+        this.remove(this.parties.find((party) => !party.claims.length))
     }
+    for (const party of [...this.parties]) this.move(party, dt)
   }
 
-  position(w) {
-    const { points } = w.link
+  remove(party) {
+    if (!party) return
+    this.sim.space.release(party, Infinity)
+    party.version++
+    this.parties = this.parties.filter((p) => p !== party)
+    this.people = this.people.filter((w) => w.party !== party)
+  }
+
+  move(party, dt) {
+    const tail = (party.members.length - 1) * gap
+    const pace = dt * party.speed
+    let closing = false
+    if (party.stroll != null) this.tire(party, dt)
+    if (party.link.rects && !party.crossing) {
+      party.crossing = this.enter(party)
+      if (!party.crossing) {
+        party.wait += dt
+        // Close up, so that nobody stands on the crossing behind.
+        closing = party.claims.length > 0 && party.spread > 0
+        if (party.wait > party.patience) {
+          party.refused = party.link
+          this.choose(party, party.link.from)
+        }
+      }
+    }
+    if (party.link === party.goal?.entry && party.d >= party.link.length) {
+      // The last person must be inside before the group is gone.
+      if (!party.spread) return this.remove(party)
+      closing = true
+    } else if (party.crossing || !party.link.rects) {
+      party.wait = 0
+      const step = pace * (party.crossing ? 1.35 : 1)
+      party.d += step
+      party.walked += step
+      if (tail) party.spread = Math.min(1, party.spread + (0.4 * step) / tail)
+      while (party.d >= party.link.length && party.link !== party.goal?.entry) {
+        const extra = party.d - party.link.length
+        this.leave(party)
+        if (party.link.rects) {
+          // Stop at the edge of a crossing.
+          party.walked -= extra
+          break
+        }
+        party.d = extra
+      }
+    }
+    if (closing) party.spread = Math.max(0, party.spread - pace / tail)
+    const held = party.claims.length
+    this.sim.space.release(party, party.walked - tail * party.spread)
+    if (held !== party.claims.length) party.version++
+    this.pose(party, closing)
+  }
+
+  // At the end of a stroll, go into a building that is not far away.
+  tire(party, dt) {
+    party.stroll -= dt
+    if (party.stroll > 0 || !this.doors.length || party.link.rects) return
+    const door = this.door('home')
+    if (this.way(door.node)[party.link.to?.id] < 500) {
+      party.goal = door
+      party.stroll = null
+    } else party.stroll = 5
+  }
+
+  // Figures read these values from each person.
+  pose(party, closing) {
+    party.members.forEach((w, i) => {
+      w.lag = i * gap * party.spread
+      w.walked = party.walked - w.lag
+      w.wait = closing && i ? 0 : party.wait
+    })
+  }
+
+  position({ party, lag, drift }) {
+    let { link } = party
+    let d = party.d - lag
+    for (const last of party.trail) {
+      if (d >= 0) break
+      link = last
+      d += link.length
+    }
+    const { points } = link
     let i = 1
-    while (i < points.length - 1 && points[i].d < w.d) i++
+    while (i < points.length - 1 && points[i].d < d) i++
     const a = points[i - 1],
       b = points[i]
     const length = b.d - a.d || 1
-    const t = Math.min(1, (w.d - a.d) / length)
+    const t = Math.max(0, Math.min(1, (d - a.d) / length))
     const dx = (b.x - a.x) / length,
       dz = (b.z - a.z) / length
     return {
-      x: a.x + (b.x - a.x) * t - dz * w.drift,
+      x: a.x + (b.x - a.x) * t - dz * drift,
       y: 0,
-      z: a.z + (b.z - a.z) * t + dx * w.drift,
+      z: a.z + (b.z - a.z) * t + dx * drift,
       angle: Math.atan2(dz, dx),
     }
   }

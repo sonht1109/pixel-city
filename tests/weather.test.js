@@ -4,7 +4,7 @@ import { atmosphere, defaultLook } from '../src/atmosphere.js'
 import { conditions, watchWeather } from '../src/weather.js'
 
 test('current conditions distinguish cloud, fog and precipitation intensity', () => {
-  const scene = (weather_code) => atmosphere(defaultLook, conditions({ weather_code, is_day: 1 }))
+  const scene = (weather_code) => atmosphere(defaultLook, conditions({ weather_code }))
   assert.ok(scene(0).sun.power > scene(2).sun.power)
   assert.ok(scene(2).sun.shadow > scene(3).sun.shadow)
   assert.equal(scene(3).fall, null)
@@ -16,15 +16,12 @@ test('current conditions distinguish cloud, fog and precipitation intensity', ()
   assert.ok(scene(97).wet && scene(99).fall)
   for (const code of [71, 73, 75, 77, 85, 86]) assert.ok(scene(code).snow && scene(code).fall)
   for (const code of [null, '0', 999]) assert.throws(() => scene(code))
-  assert.throws(() => conditions({ weather_code: 0 }))
 })
 
 test('clothing tiers follow the temperature and rain gear follows the displayed weather', () => {
   const outfit = (temperature_2m, weather = 'auto') =>
-    atmosphere(
-      { ...defaultLook, weather },
-      conditions({ weather_code: 0, is_day: 1, temperature_2m }),
-    ).clothing
+    atmosphere({ ...defaultLook, weather }, conditions({ weather_code: 0, temperature_2m }))
+      .clothing
   for (const degrees of [null, undefined, '7', 22, 29.9])
     assert.deepEqual(outfit(degrees), { tier: 'mild', rain: false, sunny: true })
   for (const [degrees, tier] of [
@@ -45,7 +42,7 @@ test('clothing tiers follow the temperature and rain gear follows the displayed 
 })
 
 test('live settings resolve independently and fall back to clear daylight', () => {
-  const current = conditions({ weather_code: 73, is_day: 0 })
+  const current = { ...conditions({ weather_code: 73 }), time: 'night' }
   const fixed = (time, weather) => atmosphere({ ...defaultLook, time, weather })
   assert.deepEqual(atmosphere(defaultLook), fixed('day', 'clear'))
   assert.deepEqual(atmosphere(defaultLook, current), fixed('night', 'snow'))
@@ -59,7 +56,7 @@ test('refresh retains the last report on errors and ignores a late response afte
   const nextTick = () => new Promise((resolve) => setImmediate(resolve))
   const pending = Promise.withResolvers()
   const response = (code) =>
-    Response.json({ current: { weather_code: code, is_day: 1, temperature_2m: 17.8 } })
+    Response.json({ current: { weather_code: code, temperature_2m: 17.8 } })
   const replies = [response(61), new Response(null, { status: 503 }), pending.promise]
   const fetch = t.mock.method(globalThis, 'fetch', async () => replies.shift())
   const reports = []
@@ -68,7 +65,7 @@ test('refresh retains the last report on errors and ignores a late response afte
   const url = fetch.mock.calls[0].arguments[0]
   assert.ok(url.searchParams.get('current').includes('temperature_2m'))
   assert.equal(url.searchParams.get('temperature_unit'), 'celsius')
-  const rain = { time: 'day', weather: 'lightRain', temperature: 17.8 }
+  const rain = { weather: 'lightRain', temperature: 17.8 }
   assert.deepEqual(reports, [[rain, false]])
   t.mock.timers.tick(15 * minute)
   await nextTick()

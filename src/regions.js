@@ -58,6 +58,8 @@ const mixes = new Map([
     'VN',
     {
       wardrobe: 'vietnam',
+      uniform: 'scarf',
+      honks: { bike: 'Bíp bíp!', car: 'Tin tin!', bus: 'Píiiip!' },
       brands: brands.VN,
       bikes: 0.75,
       cyclos: 0.03,

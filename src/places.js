@@ -125,6 +125,39 @@ export function placeCategory(t) {
   return byLooseKind.get(kind) || 'generic'
 }
 
+const placeUses = {
+  office: ['work'],
+  bank: ['work'],
+  hospital: ['work'],
+  industrial: ['work'],
+  school: ['school'],
+  food: ['food', 'shop'],
+  shop: ['shop'],
+  market: ['food', 'shop'],
+  residential: ['home'],
+  // Guests and passengers start and end their day here.
+  hotel: ['home'],
+  station: ['home'],
+}
+const malls = ['mall', 'department_store', 'supermarket']
+
+/**
+ * Why people walk to a building, and how many it attracts. A building without a
+ * known use counts as an office when it is large, and as a home when it is small.
+ */
+export function buildingUses(t, { area, h, shops = [], campus = false }) {
+  const kind = buildingKind(t)
+  if (['roof', 'carport', 'construction', 'ruins'].includes(kind)) return { uses: [], size: 0 }
+  let category = placeCategory(t)
+  if (campus && category === 'generic') category = 'school'
+  const own =
+    category === 'generic' ? [area >= 450 || h >= 24 ? 'work' : 'home'] : placeUses[category]
+  const uses = new Set(own)
+  for (const shop of shops) for (const use of placeUses[shop.kind] ?? ['shop']) uses.add(use)
+  const popular = malls.includes(t.shop) || malls.includes(kind)
+  return { uses: [...uses], size: Math.round(Math.sqrt(area * h)) * (popular ? 4 : 1) }
+}
+
 /** A building part without its own use follows the building that contains it. */
 export function inheritPlace(tags, parent) {
   if (!parent || placeKeys.some((key) => tags[key])) return {}

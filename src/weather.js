@@ -14,9 +14,8 @@ const codes = {
 
 export function conditions(current) {
   const weather = Object.keys(codes).find((key) => codes[key].includes(current?.weather_code))
-  const time = current?.is_day === 1 ? 'day' : current?.is_day === 0 ? 'night' : null
-  if (!weather || !time) throw Error('Incomplete weather report')
-  const report = { weather, time }
+  if (!weather) throw Error('Incomplete weather report')
+  const report = { weather }
   if (Number.isFinite(current.temperature_2m)) report.temperature = current.temperature_2m
   return report
 }
@@ -27,7 +26,7 @@ export function watchWeather({ lat, lon }, report) {
   const url = new URL('https://api.open-meteo.com/v1/forecast')
   url.searchParams.set('latitude', lat.toFixed(3))
   url.searchParams.set('longitude', lon.toFixed(3))
-  url.searchParams.set('current', 'weather_code,is_day,temperature_2m')
+  url.searchParams.set('current', 'weather_code,temperature_2m')
   url.searchParams.set('temperature_unit', 'celsius')
   const controller = new AbortController()
   let timer, last

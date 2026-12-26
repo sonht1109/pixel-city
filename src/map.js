@@ -16,11 +16,12 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 22
+export const generator = 23
 export const boundary = 455
 export const metres = 111320
 export const levelHeight = 4.6
 export const chunkMargin = 60
+const schools = ['school', 'university', 'college', 'kindergarten']
 
 export function parsePin(input) {
   const parts = input.trim().split(/\s*[,;]\s*|\s+/)
@@ -104,7 +105,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -518,6 +519,7 @@ export function splitMap(data, region, missing) {
   const tunnelDepth = new Map()
   const buildingOutlines = []
   const buildingParts = []
+  const campuses = []
   const recordLevel = (map, ref, lvl) => {
     const prev = map.get(ref)
     if (prev === undefined || lvl < prev) map.set(ref, lvl)
@@ -553,6 +555,7 @@ export function splitMap(data, region, missing) {
       path.pop()
       if (path.length < 3) continue
       if (!building) {
+        if (schools.includes(tags.amenity)) campuses.push(path)
         const ground = groundStyle(tags)
         if (!ground) continue
         const holes = (innerRings || []).map((ring) =>
@@ -641,6 +644,10 @@ export function splitMap(data, region, missing) {
     linearWays.push({ id, path, road, water, bridge, level })
   }
   if (coasts.length) splitSea(coasts, areaTiles)
+  // Mark the buildings on school grounds. Often only the grounds have a use on the map.
+  for (const { shapes } of buckets.values())
+    for (const shape of shapes)
+      if (campuses.some((ring) => insideRing(shape.x, shape.z, ring))) shape.campus = true
   for (const part of buildingParts) {
     let targetX = part.x,
       targetZ = part.z

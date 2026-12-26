@@ -14,6 +14,8 @@ const browser = await chromium.launch({
 })
 try {
   const context = await browser.newContext({ viewport: { width: 1180, height: 740 } })
+  // Friday noon in Hanoi, so the light and the traffic do not depend on the real time.
+  await context.clock.setFixedTime(new Date('2026-12-25T05:00:00Z'))
   const errors = [],
     downloads = []
   context.on('request', (req) => {
@@ -69,7 +71,7 @@ try {
     const [weather_code, temperature_2m] = reports.shift() ?? [0, 22]
     if (weather_code === null) return route.fulfill({ status: 503, headers })
     return route.fulfill({
-      json: { current: { weather_code, is_day: 1, temperature_2m } },
+      json: { current: { weather_code, temperature_2m } },
       headers,
     })
   })
@@ -92,8 +94,10 @@ try {
   assert.deepEqual(weatherPins, [['21.028', '105.852']])
   assert.equal(await page.inputValue('#weather'), 'auto')
   await page.click('#share')
-  assert.match(await page.inputValue('#link'), /time=auto&weather=auto/)
+  assert.match(await page.inputValue('#link'), /hour=auto&day=auto&time=auto&weather=auto/)
   await page.click('#close')
+  assert.equal(await page.innerText('#clock'), 'Fri 12:00')
+  assert.equal(await page.innerText('#activity'), 'Lunch break')
   if (process.env.SAMPLE_SCREENSHOT) await page.screenshot({ path: process.env.SAMPLE_SCREENSHOT })
   await page.click('#pause')
   await page.click('#plus')
@@ -122,16 +126,35 @@ try {
   const paper = () =>
     page.evaluate(() => getComputedStyle(document.querySelector('.brand')).backgroundColor)
   const [daylight, lightPaper] = [await brightness(), await paper()]
+  // The light and the traffic follow the picked hour, and "Now" returns to the clock.
+  const vehicles = () => page.evaluate(() => window.pixelCityStats.vehicles)
+  await page.fill('#hour', '17.25')
+  const busy = await vehicles()
+  await page.fill('#hour', '23')
+  assert.equal(await page.innerText('#clock'), '23:00')
+  assert.ok((await vehicles()) < busy / 2)
+  assert.ok((await brightness()) < daylight * 0.7)
+  await page.fill('#hour', '9')
+  assert.equal(await page.innerText('#activity'), 'Morning commute')
+  await page.fill('#hour', '23')
+  await page.click('[data-day="weekend"]')
+  assert.equal(await page.getAttribute('[data-day="weekend"]', 'aria-pressed'), 'true')
+  await page.click('#share')
+  assert.match(await page.inputValue('#link'), /hour=23&day=weekend/)
+  await page.click('#close')
+  await page.click('#now')
+  assert.equal(await page.innerText('#clock'), 'Fri 12:00')
   await page.click('#preferences')
   await page.selectOption('#time', 'night')
   await page.selectOption('#weather', 'rain')
   await page.selectOption('#theme', 'neon')
+  await page.fill('#hour', '8.5')
   await page.click('#preferences')
   assert.ok((await brightness()) < daylight * 0.7)
   assert.notEqual(await paper(), lightPaper)
   await page.click('#share')
   const shared = await page.inputValue('#link')
-  assert.match(shared, /time=night&weather=rain&theme=neon/)
+  assert.match(shared, /hour=8.5&day=auto&time=night&weather=rain&theme=neon/)
   assert.match(shared, /zoom=1.25/)
   assert.match(shared, /pitch=0\.8/)
   assert.match(shared, /paused=1/)
@@ -145,7 +168,19 @@ try {
   assert.deepEqual(downloads, [])
   assert.equal(await page.getAttribute('#pause', 'aria-label'), 'Play traffic')
   assert.equal(await page.inputValue('#weather'), 'rain')
+  assert.equal(await page.innerText('#clock'), '08:30')
   assert.equal(weatherPins.length, 1, 'fixed settings skip the weather service')
+  // Groups of students near the school tell jokes on their way.
+  const school = await context.newPage()
+  const [lat, lon] = lake.split(', ')
+  await school.goto(
+    `${url}?lat=${lat}&lon=${lon}&hour=9&day=workday&weather=clear&time=day&x=-210&z=-120&zoom=1.5`,
+  )
+  await school.locator('.bubble.talk').first().waitFor({ timeout: 90_000 })
+  await school.click('#preferences')
+  await school.uncheck('#show-bubbles')
+  assert.ok(await school.isHidden('#bubbles'))
+  await school.close()
   await page.click('#place')
   await page.fill('#pin', '90.1, -2')
   await page.press('#pin', 'Enter')
@@ -154,6 +189,7 @@ try {
   await page.fill('#pin', '21.027843412445435, 105.8547')
   await page.press('#pin', 'Enter')
   assert.equal((await ready()).builds, 4)
+  assert.equal(await page.innerText('#clock'), 'Fri 12:00', 'a new place starts at its own time')
   await page.click('#preferences')
   await page.selectOption('#weather', 'auto')
   await page.locator('#weather-status').filter({ hasText: '-2.7°C · Snow' }).waitFor()
@@ -363,6 +399,7 @@ try {
     // Other countries use another map URL, defaulting to the OpenStreetMap Overpass API.
     await search('35.6762, 139.6503')
     const tokyoDefault = await ready()
+    assert.equal(await page.innerText('#clock'), 'Fri 14:00')
     assert.equal(tokyoDefault.source, 'remote')
     assert.equal(tokyoDefault.mapSource, 'custom')
     assert.ok(defaultRequests.length > 0)

@@ -503,7 +503,7 @@ export class View {
     )
     // Lamps ignore scene light, so they stay bright at night.
     const lit = new T.MeshBasicMaterial({ toneMapped: false })
-    this.lamps = instances(cube, lit, maxVehicles * 5)
+    this.lamps = instances(cube, lit, maxVehicles * 7)
     this.lenses = instances(
       new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateZ(Math.PI / 2),
       lit,
@@ -518,7 +518,7 @@ export class View {
         depthWrite: false,
         fog: false,
       }),
-      maxVehicles * 2 + maxSignals,
+      maxVehicles * 3 + maxSignals,
     )
     this.trafficMeshes = [
       this.movers,
@@ -791,7 +791,9 @@ export class View {
     for (const v of sim.cars) {
       // Once inside the portal, even tall buses must disappear below the surface.
       const position = sim.position(v)
-      if (position.y >= -1 && beginModel(position, 15)) vehicle(parts, v, this.look.clothing)
+      if (position.y < -1 || !beginModel(position, 15)) continue
+      const flash = (sim.time * 1.4 + (v.style % 100) / 100) % 1 < 0.55
+      vehicle(parts, v, this.look.clothing, flash ? sim.signalSide(v) : 0)
     }
     for (const w of walkers?.people ?? []) {
       if (beginModel(walkers.position(w), 4)) pedestrian(parts, w, this.look.clothing)
@@ -806,6 +808,17 @@ export class View {
         buffer.addUpdateRange(0, mesh.count * buffer.itemSize)
         buffer.needsUpdate = true
       }
+    }
+  }
+
+  // Screen position of a point above the ground.
+  project({ x, y, z }, height) {
+    const { x: u, y: v } = this.vector.set(x, y + height, z).project(this.camera)
+    const { clientWidth: w, clientHeight: h } = this.canvas
+    return {
+      x: ((u + 1) * w) / 2,
+      y: ((1 - v) * h) / 2,
+      visible: Math.abs(u) < 1 && Math.abs(v) < 1,
     }
   }
 

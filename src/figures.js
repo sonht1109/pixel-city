@@ -167,6 +167,21 @@ Object.assign(cuts, {
     box(0, hip - 0.03, 0.45, 0.08, 0.58, 0x4a2f25)
     return [c, 0.18]
   },
+  // A dark waistcoat over a light shirt, with a tie.
+  vest({ box, hip }, c, trim) {
+    box(0, hip + 0.31, 0.42, 0.64, 0.56, c)
+    box(0, hip + 0.22, 0.48, 0.6, 0.5, trim)
+    box(0.23, hip + 0.42, 0.04, 0.26, 0.2, c)
+    box(0.26, hip + 0.38, 0.03, 0.32, 0.08, 0xc23b3b)
+    return [c, 0.18]
+  },
+  // School shirt with a scarf or a tie around the collar.
+  uniform({ box, hip }, c, trim) {
+    box(0, hip + 0.29, 0.42, 0.66, 0.54, c)
+    box(0, hip + 0.58, 0.48, 0.12, 0.58, trim)
+    box(0.23, hip + 0.42, 0.05, 0.28, 0.13, trim)
+    return [c, 0.18, true]
+  },
   suit({ box, hip }, c, trim) {
     box(0, hip + 0.25, 0.5, 0.76, 0.66, c)
     box(0.25, hip + 0.42, 0.04, 0.38, 0.24, cream)
@@ -284,10 +299,39 @@ const bags = {
   },
 }
 
+Object.assign(bags, {
+  briefcase({ box, hip }, c) {
+    box(0.04, hip - 0.3, 0.56, 0.4, 0.15, c, -0.44)
+    box(0.04, hip - 0.24, 0.58, 0.06, 0.17, 0xffc432, -0.44)
+    box(0.04, hip - 0.06, 0.2, 0.08, 0.07, ink, -0.44)
+  },
+  // Paper bags from the shops, with a white label.
+  shopping({ box, hip }, c) {
+    box(0.04, hip - 0.32, 0.44, 0.52, 0.22, c, -0.47)
+    box(0.04, hip - 0.3, 0.2, 0.2, 0.24, cream, -0.47)
+    box(0.04, hip + 0, 0.18, 0.14, 0.05, cream, -0.47)
+  },
+})
+
 const hooded = ['sun', 'slicker', 'poncho']
 
+const studentSize = 0.86
+
+// Scale a whole figure around its feet.
+function resize({ box, umbrella, shadow }, k) {
+  const scale =
+    (draw) =>
+    (x, y, l, h, d, color, side = 0, tilt = 0) =>
+      draw(x * k, y * k, l * k, h * k, d * k, color, side * k, tilt)
+  return {
+    box: scale(box),
+    umbrella: scale(umbrella),
+    shadow: (l, d) => shadow(l * k, d * k),
+  }
+}
+
 export function pedestrian(parts, w, clothing) {
-  const { box, shadow, umbrella } = parts
+  const { box, shadow, umbrella } = w.role === 'student' ? resize(parts, studentSize) : parts
   const o = worn(w, clothing, dress)
   const phase = w.walked * 4.4 + w.speed * 40
   const stride = w.wait ? 0 : Math.sin(phase)

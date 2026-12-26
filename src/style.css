@@ -151,6 +151,47 @@ a {
 #city:active {
   cursor: grabbing;
 }
+#bubbles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: 190px;
+  margin: 0;
+  padding: 4px 9px 5px;
+  font:
+    18px/1 'VT323',
+    monospace;
+  text-align: center;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--edge);
+  border-radius: 7px;
+}
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border: solid var(--edge);
+  border-width: 0 2px 2px 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+.bubble.honk {
+  padding: 1px 6px 2px;
+  font-size: 16px;
+  color: var(--on-gold);
+  background: var(--gold);
+}
 #marker {
   position: absolute;
   left: 0;
@@ -179,12 +220,12 @@ h1,
 .actions,
 .traffic,
 nav,
-.ends,
+.day-type,
 footer,
 .menu label,
 #search div,
 #notice,
-.density label {
+.day label {
   display: flex;
   align-items: center;
 }
@@ -376,15 +417,16 @@ nav {
   width: 23px;
   height: 23px;
 }
-.density {
+.day {
   width: 275px;
 }
-.density label {
+.day label {
   font-weight: 700;
   letter-spacing: -0.15px;
   gap: 8px;
 }
 #status {
+  flex-shrink: 0;
   background: #49ca83;
   border: 1.6px solid var(--edge);
   width: 10px;
@@ -395,11 +437,12 @@ nav {
   background: #bbc3c8;
 }
 output {
+  flex-shrink: 0;
   margin-left: auto;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-#demand {
+#hour {
   display: block;
   appearance: none;
   width: 100%;
@@ -411,7 +454,7 @@ output {
   cursor: pointer;
   touch-action: none;
 }
-#demand::-webkit-slider-thumb {
+#hour::-webkit-slider-thumb {
   appearance: none;
   background: var(--gold);
   border: 2px solid var(--edge);
@@ -420,18 +463,35 @@ output {
   border-radius: 50%;
   box-shadow: 0 1px 0 var(--edge);
 }
-#demand::-moz-range-thumb {
+#hour::-moz-range-thumb {
   background: var(--gold);
   border: 2px solid var(--edge);
   width: 16px;
   height: 16px;
   border-radius: 50%;
 }
-.ends {
-  justify-content: space-between;
+#activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.day-type {
+  gap: 5px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 550;
+}
+.day-type span {
+  margin-right: auto;
+}
+.day-type button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.day-type button[aria-pressed='true'] {
+  color: var(--on-gold);
+  background: var(--gold);
 }
 footer {
   position: absolute;
@@ -777,7 +837,7 @@ dialog::backdrop {
     gap: 15px;
     padding: 12px 15px;
   }
-  .density {
+  .day {
     width: auto;
     flex: 1;
   }
@@ -838,6 +898,9 @@ dialog::backdrop {
 }
 
 @media (max-width: 350px) {
+  .day-type span {
+    display: none;
+  }
   h1 {
     display: none;
   }
