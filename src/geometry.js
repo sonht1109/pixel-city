@@ -341,13 +341,26 @@ function box(boxes, x, y, z, w, h, d, color, angle = 0) {
   boxes.push(x, y + h / 2, z, w, h, d, angle, color)
 }
 function treeStyle(r) {
-  return { scale: 0.64 + r() * 0.65, color: pick(r, greens) }
+  const scale = 0.64 + r() * 0.65
+  return { scale, color: pick(r, greens), radius: 0.4 * Math.SQRT2 * scale }
 }
 function tree(boxes, x, z, { scale: s, color: c }) {
   box(boxes, x, 0, z, 0.8 * s, 3.6 * s, 0.8 * s, 0x9c7355)
   box(boxes, x, 2.2 * s, z, 4.6 * s, 3.7 * s, 4.3 * s, c)
   box(boxes, x - 0.3 * s, 5.9 * s, z, 3.3 * s, 1.3 * s, 3.2 * s, c)
   box(boxes, x + 1.8 * s, 2.9 * s, z + 0.6 * s, 2.1 * s, 2.3 * s, 2.6 * s, c)
+}
+
+// The pole stands on the pavement and the arm reaches back over the lane.
+function streetlight(boxes, lights, x, z, dx, dz, side) {
+  const angle = Math.atan2(dz, dx)
+  const part = (reach, y, w, h, d, color) =>
+    box(boxes, x + dz * side * reach, y, z - dx * side * reach, w, h, d, color, angle)
+  part(0, 0, 0.56, 1.25, 0.56, 0x46536a)
+  part(0, 1.25, 0.34, 7.35, 0.34, 0x8999a8)
+  part(1.4, 8.34, 0.3, 0.26, 2.8, 0x8999a8)
+  part(3, 8.2, 0.98, 0.4, 1.75, 0x414e64)
+  lights.push(x + dz * side * 3, 8.05, z - dx * side * 3, angle)
 }
 
 function pointToSegmentDistSq(px, pz, a, b) {
@@ -435,9 +448,8 @@ function trackHalls({ path, minH, h }, rails) {
 // edges so a trunk on a triangulation seam cannot slip through.
 function waterTest(water, nearby, shores = []) {
   const banks = nearby.filter((r) => r.water).concat(shores)
-  return (x, z, style) => {
-    // The square trunk is 0.8 times the tree scale. Allow for its corners.
-    if (nearSegments(x, z, banks, 0.4 * Math.SQRT2 * style.scale)) return true
+  return (x, z, radius) => {
+    if (nearSegments(x, z, banks, radius)) return true
     return water.some((polygon) => {
       let positive = false
       for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -536,7 +548,7 @@ function crosswalk(mesh, p, arms, y) {
 
 export function streets(
   roads,
-  { approaches = [], nearby = roads, water = [], shores, bounds } = {},
+  { approaches = [], nearby = roads, water = [], shores, bounds, shapes = [], trees = [] } = {},
 ) {
   const mesh = new Mesh(),
     boxes = []
@@ -885,9 +897,37 @@ export function streets(
     if (hasCrosswalk(b) && atB[0].road === seg) crosswalk(mesh, b, atB, yB)
   }
 
-  // The road belongs to its midpoint's tile, but the trunk can be across
-  // the boundary. Only its own tile has the water directly beneath it.
+  // Each tile owns the poles and trunks rooted in it, even when the road
+  // midpoint is across the boundary. Only this tile has the water beneath.
+  const owns = (x, z) =>
+    !bounds || (x >= bounds[0] && z >= bounds[1] && x < bounds[2] && z < bounds[3])
   const wet = waterTest(water, nearby, shores)
+  const lights = [],
+    poles = []
+  for (const { a, b, way, width, major, length: len } of lowerRoads) {
+    const count = Math.round(len / (major ? 26 : 34))
+    const dx = (b.x - a.x) / len,
+      dz = (b.z - a.z) / len
+    for (let i = 0; i < count; i++) {
+      const dist = ((i + 0.5) * len) / count
+      const side = (way + i) % 2 ? 1 : -1
+      const shift = side * (width / 2 + (major ? 0.8 : 0.45))
+      const x = a.x + dx * dist - dz * shift
+      const z = a.z + dz * dist + dx * shift
+      if (
+        !owns(x, z) ||
+        wet(x, z, 0.4) ||
+        nearSegments(x, z, clearances, 5.5) ||
+        nearSegments(x, z, lowerRoads, 0.4) ||
+        shapes.some(({ path }) => inside(x, z, path)) ||
+        trees.some((p) => Math.hypot(x - p.x, z - p.z) < 3) ||
+        poles.some((p) => Math.hypot(x - p.x, z - p.z) < 10)
+      )
+        continue
+      streetlight(boxes, lights, x, z, dx, dz, side)
+      poles.push({ x, z })
+    }
+  }
   for (const { a, b, way, width, major, length: len } of lowerRoads) {
     const dx = (b.x - a.x) / len,
       dz = (b.z - a.z) / len
@@ -900,19 +940,23 @@ export function streets(
         const tz = a.z + dz * j + dx * shift
         // Keep spacing independent of which candidates this tile accepts.
         const style = treeStyle(r)
-        if (bounds && (tx < bounds[0] || tz < bounds[1] || tx >= bounds[2] || tz >= bounds[3]))
-          continue
         if (
-          wet(tx, tz, style) ||
+          !owns(tx, tz) ||
+          wet(tx, tz, style.radius) ||
           nearSegments(tx, tz, clearances, 5.5) ||
-          nearSegments(tx, tz, lowerRoads, 1.6)
+          nearSegments(tx, tz, lowerRoads, 1.6) ||
+          poles.some((p) => Math.hypot(tx - p.x, tz - p.z) < 3)
         )
           continue
         tree(boxes, tx, tz, style)
       }
     }
   }
-  return { surface: mesh.pack(), boxes: new Float32Array(boxes) }
+  return {
+    surface: mesh.pack(),
+    boxes: new Float32Array(boxes),
+    streetlights: new Float32Array(lights),
+  }
 }
 
 function inside(x, z, path) {
@@ -988,7 +1032,7 @@ export function scenery({
   const wet = waterTest(water, nearby, shores)
   for (const p of trees) {
     const style = treeStyle(rng(p.id))
-    if (wet(p.x, p.z, style) || nearSegments(p.x, p.z, clearances, 4)) continue
+    if (wet(p.x, p.z, style.radius) || nearSegments(p.x, p.z, clearances, 4)) continue
     tree(boxes, p.x, p.z, style)
   }
 
@@ -1017,7 +1061,7 @@ export function scenery({
       if (!style.trees) continue
       const treeType = treeStyle(rng(seed))
       if (
-        wet(x, z, treeType) ||
+        wet(x, z, treeType.radius) ||
         nearSegments(x, z, clearances, 4) ||
         nearSegments(x, z, streetsAtGrade, 1.6)
       )

@@ -175,6 +175,8 @@ export function atmosphere({ time, weather, theme }, current) {
     fog: w.fog && { ...w.fog, color: haze },
     exposure: t.exposure,
     windows: { color: style.lamp, power: t.windows },
+    // Streetlights follow the clock at the pin, even with a fixed sky.
+    streetlights: current?.hour >= 18 || current?.hour < 6,
     // Rain and fog hide daylight, so drivers use their lights.
     glow: Math.max(t.glow, w.fog ? 0.35 : 0),
     wet: w.wet,

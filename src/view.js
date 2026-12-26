@@ -526,6 +526,8 @@ export class View {
       }),
       maxVehicles * 3 + maxSignals + maxTrainCars,
     )
+    this.streetLens = new T.MeshStandardMaterial({ color: 0xc0c9cc })
+    this.streetGlow = this.pools.material.clone()
     this.trafficMeshes = [
       this.movers,
       this.umbrellas,
@@ -576,6 +578,11 @@ export class View {
     this.paint.roughness = 0.58 - 0.36 * a.wet
     this.pools.visible = a.glow > 0
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
+    this.streetLens.emissive.setHex(a.windows.color)
+    this.streetLens.emissiveIntensity = a.streetlights ? 3 : 0
+    this.streetGlow.color.setHex(a.windows.color)
+    this.streetGlow.visible = a.streetlights
+    this.streetGlow.opacity = 0.72 + 0.12 * a.wet
     this.precipitation.set(a.fall)
     if (!this.region) return
     this.aimSun()
@@ -731,6 +738,21 @@ export class View {
       for (let i = 0; i < arr.length; i += 8) transform(mesh, i / 8, ...arr.subarray(i, i + 8))
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
+    }
+    const lights = data.streetlights
+    if (lights?.length) {
+      // Share the same materials across tiles so the clock can switch them
+      // all at once. Each lens gets a small halo and a pool on the road.
+      const count = lights.length / 4
+      const lenses = new T.InstancedMesh(cube, this.streetLens, count)
+      const glow = new T.InstancedMesh(this.pools.geometry, this.streetGlow, count * 2)
+      for (let i = 0; i < count; i++) {
+        const [x, y, z, angle] = lights.subarray(i * 4, i * 4 + 4)
+        transform(lenses, i, x, y, z, 1.16, 0.4, 1.9, angle, 0xffffff)
+        transform(glow, i * 2, x, y + 0.6, z, 6, 1, 6, angle, 0xffffff)
+        transform(glow, i * 2 + 1, x, 0.27, z, 21, 1, 15, angle, 0xf5c478)
+      }
+      group.add(lenses, glow)
     }
     this.scene.add(group)
     this.batches.set(key, group)

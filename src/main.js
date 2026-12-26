@@ -754,7 +754,7 @@ function syncWeather() {
 
 function displayWeather() {
   // Keep the chosen modes in storage and share links, even as conditions change.
-  view.setLook(look, { ...current, time: now.light })
+  view.setLook(look, { ...current, time: now.light, hour: now.hour })
   $('weather-info').hidden = !usesLiveData()
   const status = $('weather-status')
   status.hidden = !weatherPin

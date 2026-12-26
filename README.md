@@ -62,6 +62,7 @@
 - [x] Give people trips between real buildings: home to office from 8 to 10 AM, then home or to food, clothes and shopping centers from 4 to 6 PM.
 - [x] Send students to nearby schools and back, only where a school is mapped.
 - [x] Make nights quiet, with fewer walkers, bikes and cars.
+- [x] Turn tall streetlights on at 6 PM and off at 6 AM.
 - [x] Make weekends different, with fewer workers and students and more people out for food and shopping.
 - [x] Dress office workers in suits, vests and work bags, and students in uniforms with backpacks.
 - [x] Let students walk in groups of two or three and tell each other jokes.
@@ -154,6 +155,8 @@ A road or footpath that meets a track on the ground is a level crossing. The bar
 ### Atmosphere and themes
 
 **Time of day** follows the picked hour, with day, dusk or night from the height of the sun at the pin. **Weather** defaults to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
+
+Tall streetlights along ground-level roads switch on at 6 PM and off at 6 AM. They follow the hour picker, even when you override the sky or weather. **Now** uses the local time at the pin.
 
 When either setting is automatic, the browser sends the displayed pin’s latitude and longitude rounded to three decimal places to [Open-Meteo](https://open-meteo.com/), including for local maps. It checks temperature and weather every 15 minutes. Choose fixed values for both settings to stop these requests.
 
