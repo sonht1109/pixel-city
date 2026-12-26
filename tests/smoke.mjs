@@ -128,7 +128,15 @@ try {
   const [daylight, lightPaper] = [await brightness(), await paper()]
   // The light and the traffic follow the picked hour, and "Now" returns to the clock.
   const vehicles = () => page.evaluate(() => window.pixelCityStats.vehicles)
+  assert.ok(first.bins > 0)
+  assert.ok(await page.isHidden('#pickup'))
+  await page.fill('#hour', '0')
+  await page.locator('#pickup').waitFor()
+  assert.equal(await page.innerText('#clock'), '00:00')
+  const pickups = await page.evaluate(() => window.pixelCityStats.pickups)
+  assert.ok(pickups > 0 && pickups <= 5)
   await page.fill('#hour', '17.25')
+  await page.locator('#pickup').waitFor({ state: 'hidden' })
   const busy = await vehicles()
   await page.fill('#hour', '23')
   assert.equal(await page.innerText('#clock'), '23:00')

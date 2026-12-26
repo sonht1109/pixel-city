@@ -1,10 +1,12 @@
 import * as T from 'three'
 import { loadingGround } from './ground.js'
-import { boundary, rng } from './map.js'
+import { boundary, panLimit, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { maxTrainCars } from './metro.js'
 import { barrier, maxBoxes, pedestrian, trafficLight, train, vehicle } from './models.js'
+import { collector } from './collection.js'
+import { sanitationWorker, trashBin } from './sanitation.js'
 import { signPalette } from './places.js'
 
 const cube = new T.BoxGeometry()
@@ -247,7 +249,7 @@ export function cameraBounds(w, h, scale, pitch, angle) {
     z = h / (2 * scale * Math.sin(pitch))
   const c = Math.abs(Math.cos(angle)),
     s = Math.abs(Math.sin(angle))
-  const limit = (extent) => Math.max(0, Math.min(210, boundary - 16 - extent))
+  const limit = (extent) => Math.max(0, Math.min(panLimit, boundary - 16 - extent))
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
@@ -824,7 +826,11 @@ export class View {
       const position = sim.position(v)
       if (position.y < -1 || !beginModel(position, 15)) continue
       const flash = (sim.time * 1.4 + (v.style % 100) / 100) % 1 < 0.55
-      vehicle(parts, v, this.look.clothing, flash ? sim.signalSide(v) : 0)
+      vehicle(parts, v, this.look.clothing, flash ? sim.signalSide(v) : 0, flash)
+      if (v.stops) {
+        const worker = collector(v, position)
+        if (worker && beginModel(worker, 4)) sanitationWorker(parts, worker)
+      }
     }
     for (const w of walkers?.people ?? []) {
       if (beginModel(walkers.position(w), 4)) pedestrian(parts, w, this.look.clothing)
@@ -835,6 +841,7 @@ export class View {
     for (const car of metro?.cars(sim.time) ?? [])
       if (beginModel(car, 15)) train(parts, car, this.look.glow > 0)
     for (const p of this.barriers) if (beginModel(p, 12)) barrier(parts, p, sim.time)
+    for (const bin of sim.bins) if (beginModel(bin, 2)) trashBin(parts, bin)
     for (const mesh of this.trafficMeshes) {
       if (!mesh.count) continue
       for (const buffer of [mesh.instanceMatrix, mesh.instanceColor]) {

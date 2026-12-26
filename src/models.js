@@ -1,5 +1,6 @@
 import { cyclo, motorbike, tuktuk } from './bikes.js'
 import { axle, cars, taxi } from './cars.js'
+import { garbageTruck } from './sanitation.js'
 import { green, phaseTime } from './network.js'
 import { cream, glass, headlight, ink, paint, sides, silver } from './palette.js'
 import { barrierLift, carLength } from './metro.js'
@@ -52,14 +53,18 @@ function turnSignal({ lamp, pool }, kind, side) {
   pool(half * 0.6, 0.13, 3.4, 1, 3, amber, side * width)
 }
 
-export function vehicle(parts, v, clothing, turning = 0) {
+export function vehicle(parts, v, clothing, turning = 0, flash = false) {
   const brake = v.speed < 1.2 ? 0xff3b30 : 0xb32937
   const color = paint[v.color]
   if (v.kind === BUS) bus(parts, v.brand, brake)
   else if (v.kind === BIKE) motorbike(parts, v, color, brake, clothing)
   else if (v.kind === CYCLO) cyclo(parts, v, color, clothing)
   else if (v.kind === TUKTUK) tuktuk(parts, v, color, brake, clothing)
-  else if (v.model === 'taxi') taxi(parts, v.brand, brake)
+  else if (v.model === 'garbage') {
+    garbageTruck(parts, brake, flash)
+    const stop = v.stops?.[0]
+    if (stop?.worker) parts.pool(-1, 0.13, 6, 1, 6, headlight, stop.across * 0.8)
+  } else if (v.model === 'taxi') taxi(parts, v.brand, brake)
   else cars[v.model](parts, color, brake)
   if (turning) turnSignal(parts, v.kind, turning)
 }

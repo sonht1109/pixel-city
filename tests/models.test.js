@@ -77,7 +77,8 @@ test('all vehicle variants fit the footprint reserved by traffic', () => {
       check(...args)
     }
     for (const mix of mixes) {
-      const models = kind === CAR ? mix.cars : kind === BIKE ? mix.frames : { none: 1 }
+      const models =
+        kind === CAR ? { ...mix.cars, garbage: 1 } : kind === BIKE ? mix.frames : { none: 1 }
       const { taxis: taxi, couriers: delivery, bikeTaxis: biketaxi } = mix.brands
       const fleets = { taxi, delivery, biketaxi }
       for (const model of Object.keys(models))

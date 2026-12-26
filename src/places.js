@@ -149,13 +149,18 @@ export function buildingUses(t, { area, h, shops = [], campus = false }) {
   const kind = buildingKind(t)
   if (['roof', 'carport', 'construction', 'ruins'].includes(kind)) return { uses: [], size: 0 }
   let category = placeCategory(t)
-  if (campus && category === 'generic') category = 'school'
+  if (campus && category === 'generic') category = campus === 'hospital' ? 'hospital' : 'school'
   const own =
     category === 'generic' ? [area >= 450 || h >= 24 ? 'work' : 'home'] : placeUses[category]
   const uses = new Set(own)
   for (const shop of shops) for (const use of placeUses[shop.kind] ?? ['shop']) uses.add(use)
   const popular = malls.includes(t.shop) || malls.includes(kind)
-  return { uses: [...uses], size: Math.round(Math.sqrt(area * h)) * (popular ? 4 : 1) }
+  // Ordinary houses stay off the collection route even with a tall estimated roof.
+  const house =
+    looseKinds.residential.includes(kind) &&
+    !['apartments', 'residential', 'dormitory'].includes(kind)
+  const needsBin = category === 'school' || category === 'hospital' || (h >= 20 && !house)
+  return { uses: [...uses], size: Math.round(Math.sqrt(area * h)) * (popular ? 4 : 1), needsBin }
 }
 
 /** A building part without its own use follows the building that contains it. */

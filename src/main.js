@@ -15,6 +15,7 @@ import {
   RotateCcw,
   RotateCw,
   Trash2,
+  Truck,
   Copy,
   Clock,
   Pencil,
@@ -74,6 +75,7 @@ const icons = () =>
       RotateCcw,
       RotateCw,
       Trash2,
+      Truck,
       Copy,
       Clock,
       Pencil,
@@ -366,6 +368,7 @@ function showLocation() {
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = metro = null
+  $('pickup').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -436,6 +439,7 @@ function startTraffic() {
     undefined,
     region.regionCodes,
   )
+  simulation.bins = data.flatMap((t) => t.detail.bins)
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // One barrier before a group of tracks is enough.
   view.barriers = edges
@@ -463,6 +467,7 @@ function startTraffic() {
   Object.assign(stats, {
     ground,
     buildings,
+    bins: simulation.bins.length,
     segments: roads.length,
     routes: simulation.paths.length,
   })
@@ -474,6 +479,7 @@ function startTraffic() {
 function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
+  if (now.hour === 0) simulation.midnight(true)
   view.traffic(simulation, walkers, metro)
   view.dirty = true
   Object.assign(stats, {
@@ -548,6 +554,21 @@ function loadFailed(message) {
   notice(message, true)
 }
 worker.onerror = () => loadFailed('Map generation failed. Please try again.')
+// Frame the curb from an angle along the street, above nearby roofs.
+$('pickup').onclick = () => {
+  const run = simulation?.collection
+  const stop = run?.stops[0]
+  if (!stop) return
+  const { x, z, angle } = run.track.points[stop.point]
+  Object.assign(view.cam, {
+    x: x - region.x,
+    z: z - region.z,
+    zoom: 4,
+    pitch: 1.22,
+    rotation: -angle + (stop.across < 0 ? Math.PI : 0) + 1.15,
+  })
+  view.update()
+}
 let last = 0
 function frame(now) {
   requestAnimationFrame(frame)
@@ -564,6 +585,10 @@ function frame(now) {
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
     if (simulation) {
+      const stops = simulation.collection?.stops
+      stats.pickups = stops?.length ?? 0
+      const show = !!stops?.[0]?.near
+      if ($('pickup').hidden === show) $('pickup').hidden = !show
       view.traffic(simulation, walkers, metro)
       bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
@@ -901,9 +926,15 @@ $('hour').onchange = restart
 $('now').onclick = () => changeDay(liveDay)
 for (const button of document.querySelectorAll('[data-day]'))
   button.onclick = () => changeDay({ type: button.dataset.day })
-setInterval(() => {
-  if (day.hour === 'auto') syncDay()
-}, 20_000)
+// Align clock updates to the minute so a live run leaves at local midnight.
+function tick() {
+  if (day.hour === 'auto') {
+    const previous = now.hour
+    syncDay()
+    if (previous >= 23 && now.hour < 1) simulation?.midnight()
+  }
+  setTimeout(tick, 60_000 - (Date.now() % 60_000))
+}
 const dialog = document.querySelector('dialog')
 $('share').onclick = () => {
   const url = new URL(location.pathname, location.origin)
@@ -984,4 +1015,5 @@ try {
   throw error
 }
 restore()
+setTimeout(tick, 60_000 - (Date.now() % 60_000))
 requestAnimationFrame(frame)

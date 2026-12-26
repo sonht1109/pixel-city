@@ -70,7 +70,7 @@
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
 - [ ] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
-- [ ] Send a garbage truck out at midnight. A worker gets out to empty curbside bins and loads the bags into the truck.
+- [x] Send a garbage truck out at midnight. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [ ] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
 
 ### Later ideas
@@ -152,6 +152,12 @@ On a weekend, most people go out to eat and shop, and few go to the office or to
 Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. A honk shows a [joke or a small pixel drawing](src/honks.js), or both. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
+
+### Midnight trash collection
+
+Schools, hospitals and buildings at least 20 metres tall get a green bin with a yellow lid where space allows. Ordinary houses are excluded. The bin goes near the curb, or beside the building if there is no suitable street.
+
+At midnight local time, one [garbage truck](src/collection.js) takes a random through route with up to five reachable stops. A worker carries a bag from each bin to the truck. The crew skips blocked curbs. Set the hour to **00:00** to replay a run and choose **View pickup** to zoom in when the next stop is within camera range.
 
 ### Trains
 

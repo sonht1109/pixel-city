@@ -91,6 +91,10 @@ test('a building gets its uses from its tags, size, shops and school grounds', (
   const region = { lat: 0, lon: 0, dx: metres }
   const [building] = scenery(splitMap(data, region, [tile]).get(tile.id)).buildings
   assert.deepEqual(building.uses, ['school'])
+  data.ways[0][2].amenity = 'hospital'
+  const hospital = scenery(splitMap(data, region, [tile]).get(tile.id))
+  assert.deepEqual(hospital.buildings[0].uses, ['work'])
+  assert.equal(hospital.bins.length, 1)
 })
 
 test('category colors yield to mapped colors, materials and roof shapes', () => {
@@ -365,4 +369,36 @@ test('an added business name does not name the neighborhood', () => {
   assert.equal(placeName({ nodes, ways }, region), 'Main Street')
   delete cafe['pixel:name']
   assert.equal(placeName({ nodes, ways }, region), 'Cafe')
+})
+
+test('one bin per tall outline, school and hospital, with no bins for ordinary houses', () => {
+  const shapes = [
+    shape(1, { building: 'house', height: '22' }, -80, 12),
+    shape(2, { building: 'detached' }, -60, 12),
+    shape(3, { building: 'office', height: '19' }, -40, 12),
+    shape(4, { building: 'apartments', height: '20' }, -20, 12),
+    shape(5, { building: 'school' }, 0, 12),
+    shape(6, { amenity: 'hospital' }, 20, 12),
+    shape(7, { building: 'yes' }, 40, 12),
+    shape(8, { 'building:part': 'yes', height: '30' }, 40, 12, 8, 8),
+    shape(9, { building: 'roof', height: '45' }, 60, 12),
+  ]
+  const street = {
+    way: 10,
+    base: 6,
+    modes: 1,
+    width: 6,
+    a: { x: -100, z: 0 },
+    b: { x: 100, z: 0 },
+    length: 200,
+  }
+  const scene = scenery({ shapes, trees: [], roads: [street] })
+  assert.deepEqual(
+    scene.bins.map((b) => Math.round(b.x / 20)),
+    [-1, 0, 1, 2],
+  )
+  assert.ok(scene.bins.every((b) => b.way === 10 && b.z > 3 && b.z < 7))
+  const yard = scenery({ shapes: [shapes[4]], trees: [] })
+  assert.equal(yard.bins.length, 1)
+  assert.equal(yard.bins[0].way, undefined)
 })

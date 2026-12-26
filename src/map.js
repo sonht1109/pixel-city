@@ -16,8 +16,9 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 27
+export const generator = 28
 export const boundary = 455
+export const panLimit = 210
 export const metres = 111320
 export const levelHeight = 4.6
 export const chunkMargin = 60
@@ -115,7 +116,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -594,7 +595,8 @@ export function splitMap(data, region, missing) {
       path.pop()
       if (path.length < 3) continue
       if (!building) {
-        if (schools.includes(tags.amenity)) campuses.push(path)
+        if (schools.includes(tags.amenity) || tags.amenity === 'hospital')
+          campuses.push({ path, use: tags.amenity === 'hospital' ? 'hospital' : 'school' })
         const ground = groundStyle(tags)
         if (!ground) continue
         const holes = (innerRings || []).map((ring) =>
@@ -684,10 +686,10 @@ export function splitMap(data, region, missing) {
   }
   splitDoubleTracks(linearWays)
   if (coasts.length) splitSea(coasts, areaTiles)
-  // Mark the buildings on school grounds. Often only the grounds have a use on the map.
+  // Mark the buildings on school and hospital grounds. Often only the grounds have a use on the map.
   for (const { shapes } of buckets.values())
     for (const shape of shapes)
-      if (campuses.some((ring) => insideRing(shape.x, shape.z, ring))) shape.campus = true
+      shape.campus = campuses.find(({ path }) => insideRing(shape.x, shape.z, path))?.use
   for (const part of buildingParts) {
     let targetX = part.x,
       targetZ = part.z

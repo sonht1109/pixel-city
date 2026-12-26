@@ -1440,6 +1440,69 @@ export function scenery({
     return found.find((wall) => !hiddenWall(entry, wall, 0, y)) || found[0]
   }
 
+  // Leave the middle of the wall for the door. Prefer the curb, with a
+  // spot beside the building for courtyards and streets without car access.
+  const bins = []
+  const clearForBin = ({ x, z }) =>
+    !nearSegments(x, z, streetsAtGrade, 0.65) &&
+    !wet(x, z, 0.6) &&
+    !bins.some((b) => Math.hypot(b.x - x, b.z - z) < 1.3) &&
+    !boxed.some(
+      ({ minX, maxX, minZ, maxZ, entry }) =>
+        x >= minX && x <= maxX && z >= minZ && z <= maxZ && inside(x, z, entry.path),
+    )
+  function binPosition(entry) {
+    let fallback
+    for (const wall of streetWalls(entry)) {
+      const { ux, uz, ox, oz, length } = wall
+      for (const u of [length * 0.26, -length * 0.26, 0]) {
+        if (hiddenWall(entry, wall, u, 0.5)) continue
+        const x = wall.x + u * ux,
+          z = wall.z + u * uz
+        const spot = (d) => ({ x: x + d * ox, z: z + d * oz, angle: Math.atan2(oz, ox), y: 0 })
+        const nearWall = spot(1)
+        if (!clearForBin(nearWall)) continue
+        fallback ??= nearWall
+        for (const road of streetsAtGrade) {
+          if (!(road.modes & 1) || road.highway || road.yA || road.yB) continue
+          const { a, b, width, length } = road
+          const dx = (b.x - a.x) / length,
+            dz = (b.z - a.z) / length
+          const facing = dx * oz - dz * ox
+          if (Math.abs(facing) < 0.7) continue
+          const toRoad = ((a.z - z) * dx - (a.x - x) * dz) / facing
+          const d = toRoad - (width / 2 + 1.65) / Math.abs(facing)
+          if (toRoad < 0 || d > 12) continue
+          const curb = spot(Math.max(1, d))
+          const along = (curb.x - a.x) * dx + (curb.z - a.z) * dz
+          if (along < 0 || along > length || !clearForBin(curb)) continue
+          if (
+            boxed.some(
+              ({ entry: other }) =>
+                other !== entry && inside((x + curb.x) / 2, (z + curb.z) / 2, other.path),
+            )
+          )
+            continue
+          return { ...curb, way: road.way }
+        }
+      }
+    }
+    if (fallback) return fallback
+    // On a continuous terrace a corner can be the only opening.
+    for (const radius of [0.85, 1.6, 3, 5, 8, 12])
+      for (const p of entry.path)
+        for (let i = 0; i < 8; i++) {
+          const angle = (i * Math.PI) / 4
+          const bin = {
+            x: p.x + radius * Math.cos(angle),
+            z: p.z + radius * Math.sin(angle),
+            angle,
+            y: 0,
+          }
+          if (clearForBin(bin)) return bin
+        }
+  }
+
   // Keep the space of a sign or an awning. `u` is the distance from the wall center.
   function reserve(wall, u, width, y, height) {
     wall.taken ??= []
@@ -1787,7 +1850,10 @@ export function scenery({
   for (const outline of outlines) {
     footprint += outline.area
     const { path, maxH: h, area, shops, campus } = outline
-    buildings.push({ path, h, ...buildingUses(outline.tags, { area, h, shops, campus }) })
+    const { needsBin, ...use } = buildingUses(outline.tags, { area, h, shops, campus })
+    buildings.push({ path, h, ...use })
+    const bin = needsBin && binPosition(outline)
+    if (bin) bins.push(bin)
     if (!outline.hasParts) renderBuilding(outline)
   }
   for (const part of parts) if (!part.hasParts) renderBuilding(part)
@@ -1827,6 +1893,7 @@ export function scenery({
     industrial: facades.industrial.pack(),
     boxes: new Float32Array(boxes),
     buildings,
+    bins,
     signs,
     footprint,
   }

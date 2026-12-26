@@ -3,6 +3,7 @@ import { routes, green } from './network.js'
 import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
+import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
 export { graph, green, routes } from './network.js'
@@ -49,6 +50,9 @@ const nearLight = ({ track, d }) =>
 
 export class Traffic {
   constructor(edges, x = 0, z = 0, left = false, seed = 721, regionCodes) {
+    this.x = x
+    this.z = z
+    this.bins = []
     this.random = rng(seed)
     // Looks have their own sequence, so new styles do not change the flow of trips.
     this.looks = rng(seed ^ 0x5bd1e995)
@@ -66,6 +70,8 @@ export class Traffic {
 
   // Empty the streets, but keep the routes and the signal clock.
   reset() {
+    this.collection = null
+    for (const bin of this.bins) bin.empty = false
     this.cars = []
     this.space = new Occupancy()
     this.arrivals = this.finished = this.queued = 0
@@ -143,27 +149,66 @@ export class Traffic {
     )
       [track, other] = [other, track]
     const cruise = speed + this.random() * spread
+    return this.enter(
+      {
+        path,
+        track,
+        other,
+        cruise,
+        max: slowModels[model] ?? (kind === CAR || kind === BIKE ? cruise * 1.25 : cruise),
+        kind,
+        half,
+        color: Math.floor(this.random() * 8),
+        model,
+        mix,
+        brand: fleet && pickBrand(mix.brands[fleet], looks()),
+        style: Math.floor(looks() * 2 ** 32),
+        skin: skinTone(this.skinWeights, looks()),
+        pillion: roomyModels.includes(model) && looks() < mix.pillions,
+      },
+      progress,
+    )
+  }
+
+  // The hour picker starts an already populated street. Put the truck
+  // on the approach to its first stop there. Live runs enter off screen.
+  midnight(preview = false) {
+    if (this.collection?.pending || this.cars.some((v) => v.stops)) return
+    for (const bin of this.bins) bin.empty = false
+    const run = collectionRun(this)
+    if (!run) return
+    this.collection = {
+      ...run,
+      pending: true,
+      kind: CAR,
+      model: 'garbage',
+      half: kinds[CAR].half,
+      cruise: 7,
+      max: 8,
+      checkLane: Infinity,
+      skin: skinTone(this.skinWeights, this.looks()),
+      style: 0,
+    }
+    if (preview) {
+      for (const distance of [12, 8, 4]) {
+        const progress = Math.max(0, run.stops[0].d - distance) / run.track.total
+        if (this.enter(this.collection, progress)) {
+          this.collection.pending = false
+          break
+        }
+      }
+    }
+  }
+
+  enter(vehicle, progress = 0) {
+    const { track } = vehicle
     const v = {
-      path,
-      track,
-      other,
+      ...vehicle,
       index: 0,
       s: 0,
       d: 0,
       point: 0,
-      until: 1,
-      speed: Math.min(6, path[0].limit),
-      cruise,
-      max: slowModels[model] ?? (kind === CAR || kind === BIKE ? cruise * 1.25 : cruise),
-      kind,
-      half,
-      color: Math.floor(this.random() * 8),
-      model,
-      mix,
-      brand: fleet && pickBrand(mix.brands[fleet], looks()),
-      style: Math.floor(looks() * 2 ** 32),
-      skin: skinTone(this.skinWeights, looks()),
-      pillion: roomyModels.includes(model) && looks() < mix.pillions,
+      speed: Math.min(6, vehicle.path[0].limit),
       claims: [],
       wait: 0,
       version: 0,
@@ -251,12 +296,14 @@ export class Traffic {
 
   advance(v, dt) {
     const { points, total, starts } = v.track
+    const stop = v.stops?.[0]
+    if (stop && v.d === stop.d) return collect(this.space, v, stop, dt)
     const last = points.length - 1
     const initialGate = points[v.until].gate
     // Reserve the swept body through to a safe stopping place. At a gate this
     // includes the entire junction, its exit and any closely spaced crossings.
     const lookahead = Math.max(2, (v.speed * v.speed) / 9 + 2)
-    while (v.until < last && points[v.until].d - v.d < lookahead) {
+    while (v.until < (stop?.point ?? last) && points[v.until].d - v.d < lookahead) {
       // Request an open junction at braking distance. Keep the short
       // approach window at signals and railway barriers that can close.
       const gate = points[v.until].gate
@@ -315,6 +362,7 @@ export class Traffic {
 
   step(dt, demand) {
     this.time += dt
+    if (this.collection?.pending && this.enter(this.collection)) this.collection.pending = false
     this.pace = 1 + 0.25 * Math.max(0, 1 - demand / 85)
     // Meter inflow as queues grow. Leave storage for circulating traffic,
     // especially where several saturated blocks could form a closed loop.

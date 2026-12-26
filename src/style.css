@@ -443,6 +443,19 @@ nav {
   padding: 16px 22px 16px 18px;
   border-radius: 18px;
 }
+#pickup {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+#pickup svg {
+  width: 20px;
+  height: 20px;
+}
 #pause {
   width: 52px;
   height: 52px;
