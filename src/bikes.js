@@ -1,8 +1,12 @@
-import { axle } from './cars.js'
+import { axle, lightBar } from './cars.js'
 import { cream, glass, headlight, ink, shade, sides, silver, skins, tire } from './palette.js'
 import { ride, worn } from './wardrobe.js'
 
 const helmets = {
+  bare({ box }, x, y, c) {
+    box(x - 0.06, y + 0.27, 0.62, 0.18, 0.63, c)
+    box(x - 0.26, y + 0.06, 0.16, 0.38, 0.62, c)
+  },
   half({ box }, x, y, c) {
     box(x, y + 0.28, 0.66, 0.26, 0.66, c)
     box(x + 0.34, y + 0.2, 0.18, 0.07, 0.56, shade(c, 0.7))
@@ -163,12 +167,17 @@ const seats = {
 }
 const blooms = [0xff7993, 0xffc432, 0xf04b41, 0xfffaf0]
 
-export function motorbike(parts, v, c, brake, clothing) {
+export function motorbike(parts, v, c, brake, clothing, flash) {
   const { box, pool, shadow } = parts
   const [front, back] = worn(v, clothing, ride)
   const skin = skins[v.skin]
   shadow(2.52, 0.91)
-  if (v.model === 'delivery') {
+  if (v.emergency) {
+    frames.sport(parts, cream, brake)
+    rider(parts, seats.sport, 0, front, skin)
+    box(-0.88, 1, 0.5, 0.45, 0.79, 0x184184)
+    lightBar(parts, 0.64, 1.54, flash, 0.7)
+  } else if (v.model === 'delivery') {
     frames.wave(parts, ink, brake)
     box(-0.82, 1.42, 0.68, 0.74, 0.78, v.brand.color)
     box(-0.82, 1.62, 0.7, 0.1, 0.79, cream)
@@ -186,7 +195,7 @@ export function motorbike(parts, v, c, brake, clothing) {
     else frames[v.model](parts, c, brake)
     if (v.pillion || taxi) {
       rider(parts, 0, 0, front, skin)
-      rider(parts, -0.64, 0.06, back, skin)
+      if (v.pillion || !v.stops) rider(parts, -0.64, 0.06, back, skin)
     } else rider(parts, seats[v.model], 0, front, skin, v.model === 'sport' ? -0.34 : undefined)
   }
   if (v.model !== 'flowers') pool(3.4, 0.12, 5.4, 1, 2.2, 0xffe6a8)

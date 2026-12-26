@@ -1,3 +1,4 @@
+import { taxiStops } from './taxis.js'
 import { boundary, rng } from './map.js'
 import { green, phaseTime } from './network.js'
 import { cellAt, swept } from './occupancy.js'
@@ -437,6 +438,9 @@ export class Walkers {
         }
     for (const box of metro?.footprints() ?? []) ground.sweep(box, RAIL)
     Object.assign(this, network(roads, edges, buildings, ground, metro))
+    sim.taxiStops = this.doors.length
+      ? taxiStops(this.doors, sim.side, (x, z) => ground.at(x, z, RAIL))
+      : null
     this.places = new Map()
     for (const door of this.doors) {
       // Prefer places close to the pin, where people can be seen.

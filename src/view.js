@@ -659,14 +659,14 @@ export class View {
     if (this.region) this.update()
   }
 
-  followTruck(run) {
+  follow(run) {
     this.following = { run, previous: this.cam }
     // Keep a steady heading through turns. Zoom and orbit remain adjustable.
     this.cam = { ...this.cam, zoom: 4, pitch: 1.22 }
     this.dirty = true
   }
 
-  trackTruck({ x, z }) {
+  trackVehicle({ x, z }) {
     if (this.focus.x === x && this.focus.z === z && !this.dirty) return
     this.cam.x = x - this.region.x
     this.cam.z = z - this.region.z
@@ -850,7 +850,9 @@ export class View {
       if (position.y < -1 || !beginModel(position, 15)) continue
       const flash = (sim.time * 1.4 + (v.style % 100) / 100) % 1 < 0.55
       vehicle(parts, v, this.look.clothing, flash ? sim.signalSide(v) : 0, flash)
-      if (v.stops) {
+      const passenger = v.stops?.[0]?.person
+      if (passenger && beginModel(passenger, 4)) pedestrian(parts, passenger, this.look.clothing)
+      if (v.model === 'garbage') {
         const worker = collector(v, position)
         if (worker && beginModel(worker, 4)) sanitationWorker(parts, worker)
       }

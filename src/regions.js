@@ -50,7 +50,7 @@ const world = {
   tuktuks: 0,
   pillions: 0.08,
   fullHelmets: 0.7,
-  cars: { sedan: 30, suv: 28, hatch: 18, mpv: 8, pickup: 8, taxi: 8 },
+  cars: { truck: 5, sedan: 30, suv: 28, hatch: 18, mpv: 8, pickup: 8, taxi: 8 },
   frames: { scooter: 35, sport: 22, retro: 15, wave: 8, cub: 8, delivery: 7, ebike: 5 },
 }
 const mixes = new Map([
@@ -65,7 +65,7 @@ const mixes = new Map([
       tuktuks: 0,
       pillions: 0.22,
       fullHelmets: 0.08,
-      cars: { sedan: 22, suv: 22, mini: 18, hatch: 14, mpv: 12, taxi: 9, pickup: 3 },
+      cars: { truck: 6, sedan: 22, suv: 22, mini: 18, hatch: 14, mpv: 12, taxi: 9, pickup: 3 },
       frames: {
         wave: 30,
         scooter: 30,
@@ -89,7 +89,7 @@ const mixes = new Map([
       tuktuks: 0.08,
       pillions: 0.18,
       fullHelmets: 0.4,
-      cars: { sedan: 26, pickup: 26, suv: 16, taxi: 14, hatch: 12, mpv: 6 },
+      cars: { truck: 5, sedan: 26, pickup: 26, suv: 16, taxi: 14, hatch: 12, mpv: 6 },
       frames: { wave: 34, scooter: 34, delivery: 11, biketaxi: 6, sport: 8, cub: 5, retro: 3 },
     },
   ],

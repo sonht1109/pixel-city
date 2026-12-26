@@ -31,6 +31,11 @@ export class Bubbles {
       if (at.visible) lines.push({ owner: party, type: 'talk', text: line.text, at })
     }
     for (const v of sim.cars) {
+      const passenger = v.stops?.[0]?.person
+      if (passenger?.text) {
+        const at = view.project(passenger, 2.7)
+        if (at.visible) lines.push({ owner: passenger, type: 'talk', text: passenger.text, at })
+      }
       if (!(sim.time - v.honk < honkTime)) continue
       const at = view.project(sim.position(v), v.kind === BUS ? 4 : 2.8)
       if (at.visible) lines.push({ owner: v, type: 'honk', ...honkLine(v), at })

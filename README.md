@@ -69,11 +69,11 @@
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
-- [ ] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
+- [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight. A worker gets out to empty curbside bins and loads the bags into the truck.
-- [ ] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
-- [ ] Add motorbike races after 2 AM local time. Racers ride without helmets, run red lights and honk frequently throughout the race. They weave between lanes and sometimes ride against traffic. Police officers on motorcycles sometimes chase them. Show a **View race** button to follow the racers while a race is underway.
-- [ ] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
+- [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
+- [x] Add motorbike races after 2 AM local time. Racers ride without helmets, run red lights and honk frequently throughout the race. They weave between lanes and sometimes ride against traffic. Police officers on motorcycles sometimes chase them. Show a **View race** button to follow the racers while a race is underway.
+- [x] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
 
 ### Later ideas
 
@@ -127,7 +127,7 @@ Ground colors are estimates. For mapped areas, Pixel City uses `surface` and `la
 
 For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.
 
-Pixel City checks the full width of each tree trunk against water, including shorelines in adjacent tiles. This applies to mapped trees and trees generated in parks, woods and along roads. Trees can grow on dry islands and branches can overhang the bank.
+Mapped trees, street trees and park trees vary between rounded crowns, broad canopies, slender palms and tiered evergreens. Pixel City checks the full width of each tree trunk against water, including shorelines in adjacent tiles. This applies to mapped trees and trees generated in parks, woods and along roads. Trees can grow on dry islands and branches can overhang the bank.
 
 For coasts, Pixel City fills the sea on the right of each `natural=coastline` way in node order. It uses nearby shoreline segments to identify fully offshore tiles. If a request returns no coastline at all, Pixel City cannot distinguish open sea from unmapped land.
 
@@ -154,6 +154,18 @@ On a weekend, most people go out to eat and shop, and few go to the office or to
 Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. A honk shows a [joke or a small pixel drawing](src/honks.js), or both. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
+
+### Taxi rides and emergency calls
+
+Car taxis and local motorbike taxis take [bookings](src/taxis.js) along routes with two reachable entrances. Buildings at least 20 metres tall get extra weight. A passenger walks to the curb, greets the driver and boards. The taxi roof light goes out or the passenger rides on the back of the bike. At the next stop the passenger says goodbye and walks inside. If the curb stays blocked, the taxi skips the stop.
+
+Compact box trucks share car lanes. Occasionally an ambulance or police car sets off with flashing lights. Emergency vehicles can exceed the speed limit and pass red lights when their path through the junction is clear. They still wait for other vehicles, pedestrians and trains.
+
+### Night races
+
+Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time where a pack fits on a through route. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the last racer leaves.
+
+Racers honk every few seconds, run red lights and weave on straight roads. They can ride against traffic when there is room to get back into their lane. A police motorcycle sometimes joins the chase. The speech bubble and horn sound settings also apply to races.
 
 ### Midnight trash collection
 
@@ -189,7 +201,7 @@ The **Classic**, **Blossom**, **Neon** and **Retro paper** themes set the scene 
 
 The [street models](docs/traffic.png) include animated pedestrians, helmeted riders, taxis, buses and three-lens signals. The image shows an earlier set of models. [Outfits](src/wardrobe.js) combine separate tops, bottoms, hair and hats for women and men. The [traffic mix](src/regions.js) depends on the country: Vietnam has mostly motorbikes, cyclos and small electric cars, and Thailand has more pickups and tuk-tuks. Other countries share one mix. Taxis, buses, couriers and bike taxis use the [colors of local operators](src/brands.js), without logos or names. Skin tones use [adjustable artistic presets](src/regions.js) for regions worldwide. These weights are illustrative. The app looks up the pin locally, uses the most specific matching preset and gives all four shades equal weight for unknown locations. Presets leave walking routes and speeds unchanged.
 
-Cars can use all lanes on major roads and prefer the two leftmost lanes on smaller streets. Mapped turn arrows take precedence. Vehicles pick the clearer entry and can signal and merge into an open gap on a straight stretch. Even a stopped driver can merge when space opens up. Drivers reserve the whole lane change before moving across. Bikes can ride abreast in a wide single lane or filter between wide through lanes at reduced speed. Cars and motorbikes can cruise up to 25% faster off peak, within vehicle limits and mapped speed limits or road-class estimates. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
+Cars can use all lanes on major roads and prefer the two leftmost lanes on smaller streets. Mapped turn arrows take precedence. Vehicles pick the clearer entry and can signal and merge into an open gap on a straight stretch. Even a stopped driver can merge when space opens up. Drivers reserve the whole lane change before moving across. Bikes can ride abreast in a wide single lane or filter between wide through lanes at reduced speed. Regular cars and motorbikes can cruise up to 25% faster off peak, within vehicle limits and mapped speed limits or road-class estimates. The routing graph applies access and one-way tags plus standard via-node and via-way restrictions.
 
 A vehicle reserves the space its body sweeps as it turns. It waits for room on the far side before entering a junction. On a major road, queues can extend past an unsignaled side street or median opening when no simulated route uses that branch. Before extending a reservation, the simulation checks whose remaining routes would cross the proposed stopping position. If stopping there would create a circular wait, the vehicle waits farther back. A turn signal blinks from 30 metres before a left or right turn until the vehicle leaves the junction. Nearby signal heads share a two-phase clock. At unsignalized conflicts, major approaches have priority, with longer waits increasing priority. Buses are about 10 metres long. They use only routes where every street is a major road. As stopped queues fill the network, the simulation reduces arrivals. Trips start and finish beyond the visible area. At low zoom, the camera limits panning to keep those endpoints off screen.
 

@@ -8,6 +8,7 @@ import {
   SRGBColorSpace,
 } from 'three'
 import { insideRing as inside, levelHeight, rng } from './map.js'
+import { shade } from './palette.js'
 import { waterGround } from './ground.js'
 import {
   addedNameTag,
@@ -342,10 +343,36 @@ function box(boxes, x, y, z, w, h, d, color, angle = 0) {
 }
 function treeStyle(r) {
   const scale = 0.64 + r() * 0.65
-  return { scale, color: pick(r, greens), radius: 0.4 * Math.SQRT2 * scale }
+  const color = pick(r, greens)
+  const shape = pick(r, ['round', 'round', 'broad', 'palm', 'fir'])
+  const trunk = (shape === 'palm' ? 0.48 : 0.8) * scale
+  return { scale, color, shape, trunk, radius: trunk / Math.SQRT2 }
 }
-function tree(boxes, x, z, { scale: s, color: c }) {
-  box(boxes, x, 0, z, 0.8 * s, 3.6 * s, 0.8 * s, 0x9c7355)
+
+// Keep four boxes per tree, including the trunk, even in dense woodland.
+function tree(boxes, x, z, { scale: s, color: c, shape, trunk }) {
+  const height = shape === 'palm' ? 7 : shape === 'broad' ? 4 : 3.6
+  box(boxes, x, 0, z, trunk, height * s, trunk, 0x9c7355)
+  const crown = (y, w, h, d, color, angle = 0) =>
+    box(boxes, x, y * s, z, w * s, h * s, d * s, color, angle)
+  if (shape === 'palm') {
+    crown(6.4, 6.2, 0.7, 1.35, shade(c, 0.85), Math.PI / 4)
+    crown(6.5, 1.35, 0.75, 6.2, c, Math.PI / 4)
+    crown(7.2, 2, 0.9, 2, shade(c, 1.12))
+    return
+  }
+  if (shape === 'fir') {
+    crown(1.7, 4.1, 2.2, 4.1, 0x247957)
+    crown(3.9, 3.1, 2.1, 3.1, 0x339968)
+    crown(6, 1.8, 2.1, 1.8, 0x50b879)
+    return
+  }
+  if (shape === 'broad') {
+    crown(3.2, 7.4, 2.1, 4.8, shade(c, 0.88))
+    crown(3.5, 5, 2.2, 6.7, c)
+    crown(5.7, 4.4, 1.1, 4.2, shade(c, 1.1))
+    return
+  }
   box(boxes, x, 2.2 * s, z, 4.6 * s, 3.7 * s, 4.3 * s, c)
   box(boxes, x - 0.3 * s, 5.9 * s, z, 3.3 * s, 1.3 * s, 3.2 * s, c)
   box(boxes, x + 1.8 * s, 2.9 * s, z + 0.6 * s, 2.1 * s, 2.3 * s, 2.6 * s, c)

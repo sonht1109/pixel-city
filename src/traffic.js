@@ -3,11 +3,14 @@ import { routes, green } from './network.js'
 import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
+import { startRace, weave } from './race.js'
+import { exchange, taxiTrip } from './taxis.js'
 import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
 export { graph, green, routes } from './network.js'
 
+const speedLimit = (limit, fast) => (fast && limit > 5 ? limit * 1.65 : limit)
 const busShare = 0.16
 const fleets = { taxi: 'taxis', delivery: 'couriers', biketaxi: 'bikeTaxis' }
 
@@ -72,6 +75,7 @@ export class Traffic {
     this.random = rng(seed)
     // Looks have their own sequence, so new styles do not change the flow of trips.
     this.looks = rng(seed ^ 0x5bd1e995)
+    this.events = rng(seed ^ 0x86f3204b)
     this.moods = rng(seed ^ 0x2f6b1a7d)
     this.mix = mixFor(regionCodes)
     this.skinWeights = skinWeightsFor(regionCodes)
@@ -88,6 +92,10 @@ export class Traffic {
   // Empty the streets, but keep the routes and the signal clock.
   reset() {
     this.collection = null
+    this.race = null
+    this.nextRace = 0
+    this.nextFare = [0, 0]
+    this.nextCall = this.time + 60 + this.events() * 120
     for (const bin of this.bins) bin.empty = false
     this.cars = []
     this.space = new Occupancy()
@@ -150,12 +158,15 @@ export class Traffic {
       kind = CYCLO
     if (kind === CAR && looks() < mix.tuktuks) kind = TUKTUK
     const { half, speed, spread } = kinds[kind]
-    const model =
+    let model =
       kind === CAR
         ? weighted(mix.cars, looks())
         : kind === BIKE
           ? weighted(mix.frames, looks())
           : null
+    // Dispatch the next available car. A full entry leaves the call pending.
+    const emergency = !progress && kind === CAR && this.time >= this.nextCall
+    if (emergency) model = this.events() < 0.5 ? 'ambulance' : 'police'
     const fleet = kind === BUS ? 'buses' : fleets[model]
     let track = this.track(route, kind)
     let other = this.track(route, kind, true)
@@ -166,11 +177,12 @@ export class Traffic {
     )
       [track, other] = [other, track]
     const cruise = speed + this.random() * spread
-    return this.enter(
+    const v = this.enter(
       {
         path,
         track,
         other,
+        emergency,
         cruise,
         max: slowModels[model] ?? (kind === CAR || kind === BIKE ? cruise * 1.25 : cruise),
         kind,
@@ -185,6 +197,38 @@ export class Traffic {
       },
       progress,
     )
+    if (!v) return
+    if (emergency) {
+      this.nextCall = this.time + 90 + this.events() * 150
+      v.cruise = v.max = model === 'ambulance' ? 24 : 18
+    }
+    // Local taxi fleets can be sparse. Assign the next suitable trip to
+    // each fleet when there has been no new booking for a minute.
+    const taxi = kind === CAR ? 'taxi' : kind === BIKE ? 'biketaxi' : null
+    if (
+      this.taxiStops &&
+      taxi &&
+      mix.brands[fleets[taxi]] &&
+      !emergency &&
+      (model === taxi || (!fleet && this.time >= this.nextFare[kind]))
+    ) {
+      v.stops = taxiTrip(this.taxiStops(track, path), track.points[v.until].d, this.events)
+      if (v.stops) {
+        this.nextFare[kind] = this.time + 60
+        v.checkLane = Infinity
+        v.model = taxi
+        v.brand ??= pickBrand(mix.brands[fleets[taxi]], looks())
+        v.pillion = false
+      }
+    }
+    if (v.model === 'truck') v.max = 11
+    return v
+  }
+
+  raceNight(hour) {
+    if (!(hour >= 2 && hour < 6) || this.race || this.time < this.nextRace) return
+    this.race = startRace(this)
+    this.nextRace = this.time + (this.race ? 180 + this.events() * 180 : 60)
   }
 
   // The hour picker starts an already populated street. Put the truck
@@ -237,7 +281,7 @@ export class Traffic {
       v.s = v.d - starts[v.index]
     }
     const entry = track.points[v.point]
-    if (entry.gate && !this.clear(entry.gate)) return
+    if (entry.gate && !this.clear(entry.gate, v)) return
     v.until = entry.end
     if (this.space.reserve(v, v.point, v.until)) return
     this.cars.push(v)
@@ -245,8 +289,8 @@ export class Traffic {
   }
 
   // Check the signal, and leave time to clear the tracks before the next train.
-  clear({ signal, rails, before, after }) {
-    if (signal && !green(signal, this.time)) return false
+  clear({ signal, rails, before, after }, v) {
+    if (signal && !v.emergency && !v.racer && !green(signal, this.time)) return false
     return !rails.some((rail) => closed(rail, this.time, 3 + (after - before) / 3.5))
   }
 
@@ -267,7 +311,7 @@ export class Traffic {
     if (v.blocker && v.versionSeen === v.blocker.version) return false
     v.blocker = null
     if (p.gate) {
-      if (!this.clear(p.gate)) return false
+      if (!this.clear(p.gate, v)) return false
       if (p.gate.stop && v.wait < 0.75) return false
     }
     const blocker = this.space.reserve(v, v.until, p.end)
@@ -311,7 +355,10 @@ export class Traffic {
   advance(v, dt) {
     const { points, total, starts } = v.track
     const stop = v.stops?.[0]
-    if (stop && v.d === stop.d) return collect(this.space, v, stop, dt)
+    if (stop && v.d === stop.d) {
+      const serve = stop.bin ? collect : exchange
+      return serve(this.space, v, stop, dt)
+    }
     const last = points.length - 1
     const initialGate = points[v.until].gate
     // Reserve the swept body through to a safe stopping place. At a gate this
@@ -331,13 +378,21 @@ export class Traffic {
       if (!this.extend(v)) break
     }
     const room = points[v.until].d - v.d
-    let target = Math.min(v.max, v.cruise * this.pace, points[v.point].limit, v.path[v.index].limit)
+    // Urgent trips exceed posted speeds on open roads, still braking for
+    // tight turns, barriers, other road users and the end of their claims.
+    const fast = v.emergency || v.racer
+    let target = Math.min(
+      v.max,
+      v.cruise * this.pace,
+      speedLimit(points[v.point].limit, fast),
+      speedLimit(v.path[v.index].limit, fast),
+    )
     if (v.until < last) target = Math.min(target, Math.sqrt(9 * Math.max(0, room)))
     for (let i = v.point + 1; i < v.until; i++) {
       const p = points[i]
       if (p.d - v.d > lookahead) break
-      if (p.limit < target)
-        target = Math.min(target, Math.sqrt(p.limit * p.limit + 9 * (p.d - v.d)))
+      const limit = speedLimit(p.limit, fast)
+      if (limit < target) target = Math.min(target, Math.sqrt(limit ** 2 + 9 * (p.d - v.d)))
     }
     v.speed = Math.min(target, v.speed + dt * kinds[v.kind].accel)
     v.d = Math.min(points[v.until].d, v.d + dt * v.speed)
@@ -372,6 +427,13 @@ export class Traffic {
   // Drivers lose patience in the middle or at the end of a jam. The front of a
   // queue and everybody close to a traffic light wait quietly.
   vent(v, dt) {
+    if (v.racer) {
+      if (this.time >= v.nextHonk) {
+        v.honk = this.time
+        v.nextHonk = this.time + 2 + this.events() * 3
+      }
+      return
+    }
     if (v.wait < patience || v.kind === CYCLO || this.time - v.honk < honkGap) return
     if (this.moods() >= dt * honkRate) return
     if (deepInQueue(v) && !nearLight(v)) v.honk = this.time
@@ -396,6 +458,10 @@ export class Traffic {
     this.queued = 0
     for (const v of this.cars) {
       if (v.wait > 0.5) this.queued++
+      if (v.racer && v.speed > 4 && !(v.nextWeave > this.time)) {
+        v.nextWeave = this.time + 0.2
+        weave(this, v)
+      }
       // A stopped driver can use a new opening when the blocker moves.
       const opening = v.wait > 1 && v.blocker && v.blocker.version !== v.versionSeen
       if ((v.speed > 1 || opening) && !(v.checkLane > this.time)) {
@@ -405,7 +471,7 @@ export class Traffic {
       const gate = v.track.points[v.until].gate
       if (gate) {
         // Major approaches go first. Age a waiting request to avoid starvation.
-        v.priority = gate.priority + v.wait
+        v.priority = gate.priority + v.wait + (v.emergency ? 10 : 0)
         gates.push(v)
       } else this.advance(v, dt)
     }
@@ -413,6 +479,10 @@ export class Traffic {
     for (const v of gates) this.advance(v, dt)
     for (const v of this.cars) this.vent(v, dt)
     this.cars = this.cars.filter((v) => v.index < v.path.length)
+    if (this.race) {
+      this.race.riders = this.race.riders.filter((v) => v.index < v.path.length)
+      if (!this.race.riders.some((v) => v.racer)) this.race = null
+    }
   }
 
   position(v) {

@@ -243,7 +243,10 @@ export function dress({ style, mix = mixFor(), role }, { tier, rain, sunny }) {
 
 // Clothes for the rider and for one passenger. Everyone on two wheels wears a
 // raincoat in rain. Bike taxis lend the passenger a helmet, and a coat in rain.
-export function ride({ style, mix = mixFor(), model, brand }, { tier, rain, sunny }) {
+export function ride(
+  { style, mix = mixFor(), model, brand, racer, emergency },
+  { tier, rain, sunny },
+) {
   const vietnamese = mix.wardrobe === 'vietnam'
   const seat = (offset) => {
     const { sex, hair, hairColor } = body(style + offset)
@@ -285,6 +288,21 @@ export function ride({ style, mix = mixFor(), model, brand }, { tier, rain, sunn
     Object.assign(rider, uniform, { skirt: undefined, hood: false })
     Object.assign(passenger, rain ? uniform : { hatColor: brand.color })
   }
+  if (racer)
+    Object.assign(rider, {
+      helmet: 'bare',
+      hatColor: rider.hairColor,
+      hood: false,
+      mask: undefined,
+    })
+  if (emergency)
+    Object.assign(rider, {
+      helmet: 'full',
+      hatColor: cream,
+      top: 0x184184,
+      legs: ink,
+      skirt: undefined,
+    })
   return [rider, passenger]
 }
 

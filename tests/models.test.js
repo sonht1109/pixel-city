@@ -78,7 +78,11 @@ test('all vehicle variants fit the footprint reserved by traffic', () => {
     }
     for (const mix of mixes) {
       const models =
-        kind === CAR ? { ...mix.cars, garbage: 1 } : kind === BIKE ? mix.frames : { none: 1 }
+        kind === CAR
+          ? { ...mix.cars, garbage: 1, ambulance: 1, police: 1 }
+          : kind === BIKE
+            ? mix.frames
+            : { none: 1 }
       const { taxis: taxi, couriers: delivery, bikeTaxis: biketaxi } = mix.brands
       const fleets = { taxi, delivery, biketaxi }
       for (const model of Object.keys(models))
@@ -88,9 +92,24 @@ test('all vehicle variants fit the footprint reserved by traffic', () => {
               for (let i = 0; i < 20; i++) {
                 boxes = 0
                 const style = i * 104729
+                const emergency =
+                  ['ambulance', 'police'].includes(model) || (model === 'sport' && i % 3 === 0)
+                const racer = model === 'sport' && i % 3 === 1
                 vehicle(
                   parts,
-                  { kind, model, brand, mix, style, pillion, skin: i % 4, color: i % 8, speed: 5 },
+                  {
+                    kind,
+                    model,
+                    brand,
+                    mix,
+                    style,
+                    pillion,
+                    emergency,
+                    racer,
+                    skin: i % 4,
+                    color: i % 8,
+                    speed: 5,
+                  },
                   clothing,
                   (i % 3) - 1,
                 )

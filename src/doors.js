@@ -43,7 +43,7 @@ export function attachDoors(nodes, buildings, ground) {
   }
 
   const doors = []
-  for (const { path, uses, size } of buildings) {
+  for (const { path, uses, size, h } of buildings) {
     if (!uses?.length) continue
     const spots = []
     path.forEach((p, i) => {
@@ -81,7 +81,7 @@ export function attachDoors(nodes, buildings, ground) {
     const spot = spots.slice(0, 12).find((s) => clear(ground, s.wall, s.foot, s.length))
     if (!spot) continue
     const { line, t, wall, foot, inside } = spot
-    const door = { uses, size, inside, wall, footprint: path }
+    const door = { uses, size, h, inside, wall, footprint: path }
     line.stops.push({ t, foot, door })
     doors.push(door)
   }

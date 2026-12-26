@@ -40,6 +40,7 @@ const mirrors = (box, x, y, c, side) => {
 }
 
 export const cars = {
+  truck: boxTruck,
   sedan(p, c, brake, top = c) {
     const { box, wheel, cabin, shadow } = p
     shadow(4.7, 2.3)
@@ -153,12 +154,61 @@ export const cars = {
 }
 
 // The country's brand gives the body and colors of a taxi.
-export function taxi(p, { body, color, top, belt, checks }, brake) {
+export function taxi(p, { body, color, top, belt, checks }, brake, occupied) {
   cars[body](p, color, brake, top)
   const { box, lamp } = p
   if (checks) for (const i of sides) box(-0.3 + i * 0.45, 0.86, 0.26, 0.18, 2.04, ink)
   if (belt) box(0, 0.84, 1.5, 0.2, 2.06, belt)
   const [x, y] = { sedan: [-0.28, 1.72], hatch: [-0.4, 1.92], mpv: [-0.44, 2.22] }[body]
   box(x, y, 0.34, 0.12, 0.8, ink)
-  lamp(x, y + 0.12, 0.26, 0.16, 0.7, 0xfff1ae)
+  if (!occupied) lamp(x, y + 0.12, 0.26, 0.16, 0.7, 0xfff1ae)
+}
+
+// Compact cab-over truck. Keep the cargo body inside the standard car envelope.
+function boxTruck(p, c, brake, rescue = false) {
+  const { box, wheel, shadow } = p
+  shadow(4.7, 2.4)
+  box(0, 0.58, 4.46, 0.54, 2.04, ink)
+  for (const s of sides) axle(wheel, s * 1.42, 1.02, 2.22)
+  box(1.46, 1.08, 1.56, 0.76, 2.04, c)
+  box(1.46, 1.8, 1.5, 0.7, 1.98, glass)
+  box(0.84, 1.8, 0.28, 0.72, 2, c)
+  box(1.46, 2.24, 1.58, 0.22, 2.06, c)
+  box(2.23, 1.06, 0.08, 0.3, 0.88, ink)
+  mirrors(box, 1.98, 1.63, ink, 1.02)
+  box(-0.83, 1.83, 2.82, 2.12, 2.16, cream)
+  box(-2.25, 1.88, 0.04, 1.94, 0.06, silver)
+  box(-0.83, 1.04, 2.86, 0.24, 2.18, rescue ? 0xe3313d : c)
+  if (rescue) {
+    for (const [l, h] of [
+      [1.06, 0.32],
+      [0.32, 1.06],
+    ]) {
+      box(-0.83, 2, l, h, 2.2, 0xe3313d)
+      box(-0.83, 2.91, l, 0.06, h, 0xe3313d)
+    }
+  } else {
+    for (const x of [-2.18, -1.52, -0.86, -0.2, 0.46]) box(x, 2, 0.06, 1.62, 2.18, silver)
+  }
+  lights(p, brake, 2.24, 2.24, 0.88, 1.02)
+}
+
+export function lightBar({ box, lamp, pool }, x, y, flash, width = 1.5) {
+  box(x, y, 0.36, 0.15, width, ink)
+  const side = flash ? 1 : -1
+  const color = flash ? 0x258aff : 0xff2438
+  lamp(x, y + 0.17, 0.32, 0.24, width / 2, color, (side * width) / 4)
+  pool(x, 0.14, 6, 1, 5, color, side)
+}
+
+export function responseCar(p, model, brake, flash) {
+  if (model === 'ambulance') {
+    boxTruck(p, cream, brake, true)
+    lightBar(p, 1.28, 2.42, flash)
+  } else {
+    cars.sedan(p, 0x184184, brake, cream)
+    p.box(-0.28, 0.82, 2.1, 0.36, 2.04, cream)
+    p.box(-0.3, 0.86, 0.42, 0.32, 2.06, 0xffb42c)
+    lightBar(p, -0.28, 1.73, flash)
+  }
 }

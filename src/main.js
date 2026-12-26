@@ -16,6 +16,7 @@ import {
   RotateCw,
   Trash2,
   Truck,
+  Flag,
   Copy,
   Clock,
   Pencil,
@@ -76,6 +77,7 @@ const icons = () =>
       RotateCw,
       Trash2,
       Truck,
+      Flag,
       Copy,
       Clock,
       Pencil,
@@ -368,7 +370,7 @@ function showLocation() {
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = metro = null
-  $('pickup').hidden = true
+  $('pickup').hidden = $('race').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -480,6 +482,8 @@ function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
   if (now.hour === 0) simulation.midnight(true)
+  simulation.raceNight(now.hour)
+  syncFollow()
   view.traffic(simulation, walkers, metro)
   view.dirty = true
   Object.assign(stats, {
@@ -555,34 +559,48 @@ function loadFailed(message) {
 }
 worker.onerror = () => loadFailed('Map generation failed. Please try again.')
 
-const pickup = $('pickup')
-pickup.onclick = () => {
-  if (view.following) view.stopFollowing()
-  else if (simulation?.collection) view.followTruck(simulation.collection)
+function followButton(id, label, current) {
+  const button = $(id)
+  button.onclick = () => {
+    if (view.following) view.stopFollowing()
+    else if (current()) view.follow(current())
+  }
+  return () => {
+    const run = current()
+    if (button.hidden !== !run) button.hidden = !run
+    const active = !!run && view.following?.run === run
+    if (button.getAttribute('aria-pressed') !== String(active)) {
+      button.setAttribute('aria-pressed', String(active))
+      button.querySelector('span').textContent = active ? 'Stop following' : label
+    }
+  }
 }
+const syncPickup = followButton('pickup', 'Follow trash truck', () => simulation?.collection)
+const syncRace = followButton('race', 'View race', () => simulation?.race)
 
-function syncTruck() {
-  const run = simulation.collection
-  stats.pickups = run?.stops.length ?? 0
+function syncFollow() {
+  const { collection, race } = simulation
+  stats.pickups = collection?.stops.length ?? 0
   if (view.following) {
-    if (view.following.run !== run) view.stopFollowing()
-    else if (run.truck) view.trackTruck(simulation.position(run.truck))
+    const { run } = view.following
+    if (run !== collection && run !== race) view.stopFollowing()
+    else {
+      const target = run.truck ?? run.riders?.[0]
+      if (target) view.trackVehicle(simulation.position(target))
+    }
   }
-  if (pickup.hidden !== !run) pickup.hidden = !run
-  const active = !!view.following
-  if (pickup.getAttribute('aria-pressed') !== String(active)) {
-    pickup.setAttribute('aria-pressed', String(active))
-    pickup.querySelector('span').textContent = active ? 'Stop following' : 'Follow trash truck'
-  }
+  syncPickup()
+  syncRace()
 }
 
 let last = 0
-function frame(now) {
+function frame(timestamp) {
   requestAnimationFrame(frame)
-  let elapsed = Math.min(0.25, (now - last) / 1000)
-  last = now
+  let elapsed = Math.min(0.25, (timestamp - last) / 1000)
+  last = timestamp
   const running = simulation && !paused
   if (running) {
+    simulation.raceNight(now.hour)
     while (elapsed > 0) {
       const dt = Math.min(0.05, elapsed)
       advance(dt)
@@ -592,7 +610,7 @@ function frame(now) {
   // Camera moves change which models are visible even while paused.
   if (view.dirty || running) {
     if (simulation) {
-      syncTruck()
+      syncFollow()
       view.traffic(simulation, walkers, metro)
       bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)

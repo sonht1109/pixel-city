@@ -443,6 +443,7 @@ nav {
   padding: 16px 22px 16px 18px;
   border-radius: 18px;
 }
+#race,
 #pickup {
   position: absolute;
   bottom: calc(100% + 14px);
@@ -452,6 +453,7 @@ nav {
   font-size: 14px;
   white-space: nowrap;
 }
+#race svg,
 #pickup svg {
   width: 20px;
   height: 20px;
