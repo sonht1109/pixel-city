@@ -13,7 +13,8 @@ const columns = Math.ceil((2 * extent) / cell)
 // Half a body, the sideways drift and the rounding to a grid cell.
 const clearance = 0.72
 const SHARED = 1,
-  CLOSED = 2
+  CLOSED = 2,
+  RAIL = 4
 
 // Marks where vehicles sweep, and where buildings and highways stand.
 export class Ground {
@@ -67,12 +68,12 @@ export class Ground {
   }
 
   // 0 is safe to stand on, 1 is shared with vehicles, 2 is closed.
-  at(x, z) {
+  at(x, z, mask = SHARED | RAIL) {
     const i = Math.floor((x - this.x) / cell),
       j = Math.floor((z - this.z) / cell)
     if (i < 0 || j < 0 || i >= columns || j >= columns) return 2
     const bits = this.cells[j * columns + i]
-    return bits & CLOSED ? 2 : bits
+    return bits & CLOSED ? 2 : Number(!!(bits & mask))
   }
 }
 
@@ -332,6 +333,10 @@ function network(roads, edges, buildings, ground, metro) {
       // Skip a detour through traffic that ends near its start.
       if (Math.hypot(to.x - n.x, to.z - n.z) < length * 0.6) continue
       const track = measure(points)
+      const samples = everyMetre(track)
+      const rail = metro?.over(samples)
+      const road = !rail || samples.some(({ x, z }) => ground.at(x, z, SHARED) === 1)
+      const signal = road && signalFor(track, signals)
       const id = Math.min(n.id, to.id) + '/' + Math.max(n.id, to.id)
       if (!gates.has(id)) gates.set(id, { join: 0, next: 0 })
       n.links.push({
@@ -340,8 +345,9 @@ function network(roads, edges, buildings, ground, metro) {
         length: track.at(-1).d,
         points: track,
         rects: footprints(track),
-        signal: signalFor(track, signals),
-        rail: metro?.over(everyMetre(track)),
+        road,
+        signal,
+        rail,
         gate: gates.get(id),
       })
     }
@@ -408,22 +414,28 @@ export class Walkers {
     const ground = new Ground(cx, cz)
     for (const b of buildings) ground.build(b.path)
     for (const { a, b, width, length, ...r } of roads) {
-      if (!r.highway || !low(r)) continue
+      if (!r.modes || !low(r)) continue
       const c = (b.x - a.x) / length,
         s = (b.z - a.z) / length
       const box = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, c, s, h: length / 2, w: width / 2 + 2 }
-      ground.sweep(box, CLOSED)
+      if (r.highway) ground.sweep(box, CLOSED)
+      // Keep even streets without a through route separate from pavement.
+      else ground.sweep({ ...box, w: width / 2 - clearance })
     }
+    const covered = new Set()
     for (const route of sim.paths)
-      for (const kind of (route.kinds ??= routeKinds(route))) {
-        const { points } = sim.track(route, kind)
-        for (let i = 0; i < points.length - 1; i++) {
-          const rect = (points[i].rect ??= swept(points[i], points[i + 1], kind))
-          // Only approaching grade puts a bridge or tunnel in conflict with walkers.
-          if (rect.y < 2.2 && rect.top > -2.2) ground.sweep(rect)
+      for (const kind of (route.kinds ??= routeKinds(route)))
+        for (const alternate of [false, true]) {
+          const { points } = sim.track(route, kind, alternate)
+          if (covered.has(points)) continue
+          covered.add(points)
+          for (let i = 0; i < points.length - 1; i++) {
+            const rect = (points[i].rect ??= swept(points[i], points[i + 1], kind))
+            // Only approaching grade puts a bridge or tunnel in conflict with walkers.
+            if (rect.y < 2.2 && rect.top > -2.2) ground.sweep(rect)
+          }
         }
-      }
-    for (const box of metro?.footprints() ?? []) ground.sweep(box)
+    for (const box of metro?.footprints() ?? []) ground.sweep(box, RAIL)
     Object.assign(this, network(roads, edges, buildings, ground, metro))
     this.places = new Map()
     for (const door of this.doors) {
@@ -447,7 +459,8 @@ export class Walkers {
     this.parties = []
     this.people = []
     this.due = 0
-    for (const { gate } of this.links) if (gate) gate.join = gate.next = 0
+    this.requests = new Map()
+    for (const { gate } of this.links) if (gate) gate.join = gate.next = gate.retry = -Infinity
     const target = this.target()
     for (let tries = 0; this.people.length < target && tries < 3 * maxPeople; tries++)
       this.start(this.random())
@@ -594,27 +607,51 @@ export class Walkers {
     party.link = best
   }
 
-  // Start only on red for vehicles and without a train near, with time to reach the far side.
+  // Both curbs share a window for joining the same group, then a vehicle turn.
   enter(party) {
-    const { signal, rail, gate, rects, length } = party.link
+    const { signal, rail, road, gate, rects, length } = party.link
     const { time } = this.sim
-    const needed = (length + (party.members.length - 1) * gap) / (party.speed * 1.35)
+    const joining = time <= gate.join
+    if (!joining && time < gate.next) return false
+    // After the leader reaches the curb the last member walks at normal pace.
+    const tail = (party.members.length - 1) * gap
+    const needed = (length / 1.35 + tail + 0.4) / party.speed
     if (signal) {
       const left = phaseTime - ((time + signal.signal.offset) % phaseTime)
-      if (green(signal, time) || left < Math.min(needed, 9)) return false
+      if (green(signal, time) || left < needed) return false
+      if (!this.sim.stoppedAt(signal)) return false
+    } else if (road && !joining) {
+      // Gather briefly and yield to approaching traffic. After eight seconds
+      // take the first safe opening, even if another vehicle is on its way.
+      if (party.wait < 1.5) return false
+      if (party.wait < 8 && this.sim.space.approaching(rects, Math.min(5, needed))) return false
     }
     if (rail && closed(rail, time, needed + 2)) return false
-    // Cross in groups, then leave a gap so that vehicles get their turn.
-    if (time > gate.join && time < gate.next) return false
-    if (!this.sim.space.cross(party, rects)) return false
-    if (time >= gate.next) {
-      gate.join = time + 2.5
-      gate.next = time + needed + 10
+    if (!this.sim.space.cross(party, rects)) {
+      if (road && !signal && !joining && party.wait >= 8 && time >= gate.retry) {
+        const request = this.sim.space.requestGap(rects)
+        this.requests.set(gate, { request, until: time + 3 })
+        gate.retry = time + 8
+      }
+      return false
     }
+    this.releaseRequest(gate)
+    if (!joining) gate.join = time + 3
+    gate.next = Math.max(gate.next, time + needed + 5)
     return true
   }
 
+  releaseRequest(gate) {
+    const pending = this.requests.get(gate)
+    if (!pending) return
+    this.sim.space.release(pending.request, Infinity)
+    pending.request.version++
+    this.requests.delete(gate)
+  }
+
   step(dt) {
+    for (const [gate, { until }] of this.requests)
+      if (this.sim.time >= until) this.releaseRequest(gate)
     this.due -= dt
     if (this.due <= 0) {
       this.due = 0.4

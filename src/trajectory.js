@@ -1,6 +1,6 @@
 import { levelHeight } from './map.js'
 import { turn } from './network.js'
-import { BIKE, CAR, kinds } from './vehicles.js'
+import { BIKE, BUS, CAR, kinds } from './vehicles.js'
 
 // Lanes are indexed left to right in the direction of travel.
 export function lanePlan(path, variant, side, kind = CAR) {
@@ -17,14 +17,37 @@ export function lanePlan(path, variant, side, kind = CAR) {
       const arrow = e.arrows?.[j]
       if (!arrow || arrow === 'none' || arrow.includes(direction)) allowed.push(j)
     }
-    let lane = direction === 'left' ? 0 : direction === 'right' ? e.count - 1 : variant % e.count
-    if (allowed.length && !allowed.includes(lane)) lane = allowed[variant % allowed.length]
-    // A bike may filter between queues only where both sides have room.
-    const filter = bike && e.count >= 2 && e.laneWidth >= 3.55 && direction === 'through'
-    const center = filter ? Math.max(1, Math.min(e.count - 1, lane)) : lane + 0.5
+    // Keep cars in the two leftmost lanes of their carriageway. Mapped
+    // arrows take precedence when neither of those lanes serves the turn.
+    const count = bike || kind === BUS ? e.count : Math.min(2, e.count)
+    const preferred = allowed.filter((j) => j < count)
+    const choices = preferred.length ? preferred : allowed
+    const choice = bike ? Math.floor(variant / 2) : variant
+    let lane = direction === 'left' ? 0 : direction === 'right' ? count - 1 : choice % count
+    if (choices.length && !choices.includes(lane))
+      lane = direction === 'right' ? choices.at(-1) : choices[choice % choices.length]
+    // Alternate between the gap and a lane center. Don't straddle a
+    // turn-only lane. Two bikes can also ride abreast in one wide lane.
+    const through = bike && direction === 'through'
+    const divider = Math.max(1, lane)
+    const filter =
+      through &&
+      variant % 2 === 0 &&
+      e.laneWidth >= 3.55 &&
+      allowed.includes(divider - 1) &&
+      allowed.includes(divider)
+    const center = filter ? divider : lane + 0.5
     let offset = (center - e.count / 2) * e.laneWidth
+    if (
+      through &&
+      e.count === 1 &&
+      e.laneWidth >= 3.2 &&
+      e.yA === e.yB &&
+      (!next || e.yB === next.yA)
+    )
+      offset += variant % 2 ? 0.65 : -0.65
     if (!e.one) offset += (side * (e.width - e.count * e.laneWidth)) / 2
-    result[i] = { lane, offset, filter }
+    result[i] = { lane, offset, filter, through: direction === 'through' }
   }
   return result
 }
@@ -34,10 +57,44 @@ function angleDelta(a, b) {
   return Math.atan2(Math.sin(diff), Math.cos(diff))
 }
 
-export function makeTrack(path, variant, side, kind = CAR) {
+// Join two parallel tracks with a smooth lateral movement. The first pose
+// is already reserved, and the last pose matches the destination exactly.
+export function laneChange(track, destination, start, end) {
+  const points = destination.points.slice()
+  const from = track.points
+  const length = from[end].d - from[start].d
+  for (let i = 0; i < start; i++) points[i] = from[i]
+  for (let i = start; i < end; i++) {
+    const a = from[i],
+      b = points[i]
+    const t = (a.d - from[start].d) / length
+    const blend = t * t * (3 - 2 * t)
+    const rate = (6 * t * (1 - t)) / length
+    const dx = b.x - a.x,
+      dz = b.z - a.z
+    points[i] = {
+      ...a,
+      rect: undefined,
+      x: a.x + dx * blend,
+      z: a.z + dz * blend,
+      angle: Math.atan2(Math.sin(a.angle) + dz * rate, Math.cos(a.angle) + dx * rate),
+      limit: Math.min(a.limit, b.limit, 9),
+    }
+  }
+  for (let i = start; i < end; i++)
+    points[i].delta = angleDelta(points[i].angle, points[i + 1].angle)
+  return { ...destination, points, destination }
+}
+
+export function makeTrack(
+  path,
+  variant,
+  side,
+  kind = CAR,
+  lanes = lanePlan(path, variant, side, kind),
+) {
   const bike = kind === BIKE
   const { stop: reach } = kinds[kind]
-  const lanes = lanePlan(path, variant, side, kind)
   const starts = [0],
     zones = []
   let previousSignal
@@ -115,14 +172,15 @@ export function makeTrack(path, variant, side, kind = CAR) {
     })
   }
   let d = 0
+  const step = bike ? 1.5 : 2
   add(0, null)
   for (const zone of [...zones, { before: total, after: total }]) {
     const stop = Math.min(total, zone.before)
-    while (d + 2.4 < stop) add((d += 2), null)
+    while (d + step + 0.4 < stop) add((d += step), null)
     if (stop > d + 0.001) add((d = stop), null)
     if (stop >= total) break
     points.at(-1).gate = zone
-    while (d + 2.4 < Math.min(zone.after, total)) add((d += 2), null)
+    while (d + step + 0.4 < Math.min(zone.after, total)) add((d += step), null)
     add((d = Math.min(total, zone.after)), null)
   }
   for (let j = 0; j < points.length; j++) {

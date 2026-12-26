@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib'
 import { locate, packCells, combineChunks } from '../src/locations.js'
 import { chunkMargin, decode, samples, splitMap } from '../src/map.js'
 import { Traffic, graph, routeKinds } from '../src/traffic.js'
-import { allowedTurn } from '../src/network.js'
+import { allowedTurn, green } from '../src/network.js'
 import { BIKE, BUS, CYCLO, TUKTUK } from '../src/vehicles.js'
 import { Walkers } from '../src/walkers.js'
 import { scenery } from '../src/geometry.js'
@@ -169,6 +169,10 @@ for (const pin of selected) {
   const enter = walkers.enter.bind(walkers)
   walkers.enter = (w) => {
     const entered = enter(w)
+    if (entered && w.link.signal) {
+      assert.ok(!green(w.link.signal, sim.time))
+      assert.ok(sim.stoppedAt(w.link.signal))
+    }
     if (entered) crossed++
     if (entered && w.members.length > 1) groups++
     return entered
@@ -176,12 +180,14 @@ for (const pin of selected) {
   assert.ok(sim.paths.length)
   checkTrips(sim, pin, region)
   let completed = 0,
+    queuedSeconds = 0,
     peak = 0
   const dt = 0.05
   sim.fill(demand)
   checkBodies(sim, walkers)
   for (let i = 1; i <= 1800 / dt; i++) {
     sim.step(dt, demand)
+    queuedSeconds += sim.queued * dt
     walkers.step(dt)
     checkBodies(sim, walkers)
     peak = Math.max(peak, sim.cars.length)
@@ -211,6 +217,8 @@ for (const pin of selected) {
     'routes',
     peak,
     'peak',
+    (queuedSeconds / 1800).toFixed(1),
+    'queued on average',
     sim.finished,
     'trips',
     buses,

@@ -351,17 +351,20 @@ function tree(boxes, x, z, { scale: s, color: c }) {
   box(boxes, x + 1.8 * s, 2.9 * s, z + 0.6 * s, 2.1 * s, 2.3 * s, 2.6 * s, c)
 }
 
-// The pole stands on the pavement and the arm reaches back over the lane.
-function streetlight(boxes, lights, x, z, dx, dz, side) {
+// The pole stands on the pavement or bridge edge, with its arm over the lane.
+function streetlight(boxes, lights, x, z, dx, dz, side, base = 0, tilt = 0) {
   const angle = Math.atan2(dz, dx)
   const part = (reach, y, w, h, d, color) =>
-    box(boxes, x + dz * side * reach, y, z - dx * side * reach, w, h, d, color, angle)
+    box(boxes, x + dz * side * reach, base + y, z - dx * side * reach, w, h, d, color, angle)
   part(0, 0, 0.56, 1.25, 0.56, 0x46536a)
   part(0, 1.25, 0.34, 7.35, 0.34, 0x8999a8)
   part(1.4, 8.34, 0.3, 0.26, 2.8, 0x8999a8)
   part(3, 8.2, 0.98, 0.4, 1.75, 0x414e64)
-  lights.push(x + dz * side * 3, 8.05, z - dx * side * 3, angle)
+  lights.push(x + dz * side * 3, base + 8.05, z - dx * side * 3, angle, base + 0.27, tilt)
 }
+
+const deckWidth = (road) => road.width + (road.major ? 2.2 : 1.5)
+const parapetWidth = 0.46
 
 function pointToSegmentDistSq(px, pz, a, b) {
   const vx = b.x - a.x,
@@ -775,7 +778,7 @@ export function streets(
     }
 
     if (elevatedSeg) {
-      const deckW = width + (major ? 2.2 : 1.5)
+      const deckW = deckWidth(seg)
       const thickness = major ? 1.05 : 0.9
       const deckTopA = yA - 0.04
       const deckTopB = yB - 0.04
@@ -803,9 +806,8 @@ export function streets(
       }
       ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x5d6778 : 0x747e8c)
 
-      const parapetW = 0.46
       const parapetH = 0.86
-      const parapetOff = deckW / 2 - parapetW / 2
+      const parapetOff = (deckW - parapetWidth) / 2
       for (const side of [-1, 1]) {
         mesh.prism(
           a,
@@ -813,7 +815,7 @@ export function streets(
           dx,
           dz,
           side * parapetOff,
-          parapetW,
+          parapetWidth,
           yA + parapetH,
           yB + parapetH,
           deckTopA,
@@ -904,27 +906,37 @@ export function streets(
   const wet = waterTest(water, nearby, shores)
   const lights = [],
     poles = []
-  for (const { a, b, way, width, major, length: len } of lowerRoads) {
-    const count = Math.round(len / (major ? 26 : 34))
+  for (const road of nearby) {
+    if (!road.base || road.rail || road.water || road.level < 0) continue
+    const { a, b, way, width, major, length: len } = road
+    const deck = isBridgeSegment(road)
+    const offset = deck ? (deckWidth(road) - parapetWidth) / 2 : width / 2 + (major ? 0.8 : 0.45)
+    // Curved decks often consist entirely of short map segments. Give
+    // each a candidate and space the poles across segment boundaries.
+    const count = Math.max(deck ? 1 : 0, Math.round(len / (major ? 26 : 34)))
+    const spacing = deck ? 18 : 10
     const dx = (b.x - a.x) / len,
       dz = (b.z - a.z) / len
     for (let i = 0; i < count; i++) {
       const dist = ((i + 0.5) * len) / count
       const side = (way + i) % 2 ? 1 : -1
-      const shift = side * (width / 2 + (major ? 0.8 : 0.45))
+      const shift = side * offset
       const x = a.x + dx * dist - dz * shift
       const z = a.z + dz * dist + dx * shift
+      if (!owns(x, z) || poles.some((p) => Math.hypot(x - p.x, z - p.z) < spacing)) continue
+      // Water, trees and roads below a bridge do not obstruct its parapet.
       if (
-        !owns(x, z) ||
-        wet(x, z, 0.4) ||
-        nearSegments(x, z, clearances, 5.5) ||
-        nearSegments(x, z, lowerRoads, 0.4) ||
-        shapes.some(({ path }) => inside(x, z, path)) ||
-        trees.some((p) => Math.hypot(x - p.x, z - p.z) < 3) ||
-        poles.some((p) => Math.hypot(x - p.x, z - p.z) < 10)
+        !deck &&
+        (wet(x, z, 0.4) ||
+          nearSegments(x, z, clearances, 5.5) ||
+          nearSegments(x, z, lowerRoads, 0.4) ||
+          shapes.some(({ path }) => inside(x, z, path)) ||
+          trees.some((p) => Math.hypot(x - p.x, z - p.z) < 3))
       )
         continue
-      streetlight(boxes, lights, x, z, dx, dz, side)
+      const start = road.yA ?? (road.level || 0) * levelHeight
+      const slope = ((road.yB ?? start) - start) / len
+      streetlight(boxes, lights, x, z, dx, dz, side, start + slope * dist, Math.atan(slope))
       poles.push({ x, z })
     }
   }

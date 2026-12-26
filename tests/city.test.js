@@ -14,6 +14,7 @@ import {
 } from '../src/map.js'
 import { classifyBuilding, parseHeight, parseOsmColor, scenery, streets } from '../src/geometry.js'
 import { graph, green, Traffic } from '../src/traffic.js'
+import { phaseTime } from '../src/network.js'
 import { Walkers } from '../src/walkers.js'
 import { atmosphere, defaultLook, looks, pickLook } from '../src/atmosphere.js'
 import { BUS, kinds } from '../src/vehicles.js'
@@ -42,7 +43,7 @@ test('red forms a queue, green releases in order, higher demand extends the queu
   function run(demand) {
     const s = junction()
     const log = []
-    for (let step = 0; step < 239; step++) {
+    for (let step = 0; step < phaseTime / 0.05 - 1; step++) {
       s.step(0.05, demand)
       for (const [index, v] of s.cars.entries()) {
         assert.equal(v.index, 0)
@@ -62,14 +63,14 @@ test('red forms a queue, green releases in order, higher demand extends the queu
     return queue.length
   }
   const rush = run(95)
-  assert.ok(rush > run(20))
+  assert.ok(rush > run(10))
   assert.equal(run(95), rush)
 })
 test('drivers honk deep in a jam, but not at the front or close to a traffic light', () => {
   // Stop one driver at this distance and let a queue grow behind.
   const jam = (at, size) => {
     const sim = junction()
-    sim.time = 12
+    sim.time = phaseTime
     const lead = sim.spawn(sim.paths[0])
     const queue = [lead],
       honked = new Set()
@@ -138,12 +139,12 @@ test('a new hour fills the roads at once without overlaps or stops inside a junc
 test('a blocked exit stops the next vehicle even on green', () => {
   const sim = junction()
   const lead = sim.spawn(sim.paths[0])
-  sim.time = 12
+  sim.time = phaseTime
   // Drive the lead vehicle into the exit so its occupied space is reserved.
   while (lead.index === 0 || lead.s < 6) sim.step(0.05, 0)
   lead.max = 0
   const follower = sim.spawn(sim.paths[0])
-  sim.time = 12
+  sim.time = phaseTime
   for (let i = 0; i < 200; i++) sim.step(0.05, 0)
   assert.equal(follower.index, 0)
   assert.ok(Math.abs(follower.s - 36.75) < 0.01)
@@ -631,11 +632,13 @@ test('signal heads in one crossing share a clock and opposite approaches agree',
     road(2, point(4, 60, 0), d),
     road(3, point(5, 10, 60), d),
   ])
-  for (const t of [1, 13, 25]) {
+  for (const t of [1, phaseTime + 1, 2 * phaseTime + 1]) {
     assert.equal(green(east, t), green(west, t))
     assert.notEqual(green(north, t), green(west, t))
   }
-  assert.notEqual(green(east, 1), green(east, 13))
+  assert.ok(phaseTime >= 25)
+  assert.equal(green(east, 1), green(east, phaseTime - 0.01))
+  assert.notEqual(green(east, 1), green(east, phaseTime))
 })
 
 test('motorbike can filter past a red queue in the space between wide lanes', () => {
@@ -663,6 +666,128 @@ test('motorbike can filter past a red queue in the space between wide lanes', ()
   assert.equal(rear.speed, 0)
   assert.ok(bike.d > rear.d)
   assert.equal(bike.index, 0)
+})
+
+test('cars fill the two left lanes and merge smoothly past a queue only with room', () => {
+  const path = graph([
+    {
+      ...road(1, point(1, 0, 0), point(2, 220, 0)),
+      ...roadInfo({ highway: 'residential', lanes: '4', oneway: 'yes' }),
+    },
+  ])
+  const route = { path, modes: 1, variant: 2 }
+  const sim = new Traffic([])
+  assert.equal(sim.spawn(route).track.lanes[0].lane, 0)
+  assert.equal(sim.spawn(route).track.lanes[0].lane, 1)
+  assert.equal(sim.spawn(route), undefined)
+  for (const blocked of [true, false]) {
+    sim.reset()
+    const lead = sim.spawn(route, 0.45)
+    lead.max = 0
+    if (blocked) sim.spawn({ ...route, variant: 3 }, 0.45).max = 0
+    const car = sim.spawn(route)
+    let z = sim.position(car).z,
+      blink = false
+    for (let i = 0; i < 340; i++) {
+      sim.step(0.05, 0)
+      const next = sim.position(car).z
+      assert.ok(Math.abs(next - z) < 0.25, 'no jump between lanes')
+      z = next
+      if (sim.signalSide(car) === 1) blink = true
+    }
+    assert.equal(blink, !blocked)
+    assert.equal(car.d > lead.d, !blocked)
+    assert.equal(car.track.lanes[0].lane, blocked ? 0 : 1)
+    for (const v of sim.cars) v.max = 9
+    for (let i = 0; i < 600 && sim.cars.length; i++) sim.step(0.05, 0)
+    assert.equal(sim.finished, blocked ? 3 : 2)
+    assert.equal(sim.space.active.size, 0)
+  }
+})
+
+test('off-peak traffic accelerates on clear roads within the speed limit', () => {
+  function drive(demand, limit) {
+    const sim = new Traffic([])
+    const segment = road(1, point(1, 0, 0), point(2, 300, 0))
+    const path = graph([{ ...segment, forward: { count: 1, limit } }])
+    const v = sim.spawn({ path, modes: 1 })
+    for (let i = 0; i < 160; i++) sim.step(0.05, demand)
+    return v.speed
+  }
+  assert.ok(drive(10, 22) > drive(95, 22))
+  assert.equal(drive(10, 8), 8)
+})
+
+function crossing(tag) {
+  const a = point(1, 0, -80),
+    b = point(2, 0, 0, tag),
+    c = point(3, 0, 80)
+  const roads = [road(1, a, b), road(1, b, c)].map((r) => ({
+    ...r,
+    ...roadInfo({ highway: 'residential', oneway: 'yes', width: '6' }),
+  }))
+  const path = graph(roads)
+  const sim = new Traffic([])
+  const route = { path, modes: 1 }
+  sim.paths = [route]
+  const walkers = new Walkers({ roads, edges: path, sim, plan: { crowd: 0 } })
+  const link = walkers.links.find((l) => l.rects && l.from.z === 0)
+  return { sim, route, walkers, link }
+}
+
+test('a red light needs stopped traffic and enough time for the whole group', () => {
+  const { sim, route, walkers, link } = crossing('traffic_signals')
+  const party = walkers.add(link, { size: 3 })
+  const car = sim.spawn(route)
+  assert.equal(green(link.signal, sim.time), false)
+  assert.equal(walkers.enter(party), false)
+  for (let i = 0; i < 300 && !car.wait; i++) sim.step(0.05, 0)
+  assert.ok(car.wait)
+  const red = sim.time
+  sim.time = phaseTime - 2
+  assert.equal(walkers.enter(party), false)
+  sim.time = phaseTime
+  assert.equal(walkers.enter(party), false)
+  sim.time = red
+  assert.ok(walkers.enter(party))
+})
+
+test('unsignalized crossings yield first, then let both curbs cross together', () => {
+  const { sim, route, walkers, link } = crossing('crossing')
+  const reverse = walkers.links.find((l) => l.from === link.to && l.to === link.from)
+  const first = walkers.add(link)
+  const second = walkers.add(reverse)
+  const car = sim.spawn(route, 0.4)
+  first.wait = 3
+  assert.equal(walkers.enter(first), false, 'a moving car has priority')
+  first.wait = 8
+  assert.ok(walkers.enter(first), 'a long wait earns the next safe gap')
+  assert.ok(walkers.enter(second), 'the other curb can join immediately')
+  for (let i = 0; i < 80; i++) sim.step(0.05, 0)
+  assert.ok(car.wait && car.index === 0)
+  walkers.remove(first)
+  walkers.remove(second)
+  for (let i = 0; i < 100; i++) sim.step(0.05, 0)
+  assert.equal(car.index, 1)
+})
+
+test('a crossing request lets committed traffic clear and expires if the road stays blocked', () => {
+  for (const blocked of [false, true]) {
+    const { sim, route, walkers, link } = crossing('crossing')
+    walkers.due = 10
+    const car = sim.spawn(route, 0.5)
+    if (blocked) car.max = 0
+    const party = walkers.add(link)
+    party.wait = 8
+    assert.equal(walkers.enter(party), false)
+    assert.equal(walkers.requests.size, 1)
+    for (let i = 0; i < 65; i++) {
+      sim.step(0.05, 0)
+      walkers.step(0.05)
+    }
+    assert.equal(walkers.requests.size, 0)
+    assert.equal(party.crossing, !blocked)
+  }
 })
 
 test('a minor approach yields to a simultaneous major road arrival', () => {

@@ -1,4 +1,4 @@
-import { kinds, lampDepth } from './vehicles.js'
+import { BIKE, kinds, lampDepth } from './vehicles.js'
 
 // Separating-axis test for two oriented rectangular footprints.
 export function intersects(a, b) {
@@ -41,7 +41,7 @@ export function swept(a, b, kind) {
     // holding only this segment. Protect both levels through the transition.
     y: Math.min(a.y, b.y),
     top: Math.max(a.y, b.y),
-    h: length + width * swing + Math.abs(dx * c + dz * s) + 0.7,
+    h: length + width * swing + Math.abs(dx * c + dz * s) + (kind === BIKE ? 0.21 : 0.64),
     w: width + length * swing + Math.abs(dz * c - dx * s) + 0.024,
     cell: cellAt(x, z),
   }
@@ -65,12 +65,12 @@ function indexTrack(track, kind) {
   return bins
 }
 
-function needs(v, stop) {
+function needs(v, stop, through = Infinity) {
   const nearby = v.track.bins.get(stop.cell)
   if (!nearby) return false
   const d = v.track.points[v.until].d
   for (let i = nearby.length - 1; i >= 0 && nearby[i].d >= d; i--)
-    if (intersects(nearby[i].rect, stop)) return true
+    if (nearby[i].d <= through && intersects(nearby[i].rect, stop)) return true
   return false
 }
 
@@ -97,27 +97,37 @@ export class Occupancy {
     for (const other of v.dependencies) other.blocked.add(v)
   }
 
+  unregister(v) {
+    if (!this.active.delete(v)) return
+    for (const cell of v.track.bins.keys()) this.routesByCell.get(cell).delete(v)
+    for (const other of v.blocked) other.dependencies.delete(v)
+    for (const other of v.dependencies) other.blocked.delete(v)
+  }
+
   // A vehicle can always run out its existing claims, leaving just the last
   // segment occupied. Keep the graph of remaining tracks vs. those stopping
   // positions acyclic, so at least one vehicle can always reach its exit.
-  planStop(v, start, end) {
-    const { points } = v.track
+  planStop(v, track, end) {
+    const { points } = track
     // A reservation through the exit leaves no permanent obstacle. The
     // physical claims below still protect the vehicle until it gets there.
     if (end === points.length - 1) {
-      if (this.active.delete(v)) {
-        for (const cell of v.track.bins.keys()) this.routesByCell.get(cell).delete(v)
-        for (const other of v.blocked) other.dependencies.delete(v)
-        v.blocked.clear()
-      }
+      this.unregister(v)
       return null
     }
 
-    const joining = !v.dependencies
+    // A lane change can add dependencies in either direction. Check the
+    // proposed route before dropping any protection on the original one.
+    const reroute = track !== v.track
+    const joining = !v.dependencies || reroute
+    let dependencies = v.dependencies
     if (joining) {
-      v.track.bins ??= indexTrack(v.track, v.kind)
-      v.dependencies = new Set()
-      for (const other of this.active) if (needs(v, other.stop)) v.dependencies.add(other)
+      const route = track.destination ?? track
+      track.bins = route.bins ??= indexTrack(route, v.kind)
+      dependencies = new Set()
+      const future = { track, until: end }
+      for (const other of this.active)
+        if (other !== v && needs(future, other.stop)) dependencies.add(other)
     }
     const stop = points[end - 1].rect
     const blocked = new Set()
@@ -130,27 +140,31 @@ export class Occupancy {
     }
     // Extending a reservation only shortens our remaining track. Only a new
     // incoming dependency can close a cycle. Wait for its first blocker to move.
-    if (added && v.dependencies.size) {
-      const seen = new Set()
-      for (const next of v.dependencies) if (reaches(next, blocked, seen)) return next
+    if ((added || reroute) && dependencies.size) {
+      const seen = new Set([v])
+      for (const next of dependencies) if (reaches(next, blocked, seen)) return next
     }
 
-    if (joining) this.register(v)
-    else for (const other of v.blocked) other.dependencies.delete(v)
+    if (joining) {
+      if (reroute) this.unregister(v)
+      v.track = track
+      v.dependencies = dependencies
+      this.register(v)
+    } else for (const other of v.blocked) other.dependencies.delete(v)
     for (const other of blocked) other.dependencies.add(v)
     v.blocked = blocked
     v.stop = stop
     return null
   }
 
-  reserve(v, start, end) {
-    const { points } = v.track
+  reserve(v, start, end, track = v.track) {
+    const { points } = track
     for (let i = start; i < end; i++) {
       const rect = (points[i].rect ??= swept(points[i], points[i + 1], v.kind))
       const leader = this.holder(rect, v)
       if (leader) return leader
     }
-    const blocker = this.planStop(v, start, end)
+    const blocker = this.planStop(v, track, end)
     if (blocker) return blocker
     for (let i = start; i < end; i++) this.claim(v, points[i].rect, i + 1)
     return null
@@ -160,7 +174,7 @@ export class Occupancy {
     for (const offset of neighbors) {
       for (const other of this.cells.get(rect.cell + offset) ?? []) {
         if (other.owner === owner || (ignoreWalkers && other.owner.walker)) continue
-        if (intersects(rect, other.rect)) return other.owner
+        if (intersects(rect, other.rect) && !other.owner.clearing?.has(owner)) return other.owner
       }
     }
     return null
@@ -172,6 +186,28 @@ export class Occupancy {
     if (!list) this.cells.set(rect.cell, (list = new Set()))
     list.add(entry)
     owner.claims.push(entry)
+  }
+
+  // Look beyond hard reservations so an approaching driver gets first use
+  // of an unsignalized crossing. Already claimed space is checked in cross().
+  approaching(rects, seconds) {
+    for (const rect of rects)
+      for (const v of this.routesByCell.get(rect.cell) ?? [])
+        if (v.speed > 0.05 && needs(v, rect, v.d + seconds * v.speed)) return true
+    return false
+  }
+
+  // Briefly hold back new arrivals while drivers already committed to
+  // the crossing clear it. This is never permission to step into traffic.
+  requestGap(rects) {
+    const clearing = new Set()
+    for (const rect of rects)
+      for (const offset of neighbors)
+        for (const entry of this.cells.get(rect.cell + offset) ?? [])
+          if (!entry.owner.walker && intersects(rect, entry.rect)) clearing.add(entry.owner)
+    const request = { walker: true, claims: [], version: 0, clearing }
+    for (const rect of rects) this.claim(request, rect, Infinity)
+    return request
   }
 
   // Walkers take a whole crossing at once and never stop on it. Their claims

@@ -1,8 +1,8 @@
 import { rng } from './map.js'
 import { routes, green } from './network.js'
 import { closed } from './metro.js'
-import { makeTrack, interpolate } from './trajectory.js'
-import { Occupancy } from './occupancy.js'
+import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
+import { Occupancy, swept } from './occupancy.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
 export { graph, green, routes } from './network.js'
@@ -60,6 +60,7 @@ export class Traffic {
     this.time = 0
     this.reset()
     this.tracks = new WeakMap()
+    this.byEntry = new WeakMap()
     this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
   }
 
@@ -70,10 +71,48 @@ export class Traffic {
     this.arrivals = this.finished = this.queued = 0
   }
 
-  track(route, kind) {
+  track(route, kind, alternate = false) {
     let list = this.tracks.get(route)
     if (!list) this.tracks.set(route, (list = []))
-    return (list[kind] ??= makeTrack(route.path, route.variant || 0, this.side, kind))
+    const key = kind * 2 + Number(alternate)
+    if (list[key]) return list[key]
+    // Route sampling can find the same trip many times. Share the sampled
+    // geometry and its spatial index when both the edges and lanes match.
+    const { path } = route
+    const variant = (route.variant || 0) ^ Number(alternate)
+    const lanes = lanePlan(path, variant, this.side, kind)
+    let choices = this.byEntry.get(path[0])
+    if (!choices) this.byEntry.set(path[0], (choices = []))
+    const match = choices.find(
+      (t) =>
+        t.kind === kind &&
+        t.path.length === path.length &&
+        path.every(
+          (e, i) =>
+            e === t.path[i] &&
+            lanes[i].offset === t.track.lanes[i].offset &&
+            lanes[i].lane === t.track.lanes[i].lane &&
+            lanes[i].filter === t.track.lanes[i].filter,
+        ),
+    )
+    const track = match?.track ?? makeTrack(path, variant, this.side, kind, lanes)
+    if (!match) choices.push({ kind, path, track })
+    list[key] = track
+    return track
+  }
+
+  // Prefer a clear entry over joining the back of a queue. Never count
+  // space on the other side of a junction as part of the gap.
+  gap(track, kind, from, owner) {
+    const { points } = track
+    const start = points[from].d
+    for (let i = from; i + 1 < points.length; i++) {
+      const p = points[i]
+      if (p.gate || p.d - start >= 32) return p.d - start
+      const rect = (p.rect ??= swept(p, points[i + 1], kind))
+      if (this.space.holder(rect, owner)) return p.d - start
+    }
+    return track.total - start
   }
 
   // A trip can also start part of the way along its route, between two junctions.
@@ -95,17 +134,27 @@ export class Traffic {
           ? weighted(mix.frames, looks())
           : null
     const fleet = kind === BUS ? 'buses' : fleets[model]
-    const track = this.track(route, kind)
+    let track = this.track(route, kind)
+    let other = this.track(route, kind, true)
+    if (
+      !progress &&
+      track.lanes[0].offset !== other.lanes[0].offset &&
+      this.gap(other, kind, 0) > this.gap(track, kind, 0)
+    )
+      [track, other] = [other, track]
+    const cruise = speed + this.random() * spread
     const v = {
       path,
       track,
+      other,
       index: 0,
       s: 0,
       d: 0,
       point: 0,
       until: 1,
       speed: Math.min(6, path[0].limit),
-      max: Math.min(slowModels[model] ?? Infinity, speed + this.random() * spread),
+      cruise,
+      max: slowModels[model] ?? (kind === CAR || kind === BIKE ? cruise * 1.25 : cruise),
       kind,
       half,
       color: Math.floor(this.random() * 8),
@@ -142,6 +191,17 @@ export class Traffic {
     return !rails.some((rail) => closed(rail, this.time, 3 + (after - before) / 3.5))
   }
 
+  // Opposite approaches share a red phase. A queue elsewhere, or a
+  // vehicle still rolling toward the stop line, cannot release pedestrians.
+  stoppedAt(edge) {
+    return this.cars.some((v) => {
+      if (!v.wait) return false
+      const p = v.track.points[v.until]
+      const light = p.gate?.signal
+      return light?.signal === edge.signal && light.phase === edge.phase && v.d === p.d
+    })
+  }
+
   extend(v) {
     const points = v.track.points
     const p = points[v.until]
@@ -162,6 +222,33 @@ export class Traffic {
     return true
   }
 
+  // Look for a queue early enough to merge before reaching its tail.
+  // Only change between adjacent through lanes on a straight stretch.
+  changeLane(v) {
+    const { track, other, index, until } = v
+    const lane = track.lanes[index]
+    const shift = other.lanes[index].offset - lane.offset
+    if (!lane.through || !shift || Math.abs(shift) > v.path[index].laneWidth + 0.001) return
+    const { points, starts } = track
+    const start = points[until].d
+    const end = until + (v.kind === BIKE ? 6 : 8)
+    if (start < starts[index] + 8 || !points[end] || points[end].d > starts[index + 1] - 8) return
+    if (other.points[until]?.d !== start || other.points[end]?.d !== points[end].d) return
+    if (insideJunction(points, until) || insideJunction(other.points, until)) return
+    for (let i = until + 1; i <= end; i++)
+      if (points[i].gate || other.points[i].gate || points[i].d !== other.points[i].d) return
+    const room = this.gap(track, v.kind, until, v)
+    if (room >= 25 || this.gap(other, v.kind, until, v) < Math.max(20, room + 6)) return
+    const next = laneChange(track, other, until, end)
+    if (this.space.reserve(v, until, end, next)) return
+    v.other = track.destination ?? track
+    v.until = end
+    v.blocker = null
+    v.version++
+    v.checkLane = this.time + 5
+    v.merge = { from: v.d, to: points[end].d, side: Math.sign(shift) }
+  }
+
   advance(v, dt) {
     const { points, total, starts } = v.track
     const last = points.length - 1
@@ -170,16 +257,20 @@ export class Traffic {
     // includes the entire junction, its exit and any closely spaced crossings.
     const lookahead = Math.max(2, (v.speed * v.speed) / 9 + 2)
     while (v.until < last && points[v.until].d - v.d < lookahead) {
+      // Request an open junction at braking distance. Keep the short
+      // approach window at signals and railway barriers that can close.
+      const gate = points[v.until].gate
       if (
-        points[v.until].gate &&
-        (points[v.until].d - v.d > Math.max(2, v.speed * 0.5) ||
-          points[v.until].gate !== initialGate)
+        gate &&
+        (gate !== initialGate ||
+          ((gate.signal || gate.rails.length) &&
+            points[v.until].d - v.d > Math.max(2, v.speed * 0.5)))
       )
         break
       if (!this.extend(v)) break
     }
     const room = points[v.until].d - v.d
-    let target = Math.min(v.max, points[v.point].limit, v.path[v.index].limit)
+    let target = Math.min(v.max, v.cruise * this.pace, points[v.point].limit, v.path[v.index].limit)
     if (v.until < last) target = Math.min(target, Math.sqrt(9 * Math.max(0, room)))
     for (let i = v.point + 1; i < v.until; i++) {
       const p = points[i]
@@ -209,7 +300,8 @@ export class Traffic {
   }
 
   // The side of the turn signal: 1 is right, -1 is left and 0 is off.
-  signalSide({ track, d }) {
+  signalSide({ track, d, merge }) {
+    if (merge && d >= merge.from && d < merge.to) return merge.side
     return track.turns.find(({ from, to }) => d > from && d < to)?.side ?? 0
   }
 
@@ -223,9 +315,10 @@ export class Traffic {
 
   step(dt, demand) {
     this.time += dt
+    this.pace = 1 + 0.25 * Math.max(0, 1 - demand / 85)
     // Meter inflow as queues grow. Leave storage for circulating traffic,
     // especially where several saturated blocks could form a closed loop.
-    const pressure = (this.cars.length + this.queued) / this.capacity
+    const pressure = (this.cars.length + 1.6 * this.queued) / this.capacity
     const flow = Math.min(1, Math.max(0, (1 - pressure) * 3))
     if (this.paths.length && demand > 0 && flow > 0) {
       this.arrivals += dt * flow * arrivalRate(demand)
@@ -238,6 +331,10 @@ export class Traffic {
     this.queued = 0
     for (const v of this.cars) {
       if (v.wait > 0.5) this.queued++
+      if (v.speed > 1 && !(v.checkLane > this.time)) {
+        v.checkLane = this.time + 0.5
+        this.changeLane(v)
+      }
       const gate = v.track.points[v.until].gate
       if (gate) {
         // Major approaches go first. Age a waiting request to avoid starvation.

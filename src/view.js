@@ -743,14 +743,14 @@ export class View {
     if (lights?.length) {
       // Share the same materials across tiles so the clock can switch them
       // all at once. Each lens gets a small halo and a pool on the road.
-      const count = lights.length / 4
+      const count = lights.length / 6
       const lenses = new T.InstancedMesh(cube, this.streetLens, count)
       const glow = new T.InstancedMesh(this.pools.geometry, this.streetGlow, count * 2)
       for (let i = 0; i < count; i++) {
-        const [x, y, z, angle] = lights.subarray(i * 4, i * 4 + 4)
+        const [x, y, z, angle, poolY, tilt] = lights.subarray(i * 6, i * 6 + 6)
         transform(lenses, i, x, y, z, 1.16, 0.4, 1.9, angle, 0xffffff)
         transform(glow, i * 2, x, y + 0.6, z, 6, 1, 6, angle, 0xffffff)
-        transform(glow, i * 2 + 1, x, 0.27, z, 21, 1, 15, angle, 0xf5c478)
+        transform(glow, i * 2 + 1, x, poolY, z, 21, 1, poolY > 0.28 ? 9 : 15, angle, 0xf5c478, tilt)
       }
       group.add(lenses, glow)
     }
