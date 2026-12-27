@@ -654,9 +654,24 @@ function stationBridge(mesh, boxes, seg, addPier, nearby) {
   }
 }
 
+// Reserve pavement for the sign, both bus doors and passengers. The
+// platform can move a few metres when aligned with the rendered curb.
+function nearBusStop(x, z, stops) {
+  return stops.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < 81)
+}
+
 export function streets(
   roads,
-  { approaches = [], nearby = roads, water = [], shores, bounds, shapes = [], trees = [] } = {},
+  {
+    approaches = [],
+    nearby = roads,
+    water = [],
+    shores,
+    bounds,
+    shapes = [],
+    trees = [],
+    stopClearances = [],
+  } = {},
 ) {
   const mesh = new Mesh(),
     boxes = []
@@ -1053,7 +1068,8 @@ export function streets(
       // Water, trees and roads below a bridge do not obstruct its parapet.
       if (
         !deck &&
-        (wet(x, z, 0.4) ||
+        (nearBusStop(x, z, stopClearances) ||
+          wet(x, z, 0.4) ||
           nearSegments(x, z, clearances, 5.5) ||
           nearSegments(x, z, lowerRoads, 0.4) ||
           shapes.some(({ path }) => inside(x, z, path)) ||
@@ -1080,6 +1096,7 @@ export function streets(
         const style = treeStyle(r)
         if (
           !owns(tx, tz) ||
+          nearBusStop(tx, tz, stopClearances) ||
           wet(tx, tz, style.radius) ||
           nearSegments(tx, tz, clearances, 5.5) ||
           nearSegments(tx, tz, lowerRoads, 1.6) ||
@@ -1131,6 +1148,7 @@ export function scenery({
   nearby = roads,
   rails = [],
   stations = [],
+  stopClearances = [],
 }) {
   const solid = new Mesh(),
     facades = {
@@ -1160,7 +1178,12 @@ export function scenery({
   const wet = waterTest(water, nearby, shores)
   for (const p of trees) {
     const style = treeStyle(rng(p.id))
-    if (wet(p.x, p.z, style.radius) || nearSegments(p.x, p.z, clearances, 4)) continue
+    if (
+      nearBusStop(p.x, p.z, stopClearances) ||
+      wet(p.x, p.z, style.radius) ||
+      nearSegments(p.x, p.z, clearances, 4)
+    )
+      continue
     tree(boxes, p.x, p.z, style)
   }
 
@@ -1189,6 +1212,7 @@ export function scenery({
       if (!style.trees) continue
       const treeType = treeStyle(rng(seed))
       if (
+        nearBusStop(x, z, stopClearances) ||
         wet(x, z, treeType.radius) ||
         nearSegments(x, z, clearances, 4) ||
         nearSegments(x, z, streetsAtGrade, 1.6)

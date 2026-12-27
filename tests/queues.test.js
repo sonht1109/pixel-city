@@ -70,11 +70,11 @@ test('an incoming route, a stop sign or a rail crossing keeps the side junction 
   }
 })
 
-test('cars use every through lane of a major road and respect turn-only arrows', () => {
+test('cars keep to the inner two through lanes and respect turn-only arrows', () => {
   const { sim, route } = approach()
   const lanes = () =>
     [0, 1, 2].map((variant) => sim.track({ ...route, variant }, CAR).lanes[0].lane)
-  assert.deepEqual(lanes(), [0, 1, 2])
+  assert.deepEqual(lanes(), [0, 1, 0])
   route.path[0].arrows = ['through', 'through', 'right']
   assert.deepEqual(lanes(), [0, 1, 0])
 })

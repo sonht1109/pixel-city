@@ -17,38 +17,43 @@ export function lanePlan(path, variant, side, kind = CAR, oneWayLane) {
     }
     // A later turn can be several blocks away on a one-way avenue.
     // Line up on the approach, then allow one more lane per 18 m upstream.
-    const approach = bike && e.one && Number.isFinite(turnDistance)
+    const approach = Number.isFinite(turnDistance)
     const direction = approach && turnDistance >= 24 ? 'through' : toward
     const allowed = []
     for (let j = 0; j < e.count; j++) {
       const arrow = e.arrows?.[j]
       if (!arrow || arrow === 'none' || arrow.includes(direction)) allowed.push(j)
     }
-    // Use the full width of major roads. On smaller streets prefer the
-    // two leftmost lanes unless a mapped arrow requires a different lane.
-    const count = bike || kind === BUS || e.major ? e.count : Math.min(2, e.count)
-    const preferred = allowed.filter((j) => j < count)
+    // Lane numbers run left to right in both countries. Keep through
+    // traffic in its band, except where arrows require a different lane.
+    const count = e.count
+    const outer = bike || kind === BUS
+    const right = outer ? side > 0 : side < 0
+    const span = bike ? 3 : kind === BUS ? 1 : 2
+    const preferred = allowed.filter((j) => (right ? count - 1 - j : j) < span)
     const choices = preferred.length ? preferred : allowed
     const centerLane = bike && e.one && count > 1 && oneWayLane != null
     const choice = centerLane ? oneWayLane : bike ? Math.floor(variant / 2) : variant
     let lane = direction === 'left' ? 0 : direction === 'right' ? count - 1 : choice % count
-    if (choices.length && !choices.includes(lane))
-      lane = direction === 'right' ? choices.at(-1) : choices[choice % choices.length]
+    if (direction === 'through') {
+      if (kind === BUS) lane = side > 0 ? (allowed.at(-1) ?? count - 1) : (allowed[0] ?? 0)
+      else if (choices.length) lane = choices[choice % choices.length]
+    } else if (allowed.length && !allowed.includes(lane)) {
+      lane = direction === 'right' ? allowed.at(-1) : allowed[0]
+    }
     if (approach && direction === 'through' && !e.arrows) {
       const reach = 1 + Math.floor((turnDistance - 24) / 18)
       lane = toward === 'right' ? Math.max(count - 1 - reach, lane) : Math.min(reach, lane)
     }
-    // Alternate between the gap and a lane center. Don't straddle a
-    // turn-only lane. Two bikes can also ride abreast in one wide lane.
     const through = bike && direction === 'through'
-    const divider = Math.max(1, lane)
+    const divider = Math.max((choices[0] ?? 0) + 1, lane)
     const filter =
       through &&
       !centerLane &&
       variant % 2 === 0 &&
       e.laneWidth >= 3.55 &&
-      allowed.includes(divider - 1) &&
-      allowed.includes(divider)
+      choices.includes(divider - 1) &&
+      choices.includes(divider)
     const center = filter ? divider : lane + 0.5
     let offset = (center - e.count / 2) * e.laneWidth
     if (
@@ -113,6 +118,7 @@ export function makeTrack(
   const { stop: reach } = kinds[kind]
   const starts = [0],
     zones = []
+  const merges = []
   let previousSignal
   for (let i = 0; i < path.length; i++) {
     const e = path[i],
@@ -121,7 +127,22 @@ export function makeTrack(
     if (i === path.length - 1) continue
     const next = path[i + 1]
     const turnCos = e.dx * next.dx + e.dz * next.dz
-    const shift = Math.abs(lanes[i + 1].offset - lanes[i].offset) > 0.25
+    const change = lanes[i + 1].offset - lanes[i].offset
+    const shift = Math.abs(change) > 0.25
+    // Return to the curb after a turn-only lane ends. Bake the whole
+    // maneuver into the bus track so normal swept reservations protect it.
+    if (
+      kind === BUS &&
+      shift &&
+      turnCos > 0.985 &&
+      e.count === next.count &&
+      change * side > 0 &&
+      lanes[i + 1].through &&
+      next.length >= 24
+    ) {
+      const length = Math.min(next.length - 6, 18 * Math.abs(lanes[i + 1].lane - lanes[i].lane))
+      if (length) merges[i + 1] = { change, length }
+    }
     // Keep filtering bikes clear of tight turns and lane transitions. A
     // gentle curve along the same divider only needs normal swept claims.
     const bend = turnCos < 0.985 || shift // About 10 degrees.
@@ -161,8 +182,13 @@ export function makeTrack(
     while (i > 0 && d < starts[i]) i--
     while (i + 1 < path.length && d > starts[i + 1]) i++
     const e = path[i],
-      s = d - starts[i],
-      offset = lanes[i].offset
+      s = d - starts[i]
+    let offset = lanes[i].offset
+    const merge = merges[i]
+    if (merge && s < merge.length) {
+      const t = s / merge.length
+      offset -= merge.change * (1 - t * t * (3 - 2 * t))
+    }
     return { x: e.a.x + e.dx * s - e.dz * offset, z: e.a.z + e.dz * s + e.dx * offset }
   }
   const points = []
@@ -218,7 +244,11 @@ export function makeTrack(
     if (p.gate) while (p.end < points.length - 1 && points[p.end].d < p.gate.after) p.end++
   }
   const lights = zones.filter((zone) => zone.signal)
-  return { points, starts, lanes, total, lights, turns: turnsOf(path, starts, points) }
+  const turns = turnsOf(path, starts, points)
+  merges.forEach(({ change, length }, i) => {
+    turns.push({ from: starts[i] - 10, to: starts[i] + length, side: Math.sign(change) })
+  })
+  return { points, starts, lanes, total, lights, turns }
 }
 
 // Where to use the turn signal. Compare headings on both sides of a junction, because

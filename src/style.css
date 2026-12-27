@@ -151,6 +151,30 @@ a {
 #city:active {
   cursor: grabbing;
 }
+#bus-stops button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  color: white;
+  background: #175bbf;
+  border: 2px solid white;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #192638;
+}
+#bus-stops button:hover {
+  background: #103b80;
+}
+#bus-stops svg {
+  width: 17px;
+  height: 17px;
+}
+#bus span {
+  max-width: min(55vw, 330px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #bubbles {
   position: absolute;
   isolation: isolate;

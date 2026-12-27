@@ -222,8 +222,8 @@ async function load({ region, id, source: descriptor }, signal) {
       const writes = []
       for (const { tile, key } of misses) {
         const b = buckets.get(tile.id)
-        const { roads, turns, stations } = b
-        const result = { roads, turns, stations, detail: scenery(b) }
+        const { roads, turns, stations, busStops } = b
+        const result = { roads, turns, stations, busStops, detail: scenery(b) }
         send({ type: 'tile', key: tile.id, ...result })
         writes.push(cache.write(key, { ...result, street: b.street }))
         built++

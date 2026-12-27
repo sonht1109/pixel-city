@@ -6,6 +6,7 @@ import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
 import { moveRider, startRace } from './race.js'
 import { exchange, hail, taxiTrip } from './taxis.js'
+import { board, busNetwork, queuePassenger, requestBus } from './buses.js'
 import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
@@ -87,7 +88,7 @@ export class Traffic {
     left = false,
     seed = 721,
     regionCodes,
-    { buildings = [], bins = [] } = {},
+    { buildings = [], bins = [], busStops = [], hour = 12 } = {},
   ) {
     this.x = x
     this.z = z
@@ -105,15 +106,20 @@ export class Traffic {
     this.paths = routes(edges, x, z, this.random)
     this.quiet = quietJunctions(edges, this.paths)
     this.time = 0
-    this.reset()
     this.tracks = new WeakMap()
     this.bikeTracks = new WeakMap()
     this.byEntry = new WeakMap()
+    this.busStops = busNetwork(this, busStops)
+    this.busRandom = rng(seed ^ 0x73b59a)
+    this.reset()
+    this.busHours(hour)
     this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
   }
 
   // Empty the streets, but keep the routes and the signal clock.
   reset() {
+    this.ride = null
+    for (const stop of this.busStops) stop.waiting = stop.active = null
     this.collection = null
     this.race = null
     this.nextRace = 0
@@ -123,6 +129,27 @@ export class Traffic {
     this.cars = []
     this.space = new Occupancy()
     this.arrivals = this.finished = this.queued = 0
+  }
+
+  busHours(hour) {
+    const open = hour >= 5 && hour < 22
+    if (open === this.busOpen) return
+    this.busOpen = open
+    if (open) return
+    this.ride = null
+    for (const stop of this.busStops) stop.waiting = stop.active = null
+    for (const bus of this.cars) {
+      if (bus.kind !== BUS) continue
+      const group = bus.stops?.[0]?.group
+      if (group) {
+        this.space.release(group, Infinity)
+        group.version++
+      }
+      this.space.unregister(bus)
+      this.space.release(bus, Infinity)
+      bus.version++
+    }
+    this.cars = this.cars.filter((v) => v.kind !== BUS)
   }
 
   track(route, kind, alternate = false, oneWayLane) {
@@ -188,11 +215,16 @@ export class Traffic {
   }
 
   // A trip can also start part of the way along its route, between two junctions.
-  spawn(route, progress = 0) {
+  spawn(route, progress = 0, dispatch = false) {
     const { path, modes } = route
     let kind = modes === 2 || (modes === 3 && this.random() < this.mix.bikes) ? BIKE : CAR
     route.kinds ??= routeKinds(route)
-    if (kind === CAR && route.kinds.includes(BUS) && this.random() < busShare) kind = BUS
+    if (
+      this.busOpen &&
+      route.kinds.includes(BUS) &&
+      (dispatch || (kind === CAR && this.random() < busShare))
+    )
+      kind = BUS
     const { looks, mix } = this
     // Keep cyclos off routes that use only major roads, where they would hold up traffic.
     if (kind === BIKE && modes === 3 && looks() < mix.cyclos && !path.every((e) => e.major))
@@ -247,6 +279,12 @@ export class Traffic {
       progress,
     )
     if (!v) return
+    if (kind === BUS) {
+      v.stops = (track.platforms ?? [])
+        .filter((stop) => stop.point >= v.until && this.busRandom() < 0.55)
+        .map((stop) => ({ ...stop }))
+      v.checkLane = Infinity
+    }
     if (emergency) {
       this.nextCall = this.time + 90 + this.events() * 150
       v.cruise = v.max = model === 'ambulance' ? 24 : 18
@@ -451,6 +489,14 @@ export class Traffic {
     const { points, starts } = v.track
     const stop = v.stops?.[0]
     if (stop?.pickup && !stop.person && stop.d - v.d <= 36) hail(v, stop, dt)
+    if (stop?.platform && stop.d - v.d < 55) {
+      queuePassenger(this, stop.platform)
+      if (v.d === stop.d) {
+        board(this.space, v, stop, dt)
+        if (stop.in?.hidden && this.ride?.passenger === stop.in) this.ride.bus = v
+        return
+      }
+    }
     if (stop && v.d === stop.d) {
       const serve = stop.bin ? collect : exchange
       return serve(this.space, v, stop, dt)
@@ -543,6 +589,7 @@ export class Traffic {
 
   step(dt, demand) {
     this.time += dt
+    if (this.ride) requestBus(this)
     if (this.collection) this.collection.truck ??= this.enter(this.collection)
     this.pace = 1 + 0.25 * Math.max(0, 1 - demand / 85)
     // Meter inflow as queues grow. Leave storage for circulating traffic,
@@ -585,6 +632,7 @@ export class Traffic {
     for (const v of gates) this.advance(v, dt)
     for (const v of this.cars) this.vent(v, dt)
     this.cars = this.cars.filter((v) => v.index < v.path.length)
+    if (this.ride?.bus && !this.cars.includes(this.ride.bus)) this.ride = null
     if (this.race) {
       this.race.riders = this.race.riders.filter((v) => v.index < v.path.length)
       if (!this.race.riders.length) this.race = null

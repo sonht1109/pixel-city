@@ -10,7 +10,19 @@ export { dog, pedestrian } from './figures.js'
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
 export const maxBoxes = { vehicle: 46, walker: 33, dog: 15, train: 28, barrier: 8 }
 
-function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
+export function busSign({ box }) {
+  box(0.9, 1.4, 0.12, 2.8, 0.12, silver)
+  box(0.9, 0.22, 0.32, 0.44, 0.32, ink)
+  box(0.9, 2.88, 1.08, 1.12, 0.14, 0x1658b6)
+  box(0.9, 2.92, 0.75, 0.67, 0.16, cream)
+  box(0.9, 3.01, 0.59, 0.26, 0.18, glass)
+  for (const s of sides) {
+    box(0.9 + s * 0.22, 2.71, 0.12, 0.11, 0.18, ink)
+    box(0.9 + s * 0.22, 2.54, 0.14, 0.15, 0.16, cream)
+  }
+}
+
+function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake, open) {
   shadow(10.5, 2.65)
   box(0, 0.45, 10.22, 0.35, 2.24, ink)
   box(0, 0.99, 10.3, 0.96, 2.35, c)
@@ -22,7 +34,7 @@ function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
   // Recessed double doors, with a bright threshold.
   for (const x of [-1.22, 4.08]) {
     box(x, 1.51, 1.11, 2.24, 2.4, ink)
-    for (const s of sides) box(x + s * 0.24, 1.64, 0.39, 1.65, 2.42, glass)
+    for (const s of sides) box(x + s * (open ? 0.65 : 0.24), 1.64, 0.39, 1.65, 2.42, glass)
     box(x, 0.45, 1.12, 0.08, 2.43, 0xffc434)
   }
   box(0, 2.72, 10.3, 0.2, 2.4, c)
@@ -56,7 +68,7 @@ function turnSignal({ lamp, pool }, kind, side) {
 export function vehicle(parts, v, clothing, turning = 0, flash = false) {
   const brake = v.speed < 1.2 ? 0xff3b30 : 0xb32937
   const color = paint[v.color]
-  if (v.kind === BUS) bus(parts, v.brand, brake)
+  if (v.kind === BUS) bus(parts, v.brand, brake, v.stops?.[0]?.group)
   else if (v.kind === BIKE) motorbike(parts, v, color, brake, clothing, flash)
   else if (v.kind === CYCLO) cyclo(parts, v, color, clothing)
   else if (v.kind === TUKTUK) tuktuk(parts, v, color, brake, clothing)

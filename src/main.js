@@ -16,6 +16,7 @@ import {
   RotateCw,
   Trash2,
   Truck,
+  BusFront,
   CarTaxiFront,
   Flag,
   Copy,
@@ -45,6 +46,7 @@ import {
 } from './locations.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
+import { waitAt } from './buses.js'
 import { taxiToFollow } from './taxis.js'
 import { Metro } from './metro.js'
 import { Walkers } from './walkers.js'
@@ -81,6 +83,7 @@ const icons = () =>
       RotateCw,
       Trash2,
       Truck,
+      BusFront,
       CarTaxiFront,
       Flag,
       Copy,
@@ -375,7 +378,8 @@ function showLocation() {
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = metro = null
-  $('pickup').hidden = $('race').hidden = $('taxi').hidden = true
+  $('bus-stops').replaceChildren()
+  $('bus').hidden = $('pickup').hidden = $('race').hidden = $('taxi').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -446,8 +450,15 @@ function startTraffic() {
     $('left').checked,
     undefined,
     region.regionCodes,
-    { buildings, bins: data.flatMap((t) => t.detail.bins) },
+    {
+      buildings,
+      bins: data.flatMap((t) => t.detail.bins),
+      busStops: data.flatMap((t) => t.busStops),
+      hour: now.hour,
+    },
   )
+  stats.busStops = simulation.busStops.length
+  setupBusStops()
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // One barrier before a group of tracks is enough.
   view.barriers = edges
@@ -586,22 +597,94 @@ const syncPickup = followButton('pickup', 'Follow trash truck')
 const syncRace = followButton('race', 'View race')
 const syncTaxi = followButton('taxi', 'Follow taxi')
 
+const busButtons = new Map()
+let nearestStop
+$('bus').onclick = () => {
+  if (simulation.ride) view.stopFollowing()
+  else joinBus(nearestStop)
+}
+
+function setupBusStops() {
+  $('bus-stops').replaceChildren()
+  busButtons.clear()
+  nearestStop = null
+  for (const stop of simulation.busStops) {
+    if (!stop.route) continue
+    const button = document.createElement('button')
+    button.title = 'Wait at ' + (stop.name || 'bus stop')
+    button.setAttribute('aria-label', button.title)
+    button.innerHTML = '<i data-lucide="bus-front"></i>'
+    button.onclick = () => joinBus(stop)
+    $('bus-stops').append(button)
+    busButtons.set(stop, button)
+  }
+  icons()
+}
+
+function joinBus(stop) {
+  const ride = waitAt(simulation, stop)
+  if (ride) view.follow(ride)
+}
+
+function syncBus() {
+  const { ride, busOpen } = simulation
+  const button = $('bus')
+  const available = busOpen && !view.following
+  $('bus-stops').hidden = !available
+  button.hidden = !ride && !(available && busButtons.size)
+  if (button.hidden) return
+  if (available && (view.dirty || !nearestStop)) {
+    let distance = Infinity
+    for (const [stop, marker] of busButtons) {
+      const { x, y, visible } = view.project(stop, 3.5)
+      marker.hidden = !visible
+      if (visible) marker.style.transform = `translate(${x - 14}px, ${y - 28}px)`
+      const d = Math.hypot(stop.x - view.focus.x, stop.z - view.focus.z)
+      if (d < distance) {
+        distance = d
+        nearestStop = stop
+      }
+    }
+  }
+  const name = (ride?.platform ?? nearestStop)?.name || 'bus stop'
+  const label = !ride
+    ? 'Wait for bus'
+    : ride.bus
+      ? 'Riding bus · Stop following'
+      : 'Cancel wait · ' + name
+  const span = button.querySelector('span')
+  if (span.textContent !== label) {
+    span.textContent = label
+    button.setAttribute('aria-pressed', String(!!ride))
+  }
+  const title = ride ? label : 'Wait at ' + name
+  if (button.title !== title) button.title = title
+}
+
 function syncActivities() {
   // Wait for the first live report before starting a race. Use the same
   // clear fallback as the scene if the weather service is unavailable.
   if (look.weather !== 'auto' || current || weatherFailed)
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
+  if (simulation.ride && view.following?.run !== simulation.ride) {
+    if (simulation.ride.platform.waiting === simulation.ride.passenger)
+      simulation.ride.platform.waiting = null
+    simulation.ride = null
+  }
   const taxi = taxiToFollow(simulation.cars, view.following?.run)
   stats.pickups = collection?.stops.length ?? 0
   if (view.following) {
     const { run } = view.following
-    if (run !== collection && run !== race && run !== taxi) view.stopFollowing()
+    if (run === simulation.ride)
+      view.trackVehicle(run.bus ? simulation.position(run.bus) : run.platform)
+    else if (run !== collection && run !== race && run !== taxi) view.stopFollowing()
     else {
       const target = run === taxi ? taxi : (run.truck ?? run.focus)
       if (target) view.trackVehicle(simulation.position(target))
     }
   }
+  syncBus()
   syncPickup(collection)
   syncRace(race)
   syncTaxi(taxi)
@@ -941,6 +1024,7 @@ document.addEventListener('keydown', (event) => {
 function syncDay() {
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
   if (walkers) walkers.plan = now
+  simulation?.busHours(now.hour)
   const slider = $('hour')
   slider.value = now.hour
   slider.setAttribute('aria-valuetext', now.clock)

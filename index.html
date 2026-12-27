@@ -14,6 +14,7 @@
         tabindex="0"
         aria-label="3D neighborhood. Drag to pan, right-drag or toggle Rotate to orbit and tilt, scroll to zoom. Arrow keys pan, Q and E rotate, R and F tilt."
       ></canvas>
+      <div id="bus-stops"></div>
       <div id="marker" hidden>
         <svg width="44" height="54" viewBox="0 0 44 54" shape-rendering="crispEdges">
           <path
@@ -188,6 +189,9 @@
         >
       </section>
       <div class="traffic">
+        <button class="card yellow" id="bus" aria-pressed="false" hidden>
+          <i data-lucide="bus-front"></i><span>Wait for bus</span>
+        </button>
         <button class="card yellow" id="race" aria-pressed="false" hidden>
           <i data-lucide="flag"></i><span>View race</span>
         </button>

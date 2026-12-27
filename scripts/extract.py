@@ -30,8 +30,12 @@ reader = (osm.FileProcessor(source)
 date = reader.header.get('osmosis_replication_timestamp')
 for item in reader:
     if item.is_node():
-        if abs(item.lat-lat) < node_bounds[0] and abs(item.lon-lon) < node_bounds[1] and (
-                item.tags.get('highway') in ('traffic_signals','crossing','stop','give_way') or item.tags.get('natural') == 'tree'):
+        if abs(item.lat-lat) >= node_bounds[0] or abs(item.lon-lon) >= node_bounds[1]:
+            continue
+        highway = item.tags.get('highway')
+        if highway == 'bus_stop' or (item.tags.get('public_transport') == 'platform' and item.tags.get('bus') == 'yes'):
+            nodes[item.id] = [item.lat, item.lon, 'bus_stop', item.tags.get('name', '')]
+        elif highway in ('traffic_signals','crossing','stop','give_way') or item.tags.get('natural') == 'tree':
             nodes[item.id] = [item.lat, item.lon, item.tags.get('highway','tree')]
     elif item.is_way():
         if len(item.nodes) < 2:

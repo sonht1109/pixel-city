@@ -137,7 +137,9 @@ for (const pin of selected) {
     roads,
     parts.flatMap((t) => t.turns),
   )
-  const sim = new Traffic(edges, region.cx, region.cz, pin.left, seed, pin.regionCodes)
+  const sim = new Traffic(edges, region.cx, region.cz, pin.left, seed, pin.regionCodes, {
+    busStops: parts.flatMap((t) => t.busStops),
+  })
   const walkers = new Walkers({
     roads,
     edges,

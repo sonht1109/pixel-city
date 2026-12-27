@@ -17,8 +17,8 @@ export const samples = [
 export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
-export const revision = '2026-12-24'
-export const generator = 32
+export const revision = '2026-12-24-bus'
+export const generator = 33
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -118,7 +118,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way[historic=city_gate];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way[historic=city_gate];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[highway=bus_stop];node[public_transport=platform][bus=yes];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -162,15 +162,15 @@ export function sliceChunks(data, region, chunks) {
     minZ: c.z * chunkSize - chunkMargin,
     maxZ: (c.z + 1) * chunkSize + chunkMargin,
     ways: [],
-    trees: [],
+    standalone: [],
     turns: [],
   }))
   const byId = new Map(boxes.map((b) => [b.id, b]))
   for (const [id, p] of coords) {
-    if (p.tag !== 'tree') continue
+    if (p.tag !== 'tree' && p.tag !== 'bus_stop') continue
     for (const box of boxes) {
       if (p.x >= box.minX && p.x <= box.maxX && p.z >= box.minZ && p.z <= box.maxZ)
-        box.trees.push(id)
+        box.standalone.push(id)
     }
   }
   const wayChunks = new Map()
@@ -215,7 +215,7 @@ export function sliceChunks(data, region, chunks) {
   }
   const result = new Map()
   for (const box of boxes) {
-    const ids = new Set(box.trees)
+    const ids = new Set(box.standalone)
     for (const [, refs, , holes] of box.ways) {
       for (const ref of refs) ids.add(ref)
       if (holes) for (const ring of holes) for (const ref of ring) ids.add(ref)
@@ -238,7 +238,12 @@ export function decode(elements) {
     lakes = []
   for (const e of elements) {
     const tags = e.tags || {}
-    if (e.type === 'node')
+    if (
+      e.type === 'node' &&
+      (tags.highway === 'bus_stop' || (tags.public_transport === 'platform' && tags.bus === 'yes'))
+    )
+      nodes[e.id] = [e.lat, e.lon, 'bus_stop', tags.name ?? '']
+    else if (e.type === 'node')
       nodes[e.id] = [
         e.lat,
         e.lon,
@@ -506,6 +511,7 @@ export function splitMap(data, region, missing) {
   // The approach and the portal can belong to different tiles. Share their
   // clearance zones during mesh generation, including on single-tile rebuilds.
   const approaches = []
+  const stopClearances = []
   const buckets = new Map(
     missing.map(({ id, i, j }) => [
       id,
@@ -522,6 +528,8 @@ export function splitMap(data, region, missing) {
         nearby: [],
         rails: [],
         stations: [],
+        busStops: [],
+        stopClearances,
       },
     ]),
   )
@@ -545,13 +553,16 @@ export function splitMap(data, region, missing) {
   }
   const bucket = (x, z) => buckets.get(Math.floor(x / size) + ',' + Math.floor(z / size))
   const points = new Map()
-  for (const [id, [lat, lon, tag]] of Object.entries(data.nodes)) {
+  for (const [id, [lat, lon, tag, name]] of Object.entries(data.nodes)) {
     const x = (lon - region.lon) * region.dx,
       z = (region.lat - lat) * metres
     const p = { id: Number(id), x, z, tag }
     points.set(p.id, p)
     if (tag === 'tree') bucket(x, z)?.trees.push(p)
-    else if (tag === 'station') bucket(x, z)?.stations.push(p)
+    else if (tag === 'bus_stop') {
+      stopClearances.push(p)
+      bucket(x, z)?.busStops.push({ ...p, name })
+    } else if (tag === 'station') bucket(x, z)?.stations.push(p)
   }
   for (const turn of data.turns) {
     const via = points.get(turn[1])

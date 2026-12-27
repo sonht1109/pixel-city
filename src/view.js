@@ -4,7 +4,16 @@ import { boundary, panLimit, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { maxTrainCars } from './metro.js'
-import { barrier, dog, maxBoxes, pedestrian, trafficLight, train, vehicle } from './models.js'
+import {
+  barrier,
+  busSign,
+  dog,
+  maxBoxes,
+  pedestrian,
+  trafficLight,
+  train,
+  vehicle,
+} from './models.js'
 import { collector } from './collection.js'
 import { sanitationWorker, trashBin } from './sanitation.js'
 import { signPalette } from './places.js'
@@ -671,6 +680,11 @@ export class View {
         )
       : 4
     this.cam = { ...this.cam, zoom, pitch: 1.22 }
+    if (run.platform) {
+      this.cam.rotation = (run.side < 0 ? Math.PI : 0) - run.platform.angle
+      this.cam.pitch = 1.05
+      this.cam.zoom = 6
+    }
     if (stop?.door) {
       // Look across the road at the passenger, away from the building wall.
       this.cam.rotation = (stop.across > 0 ? Math.PI : 0) - run.track.points[stop.point].angle
@@ -697,7 +711,7 @@ export class View {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
-    const maxZoom = this.following?.run.stops?.[0]?.door ? 6 : 4
+    const maxZoom = this.following?.run.platform || this.following?.run.stops?.[0]?.door ? 6 : 4
     cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, maxZoom)
     cam.pitch = clampPitch(cam.pitch ?? this.defaultPitch ?? 0.72)
     this.pitch = cam.pitch
@@ -899,6 +913,13 @@ export class View {
           Math.atan2(0.16, distance),
         )
       }
+    }
+    for (const stop of sim.busStops) {
+      if (!beginModel(stop, 10)) continue
+      busSign(parts)
+      for (const person of [stop.waiting, stop.active?.in, stop.active?.out])
+        if (person && !person.hidden && beginModel(person, 4))
+          pedestrian(parts, person, this.look.clothing)
     }
     for (const signal of this.signals) {
       if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)

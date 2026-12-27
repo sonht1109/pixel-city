@@ -10,17 +10,17 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
     target.mkdir(parents=True, exist_ok=True)
     dx = 111320 * math.cos(math.radians(lat))
     scale = 1000
-    meta = dict(id=city, date=date, version=2, lat=lat, lon=lon, radius=radius, scale=scale)
+    meta = dict(id=city, date=date, version=3, lat=lat, lon=lon, radius=radius, scale=scale)
 
     def cell(n):
         y, x = nodes[n][:2]
         return math.floor((x-lon)*dx/scale), math.floor((lat-y)*111320/scale)
 
-    cells = {(x, z): dict(ways=[], trees=[], turns=[])
+    cells = {(x, z): dict(ways=[], points=[], turns=[])
              for x in range(-radius, radius) for z in range(-radius, radius)}
     for n, p in nodes.items():
-        if len(p) > 2 and p[2] == 'tree' and cell(n) in cells:
-            cells[cell(n)]['trees'].append(n)
+        if len(p) > 2 and p[2] in ('tree', 'bus_stop') and cell(n) in cells:
+            cells[cell(n)]['points'].append(n)
 
     # Keep entire ways for stable OSM node IDs and complete building footprints.
     # Cover long segments even when neither endpoint falls inside the chunk.
@@ -64,7 +64,7 @@ def write_pack(city, date, lat, lon, nodes, ways, turns, radius):
                 cells[key]['turns'].append(turn)
 
     for (x,z), chunk in cells.items():
-        ids = set(chunk.pop('trees'))
+        ids = set(chunk.pop('points'))
         for way in chunk['ways']:
             ids.update(way[1])
             if len(way) > 3:
