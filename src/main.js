@@ -17,6 +17,7 @@ import {
   Trash2,
   Truck,
   BusFront,
+  SignpostBig,
   CarTaxiFront,
   Flag,
   Copy,
@@ -87,6 +88,7 @@ const icons = () =>
       Trash2,
       Truck,
       BusFront,
+      SignpostBig,
       CarTaxiFront,
       Flag,
       Copy,
@@ -382,6 +384,7 @@ function showLocation() {
   tiles = new Map()
   simulation = walkers = metro = null
   $('bus-stops').replaceChildren()
+  $('stop-toggle').hidden = true
   $('bus').hidden = $('pickup').hidden = $('race').hidden = $('taxi').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
@@ -594,7 +597,7 @@ function followButton(id, label) {
     if (button.hidden !== hidden) button.hidden = hidden
     if (button.getAttribute('aria-pressed') !== String(active)) {
       button.setAttribute('aria-pressed', String(active))
-      button.querySelector('span').textContent = active ? 'Stop following' : label
+      button.setAttribute('aria-label', active ? 'Stop following' : label)
     }
   }
 }
@@ -602,8 +605,22 @@ const syncPickup = followButton('pickup', 'Follow trash truck')
 const syncRace = followButton('race', 'View race')
 const syncTaxi = followButton('taxi', 'Follow taxi')
 
+const stopToggle = $('stop-toggle')
+let showStops = checkedPreference('show-bus-stops', false)
+function updateStopToggle() {
+  stopToggle.setAttribute('aria-pressed', String(showStops))
+  stopToggle.setAttribute('aria-label', showStops ? 'Hide bus stops' : 'Show bus stops')
+}
+updateStopToggle()
+stopToggle.onclick = () => {
+  showStops = !showStops
+  remember('show-bus-stops', showStops)
+  updateStopToggle()
+  view.dirty = true
+}
+
 const busButtons = new Map()
-let nearestStop
+let nearestStop, markersClosed
 $('bus').onclick = () => {
   if (simulation.ride) view.stopFollowing()
   else joinBus(nearestStop)
@@ -611,10 +628,14 @@ $('bus').onclick = () => {
 
 function setupBusStops() {
   $('bus-stops').replaceChildren()
+  view.shelterAtPin = simulation.busStops.some(
+    (stop) => Math.hypot(stop.x - region.x, stop.z - region.z) < 5,
+  )
+  view.update()
   busButtons.clear()
   nearestStop = null
+  markersClosed = undefined
   for (const stop of simulation.busStops) {
-    if (!stop.route) continue
     const button = document.createElement('button')
     button.innerHTML = '<i data-lucide="bus-front"></i>'
     button.onclick = () => joinBus(stop)
@@ -625,6 +646,10 @@ function setupBusStops() {
 }
 
 function joinBus(stop) {
+  if (!stop.route) {
+    notice((stop.name || 'Bus stop') + ' · No simulated bus route here', false, 4000)
+    return
+  }
   if (!simulation.busOpen) {
     notice((stop.name || 'Bus stop') + ' · Buses run from 5 AM to 10 PM', false, 4000)
     return
@@ -638,53 +663,66 @@ function syncBus() {
   const button = $('bus')
   const available = !view.following
   if (view.dirty) $('marker').style.visibility = ride ? 'hidden' : ''
+  stopToggle.hidden = !available || !busButtons.size
   button.hidden = !ride && !(available && busOpen && busButtons.size)
   const markers = $('bus-stops')
-  markers.hidden = !available
+  markers.hidden = !showStops || !available
   if (!busButtons.size) return
   const closed = !busOpen
-  if (markers.hasAttribute('data-closed') !== closed || !nearestStop) {
+  if (markersClosed !== closed) {
+    markersClosed = closed
     markers.toggleAttribute('data-closed', closed)
     for (const [stop, marker] of busButtons) {
       const name = stop.name || 'bus stop'
-      marker.title = busOpen ? 'Wait at ' + name : name + ' · Closed · 5 AM–10 PM'
+      marker.toggleAttribute('data-unserved', !stop.route)
+      marker.title = !stop.route
+        ? name + ' · No simulated route'
+        : busOpen
+          ? 'Wait at ' + name
+          : name + ' · Closed · 5 AM–10 PM'
       marker.setAttribute('aria-label', marker.title)
     }
   }
-  if (available && (view.dirty || !nearestStop)) {
+  if (available && view.dirty) {
     const pinAt = view.project({ x: region.x, y: view.pinY, z: region.z }, 1)
     let distance = Infinity
     for (const [stop, marker] of busButtons) {
-      const { x, y, visible } = view.project(stop, 3.5)
-      marker.hidden = !visible
-      if (visible) {
-        // Keep the stop clickable even when a shared pin sits on top of it.
-        const overlap =
-          !$('marker').hidden && Math.abs(x - pinAt.x) < 40 && y > pinAt.y - 58 && y < pinAt.y + 32
-        const center = overlap ? pinAt.x + (x < pinAt.x ? -42 : 42) : x
-        marker.style.transform = `translate(${center - 14}px, ${y - 28}px)`
-      }
       const d = Math.hypot(stop.x - view.focus.x, stop.z - view.focus.z)
-      if (d < distance) {
+      if (stop.route && d < distance) {
         distance = d
         nearestStop = stop
       }
+      if (!showStops) continue
+      const { x, y, visible } = view.project(stop, 5)
+      marker.hidden = !visible
+      if (!visible) continue
+      // Keep signs clear of the pin and its dotted line down to the roof.
+      const overlap =
+        !$('marker').hidden &&
+        Math.abs(x - pinAt.x) < 40 &&
+        y > pinAt.y - view.pinLift - 58 &&
+        y < pinAt.y + 32
+      let center = x
+      if (overlap) {
+        const left = pinAt.x - 42,
+          right = pinAt.x + 42
+        center = (x < pinAt.x && left >= 16) || right > view.canvas.clientWidth - 16 ? left : right
+      }
+      marker.style.transform = `translate(${center - 14}px, ${y - 28}px)`
     }
   }
+  if (!ride && !nearestStop) button.hidden = true
   if (button.hidden) return
   const name = (ride?.platform ?? nearestStop)?.name || 'bus stop'
   const label = !ride
-    ? 'Wait for bus'
+    ? 'Wait for bus · ' + name
     : ride.bus
       ? 'Riding bus · Stop following'
       : 'Cancel wait · ' + name
-  const span = button.querySelector('span')
-  if (span.textContent !== label) {
-    span.textContent = label
+  if (button.getAttribute('aria-label') !== label) {
+    button.setAttribute('aria-label', label)
     button.setAttribute('aria-pressed', String(!!ride))
   }
-  const title = ride ? label : 'Wait at ' + name
-  if (button.title !== title) button.title = title
 }
 
 function syncActivities() {

@@ -8,17 +8,57 @@ import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
 export { dog, pedestrian } from './figures.js'
 
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
-export const maxBoxes = { vehicle: 46, walker: 33, dog: 15, train: 28, barrier: 8 }
+export const maxBoxes = { vehicle: 46, walker: 33, dog: 15, train: 28, barrier: 8, shelter: 44 }
 
-export function busSign({ box }) {
-  box(0.9, 1.4, 0.12, 2.8, 0.12, silver)
-  box(0.9, 0.22, 0.32, 0.44, 0.32, ink)
-  box(0.9, 2.88, 1.08, 1.12, 0.14, 0x1658b6)
-  box(0.9, 2.92, 0.75, 0.67, 0.16, cream)
-  box(0.9, 3.01, 0.59, 0.26, 0.18, glass)
-  for (const s of sides) {
-    box(0.9 + s * 0.22, 2.71, 0.12, 0.11, 0.18, ink)
-    box(0.9 + s * 0.22, 2.54, 0.14, 0.15, 0.16, cream)
+// The front door lines up with x=0. Keep the street side open and
+// leave space beyond the other end for people getting off at the rear.
+export function busShelter({ box, pane, lamp, pool }, side, dark) {
+  const blue = 0x1464cc,
+    trim = 0x163756,
+    yellow = 0xffbf25
+  const light = dark ? lamp : box
+  const center = -1.25
+  box(center, -0.045, 6.4, 0.16, 2.6, 0xb6c8d2, side * 0.12)
+  box(center, 0.045, 6.38, 0.025, 0.17, yellow, -side * 1.03)
+  // Framed glass back and two short windbreaks.
+  for (const end of sides) {
+    const x = center + end * 2.98
+    for (const z of [-0.83, 1.25]) {
+      box(x, 1.49, 0.14, 2.98, 0.14, trim, side * z)
+      box(x, 0.22, 0.22, 0.42, 0.22, blue, side * z)
+    }
+    pane(x, 1.55, 0.07, 2.69, 2, 0x60c8e8, side * 0.21)
+    box(x, 1.08, 0.1, 0.09, 2, blue, side * 0.21)
+    pane(center + end * 1.49, 1.54, 2.9, 2.7, 0.07, 0x77c7df, side * 1.25)
+  }
+  box(center, 1.45, 0.1, 2.9, 0.14, trim, side * 1.25)
+  box(center, 0.2, 6, 0.34, 0.13, trim, side * 1.25)
+  box(center, 1.08, 6, 0.09, 0.1, blue, side * 1.25)
+  // Route board behind the waiting area.
+  box(-3.46, 1.63, 1.16, 1.84, 0.16, cream, side * 1.14)
+  box(-3.46, 2.4, 1.18, 0.3, 0.18, blue, side * 1.14)
+  for (const i of [0, 1, 2, 3]) {
+    box(-3.78, 1.04 + i * 0.32, 0.18, 0.17, 0.19, i % 2 ? blue : yellow, side * 1.14)
+    box(-3.31, 1.04 + i * 0.32, 0.52, 0.1, 0.19, trim, side * 1.14)
+  }
+  // Recessed skylight inside a blue canopy with a lit curb edge.
+  pane(center, 3.07, 5.6, 0.13, 2, 0x55b8ec, side * 0.14)
+  for (const end of sides) {
+    box(center + end * 3.04, 3.05, 0.56, 0.32, 2.8, blue, side * 0.14)
+    box(center, 3.05, 6.65, 0.33, 0.44, blue, side * (0.14 + end * 1.18))
+    box(center, 3.13, 6.66, 0.085, 0.46, yellow, side * (0.14 + end * 1.18))
+    box(center + end * 1.68, 3.12, 0.09, 0.12, 2, silver, side * 0.14)
+  }
+  light(center, 2.87, 5.72, 0.065, 0.15, headlight, -side * 1.08)
+  if (dark) pool(center, 0.1, 7.2, 1, 4, 0xffe3a6)
+  // A double-sided bus pictogram above the end post.
+  const sign = 1.67
+  light(sign, 3.95, 1.45, 1.5, 0.18, blue, -side * 0.88)
+  light(sign, 4, 0.99, 0.94, 0.2, cream, -side * 0.88)
+  box(sign, 4.12, 0.8, 0.4, 0.22, trim, -side * 0.88)
+  for (const end of sides) {
+    box(sign + end * 0.31, 3.7, 0.15, 0.14, 0.23, trim, -side * 0.88)
+    light(sign + end * 0.31, 3.47, 0.18, 0.2, 0.21, cream, -side * 0.88)
   }
 }
 

@@ -14,7 +14,7 @@
         tabindex="0"
         aria-label="3D neighborhood. Drag to pan, right-drag or toggle Rotate to orbit and tilt, scroll to zoom. Arrow keys pan, Q and E rotate, R and F tilt."
       ></canvas>
-      <div id="bus-stops"></div>
+      <div id="bus-stops" hidden></div>
       <div id="marker" hidden>
         <svg width="44" height="54" viewBox="0 0 44 54" shape-rendering="crispEdges">
           <path
@@ -189,31 +189,38 @@
         >
       </section>
       <div class="traffic">
-        <button class="card yellow" id="bus" aria-pressed="false" hidden>
-          <i data-lucide="bus-front"></i><span>Wait for bus</span>
-        </button>
-        <button class="card yellow" id="race" aria-pressed="false" hidden>
-          <i data-lucide="flag"></i><span>View race</span>
-        </button>
-        <button class="card yellow" id="pickup" aria-pressed="false" hidden>
-          <i data-lucide="truck"></i><span>Follow trash truck</span>
-        </button>
-        <button class="card yellow" id="taxi" aria-pressed="false" hidden>
-          <i data-lucide="car-taxi-front"></i><span>Follow taxi</span>
-        </button>
-        <div class="playback">
-          <button class="card yellow" id="pause" aria-label="Pause traffic">
+        <div class="card playback" role="group" aria-label="Traffic controls">
+          <button class="yellow" id="pause" aria-label="Pause traffic">
             <i data-lucide="pause"></i>
           </button>
           <button
-            class="card"
             id="time-toggle"
             aria-label="Time controls"
-            title="Time controls"
             aria-expanded="false"
             aria-controls="time-controls"
           >
             <i data-lucide="clock"></i>
+          </button>
+          <button
+            id="stop-toggle"
+            aria-label="Show bus stops"
+            aria-controls="bus-stops"
+            aria-pressed="false"
+            hidden
+          >
+            <i data-lucide="signpost-big"></i>
+          </button>
+          <button id="bus" aria-label="Wait for bus" aria-pressed="false" hidden>
+            <i data-lucide="bus-front"></i>
+          </button>
+          <button id="race" aria-label="View race" aria-pressed="false" hidden>
+            <i data-lucide="flag"></i>
+          </button>
+          <button id="pickup" aria-label="Follow trash truck" aria-pressed="false" hidden>
+            <i data-lucide="truck"></i>
+          </button>
+          <button id="taxi" aria-label="Follow taxi" aria-pressed="false" hidden>
+            <i data-lucide="car-taxi-front"></i>
           </button>
         </div>
         <div class="card day" id="time-controls" hidden>

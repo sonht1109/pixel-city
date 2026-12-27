@@ -109,7 +109,7 @@ export class Traffic {
     this.tracks = new WeakMap()
     this.bikeTracks = new WeakMap()
     this.byEntry = new WeakMap()
-    this.busStops = busNetwork(this, busStops)
+    this.busStops = busNetwork(this, busStops, edges)
     this.busRandom = rng(seed ^ 0x73b59a)
     this.reset()
     this.busHours(hour)

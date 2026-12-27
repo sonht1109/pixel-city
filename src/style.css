@@ -163,7 +163,8 @@ a {
   border-radius: 8px;
   box-shadow: 0 2px 0 #192638;
 }
-#bus-stops[data-closed] button {
+#bus-stops[data-closed] button,
+#bus-stops [data-unserved] {
   background: #52647a;
 }
 #bus-stops button:hover {
@@ -172,11 +173,6 @@ a {
 #bus-stops svg {
   width: 17px;
   height: 17px;
-}
-#bus span {
-  max-width: min(55vw, 330px);
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 #bubbles {
   position: absolute;
@@ -232,6 +228,14 @@ a {
   height: 32px;
   background: url('./honk.svg') center / contain no-repeat;
   transform-origin: left center;
+}
+#marker::after {
+  content: '';
+  position: absolute;
+  left: 21px;
+  top: 52px;
+  height: var(--lift, 0px);
+  border-left: 2px dotted #ffbb25;
 }
 #marker {
   position: absolute;
@@ -425,12 +429,10 @@ small {
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
-.playback,
 .actions,
 nav {
   gap: 12px;
 }
-.playback button,
 .actions button,
 nav button {
   width: 50px;
@@ -485,19 +487,59 @@ nav {
 }
 .playback {
   order: 1;
+  padding: 4px;
+  gap: 2px;
 }
-.traffic > button {
-  padding: 8px 14px;
-  font-size: 14px;
-  white-space: nowrap;
+.playback button {
+  position: relative;
+  width: 42px;
+  height: 40px;
+  border-radius: 9px;
 }
-.traffic > button svg {
-  width: 20px;
-  height: 20px;
-}
+.playback button[aria-pressed='true'],
 #time-toggle[aria-expanded='true'] {
   color: var(--on-gold);
   background: var(--gold);
+}
+.playback button[aria-pressed='true']:not(#stop-toggle)::before {
+  content: '×';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  width: 16px;
+  font: bold 14px/16px sans-serif;
+}
+.playback button::after {
+  content: attr(aria-label);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(250px, 68vw);
+  padding: 6px 10px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+}
+.traffic:has(.day:not([hidden])) .playback button::after {
+  bottom: calc(100% + 155px);
+}
+.playback button:focus-visible::after {
+  visibility: visible;
+}
+@media (hover: hover) {
+  .playback button:hover::after {
+    visibility: visible;
+  }
 }
 #pause svg {
   fill: var(--on-gold);
@@ -906,7 +948,9 @@ dialog::backdrop {
   .actions {
     gap: 7px;
   }
-  .playback button,
+  .playback button {
+    width: 40px;
+  }
   .actions button,
   nav button,
   #share {
@@ -961,6 +1005,14 @@ dialog::backdrop {
   }
 }
 
+@media (max-width: 500px) {
+  .playback {
+    position: relative;
+  }
+  .playback button:not([aria-pressed='true']) {
+    position: static;
+  }
+}
 @media (max-width: 460px) and (min-height: 511px) {
   footer {
     flex-direction: column;
@@ -975,6 +1027,9 @@ dialog::backdrop {
 }
 
 @media (max-width: 350px) {
+  .playback button {
+    width: 38px;
+  }
   .day-type span {
     display: none;
   }

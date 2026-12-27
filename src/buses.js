@@ -48,7 +48,29 @@ function platforms(track, path, stops, side) {
   return [...best.values()].sort((a, b) => a.d - b.d)
 }
 
-export function busNetwork(sim, nodes) {
+// Some mapped platforms have no simulated through route. Face their
+// shelters toward the nearest curb without making them boarding points.
+function alignShelter(stop, edges, side) {
+  let closest = 12,
+    curb
+  for (const road of edges) {
+    if (road.level || road.yA || road.yB || !(road.modes & 1)) continue
+    const dx = stop.x - road.a.x,
+      dz = stop.z - road.a.z
+    const along = Math.max(0, Math.min(road.length, dx * road.dx + dz * road.dz))
+    const outside = Math.sign(dz * road.dx - dx * road.dz) || side
+    const offset = (road.width / 2 + 1.3) * outside
+    const x = road.a.x + road.dx * along - road.dz * offset
+    const z = road.a.z + road.dz * along + road.dx * offset
+    const distance = Math.hypot(stop.x - x, stop.z - z)
+    if (distance >= closest) continue
+    closest = distance
+    curb = { x, z, angle: Math.atan2(road.dz, road.dx) + (outside === side ? 0 : Math.PI) }
+  }
+  if (curb) Object.assign(stop, curb)
+}
+
+export function busNetwork(sim, nodes, edges) {
   const stops = nodes.map((p) => ({ ...p, y: 0, angle: 0 }))
   const byTrack = new Map()
   if (!stops.length) return stops
@@ -67,7 +89,10 @@ export function busNetwork(sim, nodes) {
     }
   }
   for (const stop of stops) {
-    if (!stop.best) continue
+    if (!stop.best) {
+      alignShelter(stop, edges, sim.side)
+      continue
+    }
     const { x, z, angle } = stop.best
     Object.assign(stop, { x, z, angle })
     delete stop.best

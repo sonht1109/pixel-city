@@ -6,7 +6,7 @@ import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { maxTrainCars } from './metro.js'
 import {
   barrier,
-  busSign,
+  busShelter,
   dog,
   maxBoxes,
   pedestrian,
@@ -486,16 +486,23 @@ export class View {
     }
     const maxVehicles = 350,
       maxWalkers = 240
-    const maxSignals = 600,
+    const maxShelters = 100,
+      maxSignals = 600,
       maxBarriers = 40
     this.movers = instances(
       cube,
       this.paint,
       maxVehicles * maxBoxes.vehicle +
         maxWalkers * (maxBoxes.walker + maxBoxes.dog) +
+        maxShelters * maxBoxes.shelter +
         maxSignals * 10 +
         maxTrainCars * maxBoxes.train +
         maxBarriers * maxBoxes.barrier,
+    )
+    this.panes = instances(
+      cube,
+      new T.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false }),
+      maxShelters * 5,
     )
     this.umbrellas = instances(
       umbrellaGeometry(),
@@ -520,7 +527,11 @@ export class View {
     )
     // Lamps ignore scene light, so they stay bright at night.
     const lit = new T.MeshBasicMaterial({ toneMapped: false })
-    this.lamps = instances(cube, lit, maxVehicles * 7 + maxTrainCars * 3 + maxBarriers * 2)
+    this.lamps = instances(
+      cube,
+      lit,
+      maxShelters * 5 + maxVehicles * 7 + maxTrainCars * 3 + maxBarriers * 2,
+    )
     this.lenses = instances(
       new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateZ(Math.PI / 2),
       lit,
@@ -535,12 +546,13 @@ export class View {
         depthWrite: false,
         fog: false,
       }),
-      maxVehicles * 3 + maxSignals + maxTrainCars,
+      maxShelters + maxVehicles * 3 + maxSignals + maxTrainCars,
     )
     this.streetLens = new T.MeshStandardMaterial({ color: 0xc0c9cc })
     this.streetGlow = this.pools.material.clone()
     this.trafficMeshes = [
       this.movers,
+      this.panes,
       this.umbrellas,
       this.wheels,
       this.cabins,
@@ -586,6 +598,7 @@ export class View {
     s.cityShade.value.setHex(a.grade.shade)
     s.cityLight.value.setHex(a.grade.light)
     s.citySky.value.setHex(a.sky.color).multiplyScalar(a.sky.power)
+    this.shelteredClothing = { ...a.clothing, rain: false }
     this.paint.roughness = 0.58 - 0.36 * a.wet
     this.pools.visible = a.glow > 0
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
@@ -640,6 +653,7 @@ export class View {
     this.following = null
     for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
+    this.shelterAtPin = false
     this.defaultPitch = 0.72
     this.cam = {
       x: 0,
@@ -681,9 +695,9 @@ export class View {
       : 4
     this.cam = { ...this.cam, zoom, pitch: 1.22 }
     if (run.platform) {
-      this.cam.rotation = (run.side < 0 ? Math.PI : 0) - run.platform.angle
-      this.cam.pitch = 1.05
-      this.cam.zoom = 6
+      this.cam.rotation = (run.side < 0 ? Math.PI : 0) - run.platform.angle + 0.31
+      this.cam.pitch = 0.61
+      this.cam.zoom = 9
     }
     if (stop?.door) {
       // Look across the road at the passenger, away from the building wall.
@@ -711,7 +725,7 @@ export class View {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
-    const maxZoom = this.following?.run.platform || this.following?.run.stops?.[0]?.door ? 6 : 4
+    const maxZoom = this.following?.run.platform ? 9 : this.following?.run.stops?.[0]?.door ? 6 : 4
     cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, maxZoom)
     cam.pitch = clampPitch(cam.pitch ?? this.defaultPitch ?? 0.72)
     this.pitch = cam.pitch
@@ -744,8 +758,11 @@ export class View {
       this.scene.fog.far = 1100 + this.look.fog.far * depth
     }
     const pin = this.vector.set(region.x, this.pinY + 1, region.z).project(this.camera)
-    document.querySelector('#marker').style.transform =
-      `translate(${((pin.x + 1) * w) / 2 - 22}px,${((1 - pin.y) * h) / 2 - 54}px)`
+    // Lift the pin clear of the roof while keeping its tip at the mapped location.
+    this.pinLift = this.shelterAtPin ? Math.ceil(6.5 * this.scale) : 0
+    const marker = document.querySelector('#marker')
+    marker.style.setProperty('--lift', this.pinLift + 'px')
+    marker.style.transform = `translate(${((pin.x + 1) * w) / 2 - 22}px,${((1 - pin.y) * h) / 2 - 54 - this.pinLift}px)`
     document.querySelector('#compass svg').style.transform = `rotate(${a}rad)`
     const bar = document.querySelector('#scale'),
       metres = this.scale > 7 ? 10 : this.scale < 2.5 ? 50 : 20
@@ -865,6 +882,7 @@ export class View {
         )
     const parts = {
       box: place(this.movers),
+      pane: place(this.panes),
       umbrella: place(this.umbrellas),
       wheel: place(this.wheels),
       cabin: place(this.cabins),
@@ -916,10 +934,10 @@ export class View {
     }
     for (const stop of sim.busStops) {
       if (!beginModel(stop, 10)) continue
-      busSign(parts)
+      busShelter(parts, sim.side, this.look.streetlights || this.look.glow > 0)
       for (const person of [stop.waiting, stop.active?.in, stop.active?.out])
         if (person && !person.hidden && beginModel(person, 4))
-          pedestrian(parts, person, this.look.clothing)
+          pedestrian(parts, person, this.shelteredClothing)
     }
     for (const signal of this.signals) {
       if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { busShelter, maxBoxes } from '../src/models.js'
 import { waitAt } from '../src/buses.js'
 import {
   area,
@@ -95,6 +96,9 @@ for (const side of [1, -1]) {
       sim.busRandom = () => 1 // A requested pickup overrides a bus that would pass.
       const [stop] = sim.busStops
       const ride = waitAt(sim, stop)
+      assert.ok(ride.passenger.wait)
+      assert.equal(ride.passenger.x, stop.x)
+      assert.equal(ride.passenger.z, stop.z)
       for (let i = 0; i < 500 && !stop.active; i++) sim.step(0.05, 0)
       const bus = sim.cars[0]
       assert.equal(bus.kind, BUS)
@@ -174,4 +178,33 @@ test('only some buses stop, and waiting can flag down a passing bus already on t
   assert.equal(stop.active, scheduled.stops[0])
   assert.ok(stop.active.in && stop.active.out)
   assert.equal(sim.ride, null)
+})
+
+test('roofed shelters leave standing and boarding space open on either driving side', () => {
+  for (const side of [-1, 1])
+    for (const dark of [false, true]) {
+      const boxes = [],
+        panes = [],
+        lamps = []
+      busShelter(
+        {
+          box: (...args) => boxes.push(args),
+          pane: (...args) => panes.push(args),
+          lamp: (...args) => lamps.push(args),
+          pool() {},
+        },
+        side,
+        dark,
+      )
+      assert.ok(boxes.length <= maxBoxes.shelter)
+      assert.equal(panes.length, 5)
+      assert.ok(panes.some(([, y, width, , depth]) => y > 2.5 && width >= 5 && depth >= 2))
+      assert.equal(lamps.length, dark ? 5 : 0)
+      for (const [x, y, w, h, d, , z] of [...boxes, ...panes]) {
+        if (y - h / 2 > 2.1 || y + h / 2 < 0.08) continue
+        if (Math.abs(x) - w / 2 < 0.5)
+          assert.ok(z * side - d / 2 > 0.5, 'keep the path to the front door open')
+        assert.ok(x - w / 2 > -5, 'keep the rear door clear')
+      }
+    }
 })
