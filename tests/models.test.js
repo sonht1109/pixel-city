@@ -314,12 +314,13 @@ test('signal lenses and reflected light follow the offset junction clock', () =>
   assert.equal(signalPosition(edge, 1).y, 5)
   function activeHeight(time) {
     const lenses = []
-    let reflected
+    let reflected,
+      boxes = 0
     trafficLight(
       {
-        box() {},
+        box: () => boxes++,
         shadow() {},
-        lens: (x, y, l, h, d, color) => lenses.push({ y, color }),
+        lens: (x, y, l, h, d, color) => lenses.push({ y, l, h, d, color }),
         pool: (x, y, l, h, d, color) => {
           reflected = color
         },
@@ -327,7 +328,14 @@ test('signal lenses and reflected light follow the offset junction clock', () =>
       edge,
       time,
     )
-    return lenses.find((lens) => lens.color === reflected).y
+    assert.ok(boxes <= maxBoxes.signal)
+    assert.ok(lenses.length <= 12)
+    const lit = lenses.filter((lens) => lens.color === reflected)
+    const front = lit.filter(({ l, d }) => l > d)
+    const side = lit.find(({ l, d }) => d > l)
+    assert.ok(new Set(front.map(({ h }) => h)).size > 1, 'stepped front lens')
+    assert.ok(side && front.every(({ y }) => y === side.y), 'matching side light')
+    return side.y
   }
   const red = phaseTime - edge.signal.offset
   const bottom = activeHeight(red - 2)

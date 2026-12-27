@@ -8,7 +8,15 @@ import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
 export { dog, pedestrian } from './figures.js'
 
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
-export const maxBoxes = { vehicle: 46, walker: 33, dog: 15, train: 28, barrier: 8, shelter: 44 }
+export const maxBoxes = {
+  vehicle: 46,
+  walker: 33,
+  dog: 15,
+  train: 28,
+  barrier: 8,
+  shelter: 44,
+  signal: 11,
+}
 
 // The front door lines up with x=0. Keep the street side open and
 // leave space beyond the other end for people getting off at the rear.
@@ -234,9 +242,8 @@ export function signalPosition(edge, side) {
   }
 }
 
-const lights = [0xff383b, 0xffbb1e, 0x24ff89]
-const highlights = [0xff8980, 0xffec7b, 0x9bffd8]
-const unlit = [0x652833, 0x604329, 0x155445]
+const lights = [0xe30a22, 0xffb914, 0x00e58a]
+const unlit = [0x20091a, 0x0b0a15, 0x021c27]
 
 export function trafficLight({ box, lens, pool, shadow }, edge, time) {
   // Amber warns of the upcoming stop without changing junction reservations.
@@ -244,21 +251,25 @@ export function trafficLight({ box, lens, pool, shadow }, edge, time) {
   const active = !green(edge, time) ? 0 : remaining <= 1.5 ? 1 : 2
 
   shadow(1.05, 1.05)
-  box(0, 0.29, 0.64, 0.62, 0.64, ink)
-  box(0, 1.93, 0.29, 3.02, 0.29, 0x485364)
-  box(0, 0.79, 0.33, 0.28, 0.33, 0xffbb29)
-  box(0, 3.27, 0.53, 0.42, 0.51, ink)
-  // Double-faced case with a yellow surround and a hood above each lens.
-  box(0, 5, 0.59, 3.36, 1.45, 0xffbb29)
-  box(0, 5, 0.74, 3.14, 1.25, ink)
+  const frame = 0x486182
+  box(0, 0.12, 0.92, 0.28, 0.92, frame)
+  box(0, 0.7, 0.7, 0.9, 0.7, ink)
+  for (const h of [0.6, 0.97]) box(0, h, 0.73, 0.15, 0.73, 0xffc123)
+  box(0, 2.36, 0.41, 2.44, 0.41, 0x8597aa)
+  box(0, 3.55, 0.67, 0.3, 0.74, ink)
+  // A narrow blue frame separates the three dark panels.
+  const center = 5.32
+  box(0, center, 1, 3.36, 1.45, frame)
+  box(0, center, 0.86, 3.4, 1.3, ink)
   for (let i = 0; i < 3; i++) {
-    const h = 6 - i
-    box(0, h + 0.45, 1.12, 0.11, 1.02, 0x30394b)
-    if (i === active) {
-      // The bright rim extends beyond the hood so it reads from overhead.
-      lens(0, h, 1.32, 0.94, 0.94, lights[i])
-      lens(0, h + 0.06, 1.35, 0.45, 0.45, highlights[i])
-    } else lens(0, h, 1.04, 0.88, 0.88, unlit[i])
+    const h = center + (1 - i) * 1.08
+    const color = i === active ? lights[i] : unlit[i]
+    box(0, h, 1.04, 0.96, 1.26, 0x0a1020)
+    // Stepped pixels on both broad faces, plus a narrow repeater on each side.
+    lens(0, h, 1.1, 0.48, 0.92, color)
+    lens(0, h, 1.09, 0.6, 0.76, color)
+    lens(0, h, 1.08, 0.7, 0.52, color)
+    lens(0, h, 0.54, 0.52, 1.49, color)
   }
-  pool(0, 0.14, 9, 1, 9, lights[active])
+  pool(0, 0.14, 5, 1, 5, lights[active])
 }

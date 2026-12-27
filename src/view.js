@@ -496,7 +496,7 @@ export class View {
       maxVehicles * maxBoxes.vehicle +
         maxWalkers * (maxBoxes.walker + maxBoxes.dog) +
         maxShelters * maxBoxes.shelter +
-        maxSignals * 10 +
+        maxSignals * maxBoxes.signal +
         maxTrainCars * maxBoxes.train +
         maxBarriers * maxBoxes.barrier,
     )
@@ -531,12 +531,7 @@ export class View {
     this.lamps = instances(
       cube,
       lit,
-      maxShelters * 5 + maxVehicles * 7 + maxTrainCars * 3 + maxBarriers * 2,
-    )
-    this.lenses = instances(
-      new T.CylinderGeometry(0.5, 0.5, 1, 8, 1, false, Math.PI / 8).rotateZ(Math.PI / 2),
-      lit,
-      maxSignals * 4,
+      maxShelters * 5 + maxVehicles * 7 + maxTrainCars * 3 + maxBarriers * 2 + maxSignals * 12,
     )
     this.pools = instances(
       new T.PlaneGeometry().rotateX(-Math.PI / 2),
@@ -559,7 +554,6 @@ export class View {
       this.cabins,
       this.shadows,
       this.lamps,
-      this.lenses,
       this.pools,
     ]
     this.precipitation = new Precipitation()
@@ -924,7 +918,7 @@ export class View {
       wheel: place(this.wheels),
       cabin: place(this.cabins),
       lamp: place(this.lamps),
-      lens: place(this.lenses),
+      lens: place(this.lamps),
       pool: this.pools.visible ? place(this.pools) : () => {},
       detailed: this.detailedVehicles,
       shadow: (w, d) => put(this.shadows, x, y + 0.06, z, w, 1, d, angle, 0xffffff),
@@ -978,7 +972,7 @@ export class View {
           pedestrian(parts, person, this.shelteredClothing)
     }
     for (const signal of this.signals) {
-      if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)
+      if (beginModel(signal, 7.5)) trafficLight(parts, signal.edge, sim.time)
     }
     for (const car of metro?.cars(sim.time) ?? [])
       if (beginModel(car, 15)) train(parts, car, this.look.glow > 0)
