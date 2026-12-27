@@ -1,6 +1,6 @@
 import { rng } from './map.js'
 import { tallBuildingHeight } from './places.js'
-import { routes, green } from './network.js'
+import { routes, green, phaseTime } from './network.js'
 import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
@@ -51,6 +51,17 @@ function deepInQueue(v) {
 
 const nearLight = ({ track, d }) =>
   track.lights.some(({ before, after }) => before - d < 25 && d - after < 10)
+
+// Don't commit from braking distance if the green will expire on approach.
+// Include bends and leave a simulation step of margin at the line.
+function enoughGreen(v, gate, time) {
+  const distance = gate.before - v.d
+  if (distance <= 0) return true
+  let speed = Math.min(v.speed, v.max, v.cruise)
+  for (let i = v.point; i <= v.until; i++) speed = Math.min(speed, v.track.points[i].limit)
+  const remaining = phaseTime - ((time + gate.signal.signal.offset) % phaseTime)
+  return distance < speed * (remaining - 0.25)
+}
 
 // An unused side road cannot send traffic across the queue. Count both
 // directions together, including one-way branches that only enter the road.
@@ -361,6 +372,7 @@ export class Traffic {
     v.blocker = null
     if (p.gate) {
       if (!this.clear(p.gate, v)) return false
+      if (p.gate.signal && !v.emergency && !enoughGreen(v, p.gate, this.time)) return false
       if (p.gate.stop && v.wait < 0.75) return false
     }
     const blocker = this.space.reserve(v, v.until, p.end)
@@ -371,49 +383,68 @@ export class Traffic {
     }
     v.version++
     v.until = p.end
+    if (p.gate?.signal && green(p.gate.signal, this.time)) v.greenUntil = points[p.end].d
     return true
   }
 
   // Look for a queue early enough to merge before reaching its tail.
   // Only change between adjacent through lanes on a straight stretch.
-  changeLane(v) {
+  changeLane(v, light) {
     const { track, index, until } = v
     const lane = track.lanes[index]
     if (!lane.through || (!v.bikeTracks && v.other === track)) return
     const { points, starts } = track
     const start = points[until].d
-    const end = until + (v.kind === BIKE ? 6 : 8)
-    if (start < starts[index] + 8 || !points[end] || points[end].d > starts[index + 1] - 8) return
+    const bike = v.kind === BIKE
+    const approach = light && !light.rails.length && !light.stop && start < light.before
+    const margin = approach ? 0 : 8
+    if (start < starts[index] + margin || start >= starts[index + 1] - margin) return
     if (insideJunction(points, until)) return
     const room = this.gap(track, v.kind, until, v)
-    if (!room || room >= 25) return
-    let best = Math.max(v.kind === BIKE ? 13 : 20, room + 6)
-    let other
+    if ((!room && !approach) || room >= 25 || (approach && start + room >= light.before)) return
+    const options = []
     for (const option of v.bikeTracks ?? [v.other]) {
       const shift = option.lanes[index].offset - lane.offset
       if (!shift || Math.abs(shift) > v.path[index].laneWidth + 0.001) continue
+      // At low speed a rider can pull into a gap over a shorter distance.
+      // Finish the entire maneuver before either track's stop line.
+      const short = approach && v.speed < 8
+      let steps = bike ? 6 : 8
+      if (short) steps = bike ? (Math.abs(shift) <= 2 ? 3 : 4) : 6
+      const end = until + steps
+      if (!points[end] || points[end].d > starts[index + 1] - margin) continue
+      if (approach) {
+        const targetLight = option.lights.find((l) => l.signal === light.signal)
+        if (!targetLight || points[end].d > Math.min(light.before, targetLight.before)) continue
+      }
       if (option.points[until]?.d !== start || option.points[end]?.d !== points[end].d) continue
       if (insideJunction(option.points, until)) continue
       let clear = true
       for (let i = until + 1; i <= end; i++)
-        if (points[i].gate || option.points[i].gate || points[i].d !== option.points[i].d)
+        if (
+          ((i < end || !approach) && (points[i].gate || option.points[i].gate)) ||
+          points[i].d !== option.points[i].d
+        )
           clear = false
       if (!clear) continue
       const gap = this.gap(option, v.kind, until, v)
-      if (gap < best) continue
-      best = gap
-      other = option
+      const needed = approach
+        ? Math.max(points[end].d - start, room + 2 * v.half)
+        : Math.max(bike ? 13 : 20, room + 6)
+      if (gap >= needed) options.push({ option, end, shift, gap })
     }
-    if (!other) return
-    const shift = other.lanes[index].offset - lane.offset
-    const next = laneChange(track, other, until, end)
-    if (this.space.reserve(v, until, end, next)) return
-    v.other = track.destination ?? track
-    v.until = end
-    v.blocker = null
-    v.version++
-    v.checkLane = this.time + 5
-    v.merge = { from: v.d, to: points[end].d, side: Math.sign(shift) }
+    options.sort((a, b) => b.gap - a.gap || Math.abs(a.shift) - Math.abs(b.shift))
+    for (const { option, end, shift } of options) {
+      const next = laneChange(track, option, until, end)
+      if (this.space.reserve(v, until, end, next)) continue
+      v.other = track.destination ?? track
+      v.until = end
+      v.blocker = null
+      v.version++
+      v.checkLane = this.time + 5
+      v.merge = { from: v.d, to: points[end].d, side: Math.sign(shift) }
+      return
+    }
   }
 
   advance(v, dt) {
@@ -429,14 +460,14 @@ export class Traffic {
     // includes the entire junction, its exit and any closely spaced crossings.
     const lookahead = Math.max(2, (v.speed * v.speed) / 9 + 2)
     while (v.until < (stop?.point ?? last) && points[v.until].d - v.d < lookahead) {
-      // Request an open junction at braking distance. Keep the short
-      // approach window at signals and railway barriers that can close.
+      // Reserve a clear green at braking distance. Railway barriers still
+      // need a short approach window because they can close.
       const gate = points[v.until].gate
+      if (gate && gate !== initialGate) break
       if (
         gate &&
-        (gate !== initialGate ||
-          ((gate.signal || gate.rails.length) &&
-            points[v.until].d - v.d > Math.max(2, v.speed * 0.5)))
+        (gate.rails.length || (gate.signal && v.emergency)) &&
+        points[v.until].d - v.d > Math.max(2, v.speed * 0.5)
       )
         break
       if (!this.extend(v)) break
@@ -458,7 +489,8 @@ export class Traffic {
       const limit = speedLimit(p.limit, fast)
       if (limit < target) target = Math.min(target, Math.sqrt(limit ** 2 + 9 * (p.d - v.d)))
     }
-    v.speed = Math.min(target, v.speed + dt * kinds[v.kind].accel)
+    const accel = kinds[v.kind].accel * (v.d < v.greenUntil ? 1.25 : 1)
+    v.speed = Math.min(target, v.speed + dt * accel)
     v.d = Math.min(points[v.until].d, v.d + dt * v.speed)
     v.wait = v.speed < 0.05 ? v.wait + dt : 0
     while (v.point < last && v.d >= points[v.point + 1].d) v.point++
@@ -534,9 +566,12 @@ export class Traffic {
       }
       // A stopped driver can use a new opening when the blocker moves.
       const opening = v.wait > 1 && v.blocker && v.blocker.version !== v.versionSeen
-      if ((v.speed > 1 || opening) && !(v.checkLane > this.time)) {
-        v.checkLane = this.time + 0.5
-        this.changeLane(v)
+      if (!(v.checkLane > this.time)) {
+        const light = v.track.lights.find(({ before }) => before > v.d && before - v.d < 36)
+        if (v.speed > 1 || opening || light) {
+          v.checkLane = this.time + 0.5
+          this.changeLane(v, light)
+        }
       }
       const gate = v.track.points[v.until].gate
       if (gate) {
