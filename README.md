@@ -119,7 +119,7 @@ For local development and tests, `VITE_MAP_ENDPOINT` can override the map URL wi
 
 The importer supports latitudes through ±85° and excludes boxes crossing the antimeridian. The browser looks up driving side locally with Country Coder. **Drive on the left** overrides the estimate. A shared link preserves the selected side.
 
-Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel City draws entrances where the tunnel ends meet surface roads at shared OpenStreetMap nodes. It estimates depth from `layer` using one to three underground levels. A negative layer alone does not identify a road tunnel.
+Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel City draws portals where tunnel ends meet open roads at shared OpenStreetMap nodes. An open approach that shares an endpoint with the tunnel stays visible even if both have a negative `layer`. Pixel City estimates tunnel depth from `layer` using one to three underground levels.
 
 Buildings get a [common design](src/places.js) from their use, such as a hotel, shop, school or temple. Mapped colors, materials, heights and roof shapes always win. In Vietnam and Thailand, the map service also matches nearby places to buildings that have no mapped use, and lists the shops of a building. These shops get street signs, and convenience stores come first. These designs are not real architecture. See the [place enrichment notes](docs/place-enrichment.md).
 

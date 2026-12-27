@@ -88,6 +88,49 @@ test('a tile rebuilt beside a tunnel keeps the approach clear of trees', () => {
   assert.equal(scenery(part).boxes.length, 0)
 })
 
+test('open approaches below grade keep both portals and through traffic at Thanh Xuân', () => {
+  const { data, region } = crossing({ lat: 0, lon: 0 }, 'yes')
+  // Only the covered part is tagged tunnel=yes. On the east side both
+  // carriageways continue in the open with the same layer as the tunnel.
+  const road = { highway: 'primary', oneway: 'yes', lanes: '2' }
+  const approach = { ...road, layer: '-1' }
+  const bore = { ...approach, tunnel: 'yes' }
+  for (const id of [1, 2, 4, 5]) {
+    const [lat, lon] = data.nodes[id]
+    data.nodes[id + 10] = [lat - 16 / metres, lon]
+  }
+  data.ways = [
+    [10, [1, 2], road],
+    [11, [2, 4], bore],
+    [12, [4, 5], approach],
+    [13, [15, 14], approach],
+    [14, [14, 12], bore],
+    [15, [12, 11], road],
+    [16, [6, 7], approach],
+    [17, [4, 7], { ...approach, location: 'underground' }],
+  ]
+  const tiles = splitMap(data, region, region.tiles)
+  const roads = [...tiles.values()].flatMap((t) => t.roads)
+  assert.ok(roads.every((r) => r.way < 16))
+  const edges = graph(roads)
+  for (const [start, end, tunnel] of [
+    [1, 5, 11],
+    [15, 11, 14],
+  ]) {
+    const buried = roads.filter((r) => r.way === tunnel)
+    const portals = buried.filter((r) => !r.yA || !r.yB)
+    assert.equal(portals.length, 2)
+    for (const r of portals) assert.ok(streets([r]).boxes.length)
+    let edge = edges.find((e) => e.a.id === start)
+    while (edge.b.id !== end) {
+      assert.equal(edge.next.length, 1)
+      assert.equal(edge.yB, edge.next[0].yA)
+      edge = edge.next[0]
+    }
+    assert.equal(edge.yB, 0)
+  }
+})
+
 test('two-way tunnels preserve changes in mapped depth without surfacing between ways', () => {
   const { data, region } = crossing({ lat: 35, lon: 139 }, 'no')
   data.ways[1][2].layer = '-2'

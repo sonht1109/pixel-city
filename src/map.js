@@ -17,7 +17,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 30
+export const generator = 31
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -395,9 +395,11 @@ function speedLimit(value, base) {
   return kmh / 3.6
 }
 
+const roadWidth = (type) => widths[type] || (type?.endsWith('_link') ? 5 : 0)
+
 export function roadInfo(tags) {
   const type = tags.highway
-  const base = widths[type] || (type?.endsWith('_link') ? 5 : 0)
+  const base = roadWidth(type)
   const reverse = tags.oneway === '-1'
   const one =
     reverse ||
@@ -564,6 +566,14 @@ export function splitMap(data, region, missing) {
   const drivableNodeLevel = new Map()
   const allNodeLevel = new Map()
   const tunnelDepth = new Map()
+  // An open approach can share the tunnel's negative layer. Find the ends
+  // first so the approach survives even when it precedes the tunnel in a tile.
+  const tunnelEnds = new Set()
+  for (const [, refs, tags] of data.ways) {
+    if (tags.tunnel !== 'yes' || !roadWidth(tags.highway) || tags.area === 'yes' || refs.length < 2)
+      continue
+    tunnelEnds.add(refs[0]).add(refs.at(-1))
+  }
   const buildingOutlines = []
   const buildingParts = []
   const stations = []
@@ -584,7 +594,12 @@ export function splitMap(data, region, missing) {
     if (railWay && !building && (tunnel || +tags.layer < 0))
       for (const ref of refs) if (points.has(ref)) points.get(ref).portal = true
     if (tunnel && (!tags.highway || tags.area === 'yes' || building)) continue
-    if (building ? tags.location === 'underground' : !tunnel && +tags.layer < 0) continue
+    if (building && tags.location === 'underground') continue
+    if (!building && !tunnel && +tags.layer < 0) {
+      if (!roadWidth(tags.highway) || tags.area === 'yes' || tags.location === 'underground')
+        continue
+      if (!tunnelEnds.has(refs[0]) && !tunnelEnds.has(refs.at(-1))) continue
+    }
     const path = refs.map((n) => points.get(n))
     if (path.some((p) => !p)) continue
     // Preserve OSM direction and closure before any road or area edits.
