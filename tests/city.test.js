@@ -994,7 +994,7 @@ test('looks fall back per setting and change light, weather and theme independen
   assert.ok(fog.fog.far < rain.fog.far, 'fog is thicker than rain haze')
 
   const css = readFileSync('src/style.css', 'utf8')
-  for (const theme of looks.theme.slice(1)) {
+  for (const theme of looks.theme.filter((name) => !['auto', 'classic'].includes(name))) {
     assert.ok(css.includes(`[data-theme='${theme}']`))
     assert.notDeepEqual(look({ theme }).grade, day.grade)
   }

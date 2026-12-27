@@ -235,7 +235,16 @@ If a check fails, the browser retries after five minutes. It keeps the last cond
 
 [Time, weather and theme settings](src/atmosphere.js) change lights, fog and shader uniforms. Loaded tiles stay as built. At night, some windows light up and lamps, signals and headlights glow. Rain darkens surfaces and adds puddles to paved ground. Snow settles on flat surfaces. Rain and snow are instanced particles.
 
-The **Classic**, **Blossom**, **Neon** and **Retro paper** themes set the scene palette and the CSS variables of the controls. The browser saves the three choices. A shared link overrides them for that visit and does not replace the saved choices.
+**Settings → Atmosphere → Holiday theme** defaults to **Auto**. The pin’s local date determines the theme, even when you set the simulation hour manually. Choose **Classic** to keep the original trees all year, or pick any holiday to preview it. A shared link preserves the selected mode for that visit.
+
+| Theme | Automatic dates | Decorations |
+| --- | --- | --- |
+| Christmas | December 15–26 | Evergreens with gold stars, lights and baubles. A light dusting covers flat surfaces unless the weather already brings snow. |
+| New Year | December 27–January 3 | Violet trees with gold ribbons and firework ornaments. |
+| Tết (Vietnamese Lunar New Year) | New Year’s Eve through the seventh day of the first lunar month | Pink peach and golden apricot blossoms, red lanterns and fallen petals. |
+| Classic | All other dates | Original city colors and trees. |
+
+The browser calculates [Tết using the Vietnamese lunar calendar](https://xemamlich.uhm.vn/calrules_en.html) with [@tuquet/lunar](https://www.npmjs.com/package/@tuquet/lunar). Each pin enters the holiday at its own local midnight. No network request is needed for the calendar. Switching themes reuses the tree locations on loaded tiles and keeps the weather and traffic running.
 
 ### Level 2 simulation
 

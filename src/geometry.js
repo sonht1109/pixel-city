@@ -351,6 +351,18 @@ function treeStyle(r) {
   return { scale, color, shape, trunk, radius: trunk / Math.SQRT2 }
 }
 
+// Keep classic trees at the end of the instance buffer. Holiday meshes can
+// replace that range without changing the placement or rebuilding a tile.
+function packBoxes(boxes, grove) {
+  const fixedBoxes = boxes.length / 8
+  const treeSites = new Float32Array(grove.length * 3)
+  grove.forEach(({ x, z, style }, i) => {
+    treeSites.set([x, z, style.scale], i * 3)
+    tree(boxes, x, z, style)
+  })
+  return { boxes: new Float32Array(boxes), fixedBoxes, treeSites }
+}
+
 // Keep four boxes per tree, including the trunk, even in dense woodland.
 function tree(boxes, x, z, { scale: s, color: c, shape, trunk }) {
   const height = shape === 'tall' ? 4.2 : shape === 'broad' ? 4 : 3.6
@@ -1046,7 +1058,8 @@ export function streets(
     !bounds || (x >= bounds[0] && z >= bounds[1] && x < bounds[2] && z < bounds[3])
   const wet = waterTest(water, nearby, shores)
   const lights = [],
-    poles = []
+    poles = [],
+    grove = []
   for (const road of nearby) {
     if (!road.base || road.rail || road.water || road.level < 0) continue
     const { a, b, way, width, major, length: len } = road
@@ -1103,13 +1116,13 @@ export function streets(
           poles.some((p) => Math.hypot(tx - p.x, tz - p.z) < 3)
         )
           continue
-        tree(boxes, tx, tz, style)
+        grove.push({ x: tx, z: tz, style })
       }
     }
   }
   return {
     surface: mesh.pack(),
-    boxes: new Float32Array(boxes),
+    ...packBoxes(boxes, grove),
     streetlights: new Float32Array(lights),
   }
 }
@@ -1158,6 +1171,7 @@ export function scenery({
       industrial: new Mesh(),
     },
     boxes = [],
+    grove = [],
     buildings = []
   // Each clipped triangle is convex. Reverse winding for the upward face.
   function fill(polygon, y, color) {
@@ -1184,7 +1198,7 @@ export function scenery({
       nearSegments(p.x, p.z, clearances, 4)
     )
       continue
-    tree(boxes, p.x, p.z, style)
+    grove.push({ x: p.x, z: p.z, style })
   }
 
   // Sample a fixed grid in projected coordinates. Clipped pieces share one
@@ -1218,7 +1232,7 @@ export function scenery({
         nearSegments(x, z, streetsAtGrade, 1.6)
       )
         continue
-      tree(boxes, x, z, treeType)
+      grove.push({ x, z, style: treeType })
     }
   }
   const outlines = []
@@ -2051,7 +2065,7 @@ export function scenery({
     glass: facades.glass.pack(),
     ribbon: facades.ribbon.pack(),
     industrial: facades.industrial.pack(),
-    boxes: new Float32Array(boxes),
+    ...packBoxes(boxes, grove),
     buildings,
     bins,
     signs,

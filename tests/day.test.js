@@ -27,7 +27,7 @@ test('the clock follows the time zone and the weekend of the pin', async () => {
   assert.deepEqual([-74, 0, 106].map(solarZone), ['Etc/GMT+5', 'Etc/GMT', 'Etc/GMT-7'])
 
   const friday = localTime('Asia/Ho_Chi_Minh', noon + 15 * 60_000)
-  assert.deepEqual(friday, { weekday: 'Fri', hour: 12.25, weekend: false })
+  assert.deepEqual(friday, { weekday: 'Fri', hour: 12.25, weekend: false, holiday: 'christmas' })
   assert.equal(localTime('Asia/Ho_Chi_Minh', noon + 864e5).weekend, true)
   assert.equal(localTime('America/New_York', noon).hour, 0)
   assert.deepEqual([0, 8.25, 23.75].map(clockText), ['00:00', '08:15', '23:45'])
@@ -78,4 +78,27 @@ test('a picked day overrides the clock and bad links fall back to it', () => {
   const picked = resolveDay({ hour: 17, type: 'weekend' }, context, noon)
   assert.equal(picked.clock, '17:00')
   assert.equal(picked.name, 'Weekend')
+})
+
+test('automatic holidays follow midnight at the pin even with a fixed hour and weekday', () => {
+  const at = (iso, zone = 'Asia/Ho_Chi_Minh') =>
+    resolveDay({ hour: 10, type: 'weekend' }, { zone, pin: hanoi, codes: ['VN'] }, Date.parse(iso))
+      .holiday
+  assert.equal(at('2026-12-14T16:59Z'), 'classic')
+  assert.equal(at('2026-12-14T17:00Z'), 'christmas')
+  assert.equal(at('2026-12-26T17:00Z'), 'new-year')
+  assert.equal(at('2026-12-26T17:00Z', 'America/New_York'), 'christmas')
+  assert.equal(at('2027-01-03T16:59Z'), 'new-year')
+  assert.equal(at('2027-01-03T17:00Z'), 'classic')
+
+  // 2030 has a different lunar new year under UTC+8. Vietnam's Tết is February 2.
+  for (const first of ['2025-01-29', '2026-02-17', '2027-02-06', '2030-02-02', '2034-02-19']) {
+    const start = Date.parse(first) - 7 * 3600000
+    const offset = (days) => at(new Date(start + days * 864e5).toISOString())
+    assert.equal(offset(-2), 'classic')
+    assert.equal(offset(-1), 'tet')
+    assert.equal(offset(0), 'tet')
+    assert.equal(offset(6), 'tet')
+    assert.equal(offset(7), 'classic')
+  }
 })

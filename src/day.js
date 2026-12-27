@@ -1,3 +1,5 @@
+import { lunarToSolar } from '@tuquet/lunar'
+
 // The simulated day at the pin: local time, daylight and what people do at each hour.
 const hourMs = 3_600_000
 const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -35,11 +37,27 @@ function weekendDays(codes) {
   }
 }
 
+// The pin supplies the civil date. Tết itself follows Vietnam's UTC+7 calendar.
+// Compare calendar days in UTC so daylight saving cannot shorten a holiday.
+export function holiday(year, month, day) {
+  if (month === 12 && day >= 15) return day <= 26 ? 'christmas' : 'new-year'
+  if (month === 1 && day <= 3) return 'new-year'
+  if (month <= 2) {
+    const tet = lunarToSolar({ year, month: 1, day: 1 })
+    const offset = (Date.UTC(year, month - 1, day) - Date.UTC(year, tet.month - 1, tet.day)) / 864e5
+    if (offset >= -1 && offset <= 6) return 'tet'
+  }
+  return 'classic'
+}
+
 /** Local time at the pin. The hour has a fraction, so 8.25 is 08:15. */
 export function localTime(zone, now, codes = []) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
     hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
     weekday: 'short',
     hour: 'numeric',
     minute: 'numeric',
@@ -48,6 +66,7 @@ export function localTime(zone, now, codes = []) {
   const weekday = read('weekday')
   return {
     weekday,
+    holiday: holiday(+read('year'), +read('month'), +read('day')),
     hour: Number(read('hour')) + Number(read('minute')) / 60,
     weekend: weekendDays(codes).includes(names.indexOf(weekday) + 1),
   }
@@ -238,6 +257,7 @@ export function resolveDay({ hour, type }, { zone, pin, codes }, now) {
   const height = sunHeight(pin, now + (at - local.hour) * hourMs)
   return {
     ...activity(at, weekend),
+    holiday: local.holiday,
     weekend,
     clock: (today ? local.weekday + ' ' : '') + clockText(at),
     light: lightLabel(height),

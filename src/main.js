@@ -1082,13 +1082,19 @@ function displayWeather() {
   // Keep the chosen modes in storage and share links, even as conditions change.
   view.setLook(
     look,
-    { ...current, time: now.light, hour: now.hour, sunHeight: now.sunHeight },
+    { ...current, time: now.light, hour: now.hour, sunHeight: now.sunHeight, holiday: now.holiday },
     settings,
   )
   $('weather-info').hidden = !usesLiveData()
   const status = $('weather-status')
   status.hidden = !weatherPin
   const option = (key, value) => $(key).querySelector(`[value="${value}"]`)
+  option('theme', 'auto').textContent = 'Auto · ' + option('theme', now.holiday).textContent
+  if (document.documentElement.dataset.theme !== view.look.theme) {
+    document.documentElement.dataset.theme = view.look.theme
+    const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper')
+    document.querySelector('meta[name="theme-color"]').content = paper.trim()
+  }
   option('time', 'auto').textContent = 'Follow the hour · ' + option('time', now.light).textContent
   const label = current && option('weather', current.weather).textContent
   option('weather', 'auto').textContent = label
@@ -1110,10 +1116,7 @@ function displayWeather() {
 
 function applyLook(next) {
   look = next
-  document.documentElement.dataset.theme = look.theme
   for (const key of Object.keys(looks)) $(key).value = look[key]
-  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper')
-  document.querySelector('meta[name="theme-color"]').content = paper.trim()
   syncWeather()
 }
 for (const key of Object.keys(looks))
@@ -1185,7 +1188,7 @@ for (const button of document.querySelectorAll('[data-day]'))
   button.onclick = () => changeDay({ type: button.dataset.day })
 // Align clock updates to the minute so a live run leaves at local midnight.
 function tick() {
-  if (day.hour === 'auto') {
+  if (day.hour === 'auto' || look.theme === 'auto') {
     const previous = now.hour
     syncDay()
     if (previous >= 23 && now.hour < 1) simulation?.midnight()

@@ -3,6 +3,7 @@ import { loadingGround } from './ground.js'
 import { boundary, panLimit, rng } from './map.js'
 import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
+import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
   barrier,
@@ -440,6 +441,8 @@ export class View {
       industrial: this.industrial,
     }
     this.boxMat = new T.MeshStandardMaterial({ roughness: 0.58, metalness: 0.06 })
+    this.treeGlow = { value: 0 }
+    this.treeMat = treeMaterial(this.treeGlow)
     this.paint = new T.MeshStandardMaterial({ roughness: 0.58, metalness: 0.06 })
     this.sky = new T.HemisphereLight(0xdcecff, 0xddd0bd, 1.45)
     const sun = (this.sun = new T.DirectionalLight(0xfff1d6, 2.05))
@@ -568,13 +571,17 @@ export class View {
     window.addEventListener('resize', () => this.resize())
   }
 
-  // Change lights and uniforms only. Loaded tiles keep their buffers.
+  // Loaded tiles keep their buffers, including the original trees.
   setLook(
     look,
     current,
     { 'weather-effects': weather = true, 'lighting-effects': lighting = true } = {},
   ) {
     const a = atmosphere(look, current)
+    if (a.theme !== this.look?.theme) {
+      for (const group of this.batches.values()) this.setTrees(group, a.theme)
+      this.render.shadowMap.needsUpdate = true
+    }
     // Weather still determines clothing, activities and the sky.
     if (!weather) {
       a.fog = a.fall = null
@@ -621,6 +628,8 @@ export class View {
     const s = this.surfaces
     s.cityWet.value = a.wet
     s.citySnow.value = a.snow
+    s.cityPetals.value = a.petals
+    this.treeGlow.value = this.lighting ? 0.33 + a.glow : 0
     s.cityGrade.value = a.grade.amount
     s.cityShade.value.setHex(a.grade.shade)
     s.cityLight.value.setHex(a.grade.light)
@@ -818,6 +827,36 @@ export class View {
     this.batches.delete(key)
   }
 
+  setTrees(group, theme) {
+    const grove = group.userData.grove
+    if (!grove) return
+    const { boxes, fixedBoxes, sites } = grove
+    boxes.count = theme === 'classic' ? boxes.instanceMatrix.count : fixedBoxes
+    boxes.boundingSphere = null
+    if (theme === 'classic') {
+      if (grove.mesh) grove.mesh.visible = false
+      return
+    }
+    const geometry = holidayTree(theme)
+    if (!grove.mesh) {
+      grove.mesh = new T.InstancedMesh(geometry, this.treeMat, sites.length / 3)
+      grove.mesh.castShadow = grove.mesh.receiveShadow = true
+      group.add(grove.mesh)
+    }
+    const mesh = grove.mesh
+    mesh.visible = true
+    mesh.geometry = geometry
+    mesh.boundingSphere = null
+    for (let i = 0; i < sites.length; i += 3) {
+      const [x, z, scale] = sites.subarray(i, i + 3)
+      const seed = rng(Math.round(x * 917 + z * 761))
+      const angle = (Math.floor(seed() * 4) * Math.PI) / 2
+      const color = theme === 'tet' ? (seed() < 0.35 ? 0xffd442 : 0xff8eb3) : 0xffffff
+      transform(mesh, i / 3, x, 0, z, scale, scale, scale, angle, color)
+    }
+    mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+  }
+
   add(key, data) {
     this.remove(key)
     const group = new T.Group()
@@ -840,6 +879,10 @@ export class View {
       for (let i = 0; i < arr.length; i += 8) transform(mesh, i / 8, ...arr.subarray(i, i + 8))
       mesh.castShadow = mesh.receiveShadow = true
       group.add(mesh)
+      if (data.treeSites.length) {
+        group.userData.grove = { boxes: mesh, fixedBoxes: data.fixedBoxes, sites: data.treeSites }
+        this.setTrees(group, this.look.theme)
+      }
     }
     const lights = data.streetlights
     if (lights?.length) {

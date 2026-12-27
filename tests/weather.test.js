@@ -129,3 +129,22 @@ test('refresh retains the last report on errors and ignores a late response afte
   assert.equal(reports.length, 2)
   assert.equal(fetch.mock.callCount(), 3)
 })
+
+test('holiday ground cover preserves the selected weather and clothing', () => {
+  const scene = (weather, theme = 'auto') =>
+    atmosphere({ ...defaultLook, theme, weather }, { holiday: 'christmas', temperature: 31 })
+  const dusting = scene('clear')
+  assert.equal(dusting.theme, 'christmas')
+  assert.equal(dusting.fall, null)
+  assert.equal(dusting.clothing.tier, 'hot')
+  assert.ok(dusting.snow > 0 && dusting.snow < scene('snow').snow)
+  assert.equal(scene('snow').snow, scene('snow', 'classic').snow)
+  assert.deepEqual(scene('rain').fall, scene('rain', 'classic').fall)
+  assert.equal(scene('rain').snow, dusting.snow)
+  const tet = scene('rain', 'tet')
+  assert.ok(tet.petals && tet.wet && tet.clothing.rain)
+  assert.equal(tet.snow, 0)
+  assert.equal(scene('clear', 'new-year').petals, 0)
+  assert.equal(scene('clear', 'classic').snow, 0)
+  assert.equal(blendAtmosphere(dusting, tet, 0.5).petals, 0.5)
+})

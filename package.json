@@ -16,6 +16,7 @@
     "@fontsource/vt323": "^6.0.0",
     "@photostructure/tz-lookup": "^11.8.0",
     "@rapideditor/country-coder": "^6.0.0",
+    "@tuquet/lunar": "^0.1.0",
     "idb-keyval": "^6.3.0",
     "lineclip": "^1.1.5",
     "lucide": "^1.96.0",

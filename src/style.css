@@ -22,58 +22,57 @@
   --backdrop: #bedfa3;
   --pad: 24px;
 }
-:root[data-theme='blossom'] {
-  --ink: #4a2440;
-  --edge: #6d3a5e;
-  --paper: #fff6f8;
-  --gold: #ffb3cb;
-  --gold-hover: #ffc6d9;
-  --gold-soft: #ffe0ea;
-  --on-gold: #4a2440;
-  --muted: #7d566f;
-  --line: #ecd0dc;
-  --outline: #bf93aa;
-  --hover: #fdeaf0;
-  --track: #f3dfe7;
-  --focus: #b0417c;
-  --backdrop: #f0c4d4;
+:root[data-theme='christmas'] {
+  --ink: #10382f;
+  --edge: #174a3b;
+  --paper: #f6fcf7;
+  --gold: #c02d40;
+  --gold-hover: #a22134;
+  --gold-soft: #ffe2df;
+  --on-gold: #ffffff;
+  --muted: #47685b;
+  --line: #c3dace;
+  --outline: #80a397;
+  --hover: #e0f0e5;
+  --track: #d8e8df;
+  --focus: #b32137;
+  --backdrop: #d3e8ed;
 }
-:root[data-theme='neon'] {
+:root[data-theme='new-year'] {
   color-scheme: dark;
-  --ink: #eae6ff;
-  --edge: #6f5cff;
-  --paper: #17122f;
-  --field: #221a45;
-  --gold: #3df0dc;
-  --gold-hover: #7ff7ea;
-  --gold-soft: #33286b;
-  --on-gold: #120d2b;
-  --muted: #b3a9e0;
-  --line: #3d3275;
-  --outline: #6f5cff;
-  --hover: #2a2154;
-  --track: #372c6d;
-  --focus: #ff6fe0;
+  --ink: #fbf7ff;
+  --edge: #9784eb;
+  --paper: #181833;
+  --field: #282244;
+  --gold: #ffd167;
+  --gold-hover: #ffe79a;
+  --gold-soft: #453773;
+  --on-gold: #201439;
+  --muted: #c6bee2;
+  --line: #484066;
+  --outline: #8576bc;
+  --hover: #312852;
+  --track: #433a65;
+  --focus: #69deec;
   --alert: #ff8f9c;
-  --backdrop: #1c1440;
+  --backdrop: #201b42;
 }
-:root[data-theme='retro'] {
-  --ink: #3f2d1c;
-  --edge: #5a4029;
-  --paper: #f7ecd2;
-  --field: #fffaea;
-  --gold: #e39a4c;
-  --gold-hover: #edb06c;
-  --gold-soft: #f0d5a4;
-  --on-gold: #2d1f12;
-  --muted: #6f573c;
-  --line: #dac7a0;
-  --outline: #a98c63;
-  --hover: #efdfbd;
-  --track: #e2d0a8;
-  --focus: #a4502a;
-  --alert: #a1301c;
-  --backdrop: #d6c08e;
+:root[data-theme='tet'] {
+  --ink: #611427;
+  --edge: #9f1825;
+  --paper: #fff6e7;
+  --field: #fffdf5;
+  --gold: #ffc342;
+  --gold-hover: #ffdb72;
+  --gold-soft: #ffe6ab;
+  --on-gold: #601421;
+  --muted: #8c4b44;
+  --line: #eed1ae;
+  --outline: #cb8576;
+  --hover: #ffead4;
+  --track: #f5d8be;
+  --focus: #c51e2c;
+  --backdrop: #ffdbbd;
 }
 * {
   box-sizing: border-box;

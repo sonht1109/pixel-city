@@ -13,9 +13,9 @@ export const looks = {
     'storm',
     'snow',
   ],
-  theme: ['classic', 'blossom', 'neon', 'retro'],
+  theme: ['auto', 'classic', 'christmas', 'new-year', 'tet'],
 }
-export const defaultLook = { time: 'auto', weather: 'auto', theme: 'classic' }
+export const defaultLook = { time: 'auto', weather: 'auto', theme: 'auto' }
 
 // Unknown values can come from an edited link or old storage.
 export function pickLook(read, fallback = defaultLook) {
@@ -127,29 +127,31 @@ const weathers = {
 
 const themes = {
   classic: { tint: 0xffffff, tinted: 0, shade: 0, light: 0xffffff, graded: 0, lamp: 0xffcf82 },
-  blossom: {
-    tint: 0xffc4da,
-    tinted: 0.3,
-    shade: 0x7c4a78,
-    light: 0xfff0f4,
-    graded: 0.42,
-    lamp: 0xffc1a6,
+  christmas: {
+    tint: 0xbfe3ff,
+    tinted: 0.22,
+    shade: 0x153e46,
+    light: 0xebf8ff,
+    graded: 0.13,
+    lamp: 0xffbf64,
+    snow: 0.21,
   },
-  neon: {
-    tint: 0x7a4dff,
-    tinted: 0.42,
-    shade: 0x35207a,
-    light: 0xb4e4ff,
-    graded: 0.55,
-    lamp: 0xff6fe0,
+  'new-year': {
+    tint: 0xbfaaff,
+    tinted: 0.26,
+    shade: 0x291c61,
+    light: 0xffefc5,
+    graded: 0.19,
+    lamp: 0xffd268,
   },
-  retro: {
-    tint: 0xe0b878,
-    tinted: 0.34,
-    shade: 0x4a3524,
-    light: 0xf6e6c2,
-    graded: 0.7,
-    lamp: 0xffc46b,
+  tet: {
+    tint: 0xffc294,
+    tinted: 0.23,
+    shade: 0x682435,
+    light: 0xffefd1,
+    graded: 0.14,
+    lamp: 0xff8640,
+    petals: 1,
   },
 }
 
@@ -197,14 +199,16 @@ export function blendAtmosphere(from, to, amount) {
     glow: lerp(from.glow, to.glow),
     wet: lerp(from.wet, to.wet),
     snow: lerp(from.snow, to.snow),
+    petals: lerp(from.petals, to.petals),
   }
 }
 
 export function atmosphere({ time, weather, theme }, current) {
+  if (theme === 'auto') theme = current?.holiday ?? 'classic'
   const height = time === 'auto' ? current?.sunHeight : undefined
   if (time === 'auto') time = current?.time ?? 'day'
   if (weather === 'auto') weather = current?.weather ?? 'clear'
-  const scene = (t) => applyWeather(t, time, weather, themes[theme], current)
+  const scene = (t) => applyWeather(t, time, weather, theme, current)
   if (height == null) return scene(times[time])
 
   // Twilight spans both sides of the horizon. Once the warm tint and lamps
@@ -218,7 +222,8 @@ export function atmosphere({ time, weather, theme }, current) {
   return height < 20 ? blendAtmosphere(scene(times.dusk), day, height / 20) : day
 }
 
-function applyWeather(t, time, weather, style, current) {
+function applyWeather(t, time, weather, theme, current) {
+  const style = themes[theme]
   const w = weathers[weather]
   const tone = (color) => mix(color, style.tint, style.tinted)
   const cloud = (color) => mix(tone(color), t.haze, w.gray)
@@ -237,7 +242,9 @@ function applyWeather(t, time, weather, style, current) {
     // Rain and fog hide daylight, so drivers use their lights.
     glow: Math.max(t.glow, w.fog ? 0.35 : 0),
     wet: w.wet,
-    snow: w.snow,
+    theme,
+    snow: w.snow || style.snow || 0,
+    petals: style.petals ?? 0,
     fall: w.fall,
     clothing: {
       tier: weather === 'snow' ? 'cold' : clothingTier(current?.temperature),

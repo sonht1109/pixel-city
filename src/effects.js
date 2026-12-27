@@ -1,9 +1,11 @@
 import * as T from 'three'
+import { waterGround } from './ground.js'
 
 export function surfaceUniforms() {
   return {
     cityWet: { value: 0 },
     citySnow: { value: 0 },
+    cityPetals: { value: 0 },
     cityGrade: { value: 0 },
     cityShade: { value: new T.Color() },
     cityLight: { value: new T.Color() },
@@ -38,6 +40,7 @@ varying vec3 vCityPosition;
 varying float vCityUp;
 uniform float cityWet;
 uniform float citySnow;
+uniform float cityPetals;
 uniform float cityGrade;
 uniform vec3 cityShade;
 uniform vec3 cityLight;
@@ -69,9 +72,20 @@ if (cityWet > 0.0) {
     * step(0.63, cityNoise(cityPixel * 0.17) * 0.75 + cityNoise(cityPixel * 0.6) * 0.25);
   diffuseColor.rgb *= 1.0 - cityWet * (0.1 + 0.2 * cityFlat) - 0.18 * cityPuddle;
 }
-if (citySnow > 0.0) {
-  float cityDrift = 0.8 + 0.2 * step(0.45, cityNoise(cityPixel * 0.3));
+bool cityLand = abs(vCityPosition.y - ${waterGround.y}) > 0.001;
+if (citySnow > 0.0 && cityLand) {
+  float coverage = cityNoise(cityPixel * 0.3);
+  float dusting = 0.3 + 1.65 * step(0.62, coverage * 0.72 + cityHash(cityPixel) * 0.28);
+  float cityDrift = mix(dusting, 0.8 + 0.2 * step(0.45, coverage), smoothstep(0.21, 0.85, citySnow));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), citySnow * cityFlat * cityDrift);
+}
+// Scatter small clusters on pavement and grass, clear of the water plane.
+if (cityPetals > 0.0 && cityFlat > 0.0 && vCityPosition.y < 0.6 && cityLand) {
+  vec2 cell = floor(vCityPosition.xz * 3.0);
+  float petalDensity = cityNoise(cell * 0.12);
+  float petal = step(0.98 - 0.19 * smoothstep(0.5, 0.85, petalDensity), cityHash(cell));
+  vec3 blossom = mix(vec3(1.0, 0.24, 0.44), vec3(1.0, 0.72, 0.35), step(0.65, cityHash(cell.yx)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, blossom, cityPetals * cityFlat * petal);
 }
 `
 const fragmentRough = `

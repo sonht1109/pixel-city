@@ -22,6 +22,9 @@ try {
     if (req.url().includes('/data/')) downloads.push(req.url())
   })
   context.on('weberror', (err) => errors.push(err.error().message))
+  context.on('console', (msg) => {
+    if (msg.text().includes('THREE.WebGLProgram: Shader Error')) errors.push(msg.text())
+  })
   const hostedRequests = []
   const emptyChunk = gzipSync(
     Buffer.from(JSON.stringify({ nodes: {}, ways: [], trees: [], turns: [] })),
@@ -118,8 +121,13 @@ try {
   await page.locator('#weather-status').filter({ hasText: '20°C · Partly cloudy' }).waitFor()
   assert.deepEqual(weatherPins, [['21.028', '105.852']])
   assert.equal(await page.inputValue('#weather'), 'auto')
+  assert.equal(await page.inputValue('#theme'), 'auto')
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'christmas')
   await page.click('#share')
-  assert.match(await page.inputValue('#link'), /hour=auto&day=auto&time=auto&weather=auto/)
+  assert.match(
+    await page.inputValue('#link'),
+    /hour=auto&day=auto&time=auto&weather=auto&theme=auto/,
+  )
   await page.click('#close')
   assert.ok(await page.isHidden('#time-controls'))
   assert.ok(await page.isVisible('#pause'))
@@ -225,14 +233,21 @@ try {
   await page.click('#preferences')
   await page.selectOption('#time', 'night')
   await page.selectOption('#weather', 'rain')
-  await page.selectOption('#theme', 'neon')
+  for (const theme of ['tet', 'classic', 'auto']) {
+    await page.selectOption('#theme', theme)
+    assert.equal(
+      await page.getAttribute('html', 'data-theme'),
+      theme === 'auto' ? 'christmas' : theme,
+    )
+  }
+  await page.selectOption('#theme', 'new-year')
   await page.fill('#hour', '8.5')
   await page.click('#preferences')
   assert.ok((await brightness()) < daylight * 0.7)
   assert.notEqual(await paper(), lightPaper)
   await page.click('#share')
   const shared = await page.inputValue('#link')
-  assert.match(shared, /hour=8.5&day=auto&time=night&weather=rain&theme=neon/)
+  assert.match(shared, /hour=8.5&day=auto&time=night&weather=rain&theme=new-year/)
   assert.match(shared, /zoom=1.25/)
   assert.match(shared, /pitch=0\.8/)
   assert.match(shared, /paused=1/)
@@ -241,6 +256,7 @@ try {
   page = await context.newPage()
   await page.goto(shared)
   const cached = await ready()
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'new-year')
   assert.equal(cached.builds, 0)
   assert.equal(await page.getAttribute('#stop-toggle', 'aria-pressed'), 'true')
   await page.click('#stop-toggle')
@@ -371,7 +387,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   // The saved look returns without any look in the URL.
   assert.equal(new URL(page.url()).searchParams.has('theme'), false)
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'neon')
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'new-year')
   async function search(value) {
     await page.click('#place')
     await page.fill('#pin', value)
