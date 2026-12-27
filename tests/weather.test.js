@@ -148,3 +148,22 @@ test('holiday ground cover preserves the selected weather and clothing', () => {
   assert.equal(scene('clear', 'classic').snow, 0)
   assert.equal(blendAtmosphere(dusting, tet, 0.5).petals, 0.5)
 })
+
+test('a sparse holiday layer can fall alongside rain without doubling real snow', () => {
+  const scene = (theme, weather) => atmosphere(defaultLook, { holiday: theme, weather })
+  const flakes = scene('christmas', 'clear').holidayFall
+  const petals = scene('tet', 'clear').holidayFall
+  const snow = scene('christmas', 'snow')
+  assert.ok(petals.flutter && petals.accent && petals.color !== petals.accent)
+  for (const layer of [flakes, petals]) {
+    assert.ok(layer.count > 0 && layer.count < snow.fall.count / 10)
+    assert.ok(layer.speed > 0 && layer.speed < snow.fall.speed)
+  }
+  assert.equal(snow.holidayFall, null)
+  assert.equal(scene('tet', 'snow').holidayFall, petals)
+  for (const theme of ['christmas', 'tet', 'classic', 'new-year']) {
+    const rainy = scene(theme, 'rain')
+    assert.deepEqual(rainy.fall, scene('classic', 'rain').fall)
+    assert.equal(rainy.holidayFall, { christmas: flakes, tet: petals }[theme] ?? null)
+  }
+})

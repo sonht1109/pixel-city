@@ -117,15 +117,15 @@ export function weatherproof(material, uniforms) {
 const maxDrops = 1100
 const drift = new T.Vector3(0.14, -1, 0.06).normalize()
 
-// Rain and snow share one instanced box. The volume follows the camera and
+// Each layer uses one instanced box. The volume follows the camera and
 // wraps at its edges, so a small count fills every zoom level.
 export class Precipitation {
-  constructor() {
+  constructor(capacity = maxDrops) {
     const box = new T.BoxGeometry()
     const geometry = new T.InstancedBufferGeometry()
     geometry.index = box.index
     geometry.setAttribute('position', box.attributes.position)
-    const seeds = Float32Array.from({ length: maxDrops * 3 }, () => Math.random())
+    const seeds = Float32Array.from({ length: capacity * 3 }, () => Math.random())
     geometry.setAttribute('seed', new T.InstancedBufferAttribute(seeds, 3))
     this.uniforms = {
       right: { value: new T.Vector3() },
@@ -139,6 +139,8 @@ export class Precipitation {
       sway: { value: 0 },
       phase: { value: 0 },
       tint: { value: new T.Color() },
+      accent: { value: new T.Color() },
+      flutter: { value: false },
       opacity: { value: 1 },
     }
     const material = new T.ShaderMaterial({
@@ -150,22 +152,33 @@ export class Precipitation {
         uniform vec3 right, up, back, center, span, shift, drift;
         uniform vec2 size;
         uniform float sway, phase;
+        uniform vec3 tint, accent;
+        uniform bool flutter;
+        varying vec3 vTint;
         void main() {
+          vTint = mix(tint, accent, step(0.65, seed.x));
           vec3 p = (fract(seed + shift) - 0.5) * span;
           p.x += sway * sin(phase + seed.z * 40.0);
           p.z += span.z * 0.35;
           vec3 side = normalize(cross(drift, back));
           float s = 0.7 + 0.6 * fract(seed.y * 91.0);
-          vec3 world = center + right * p.x + up * p.y + back * p.z
-            + (side * position.x + back * position.z) * size.x * s
-            + drift * position.y * size.y * s;
+          vec3 offset = (side * position.x + back * position.z) * size.x
+            + drift * position.y * size.y;
+          if (flutter) {
+            float turn = phase * 2.0 + seed.y * 40.0;
+            vec2 petal = position.xy * size;
+            petal.y *= 0.7 + 0.3 * cos(turn * 2.0);
+            petal = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * petal;
+            offset = right * petal.x + up * petal.y + back * position.z * size.y * 0.2;
+          }
+          vec3 world = center + right * p.x + up * p.y + back * p.z + offset * s;
           gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
         }`,
       fragmentShader: `
-        uniform vec3 tint;
+        varying vec3 vTint;
         uniform float opacity;
         void main() {
-          gl_FragColor = vec4(tint, opacity);
+          gl_FragColor = vec4(vTint, opacity);
           #include <colorspace_fragment>
         }`,
     })
@@ -181,8 +194,11 @@ export class Precipitation {
     this.fall = fall
     this.mesh.visible = !!fall
     if (!fall) return
-    this.mesh.geometry.instanceCount = Math.min(maxDrops, fall.count)
+    const geometry = this.mesh.geometry
+    geometry.instanceCount = Math.min(geometry.attributes.seed.count, fall.count)
     this.uniforms.tint.value.setHex(fall.color)
+    this.uniforms.accent.value.setHex(fall.accent ?? fall.color)
+    this.uniforms.flutter.value = !!fall.flutter
     this.uniforms.opacity.value = fall.opacity
   }
 

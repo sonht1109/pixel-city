@@ -135,6 +135,7 @@ const themes = {
     graded: 0.13,
     lamp: 0xffbf64,
     snow: 0.21,
+    fall: { count: 92, color: 0xffffff, opacity: 0.82, size: [3.1, 3.1], speed: 46, sway: 14 },
   },
   'new-year': {
     tint: 0xbfaaff,
@@ -152,6 +153,16 @@ const themes = {
     graded: 0.14,
     lamp: 0xff8640,
     petals: 1,
+    fall: {
+      count: 76,
+      color: 0xff91b5,
+      accent: 0xffd15a,
+      opacity: 0.9,
+      size: [4.8, 3.1],
+      speed: 37,
+      sway: 21,
+      flutter: true,
+    },
   },
 }
 
@@ -243,9 +254,11 @@ function applyWeather(t, time, weather, theme, current) {
     glow: Math.max(t.glow, w.fog ? 0.35 : 0),
     wet: w.wet,
     theme,
+    fireworks: time === 'night' && (theme === 'new-year' || theme === 'tet') ? theme : null,
     snow: w.snow || style.snow || 0,
     petals: style.petals ?? 0,
     fall: w.fall,
+    holidayFall: w.snow && theme === 'christmas' ? null : (style.fall ?? null),
     clothing: {
       tier: weather === 'snow' ? 'cold' : clothingTier(current?.temperature),
       rain: ['lightRain', 'rain', 'heavyRain', 'storm'].includes(weather),

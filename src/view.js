@@ -3,6 +3,7 @@ import { loadingGround } from './ground.js'
 import { boundary, panLimit, rng } from './map.js'
 import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
+import { Fireworks } from './fireworks.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -560,7 +561,9 @@ export class View {
       this.pools,
     ]
     this.precipitation = new Precipitation()
-    this.scene.add(this.precipitation.mesh)
+    this.holidayFall = new Precipitation(100)
+    this.fireworks = new Fireworks()
+    this.scene.add(this.precipitation.mesh, this.holidayFall.mesh, this.fireworks.mesh)
     this.signals = []
     this.barriers = []
     this.focus = new T.Vector3()
@@ -584,12 +587,13 @@ export class View {
     }
     // Weather still determines clothing, activities and the sky.
     if (!weather) {
-      a.fog = a.fall = null
+      a.fog = a.fall = a.holidayFall = null
       a.wet = a.snow = 0
     }
     this.lighting = lighting
     this.shelteredClothing = { ...a.clothing, rain: false }
     this.precipitation.set(a.fall)
+    this.holidayFall.set(a.holidayFall)
     // Start from the visible light if the slider moves again during a fade.
     this.fade = this.batches.size ? { from: this.look, to: a, start: performance.now() } : null
     this.applyLight(this.fade ? blendAtmosphere(this.look, a, 0) : a)
@@ -687,6 +691,7 @@ export class View {
   }
 
   reset(region, camera = {}) {
+    this.fireworks.reset()
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
     this.following = null
@@ -917,6 +922,7 @@ export class View {
 
   traffic(sim, walkers, metro) {
     this.clock = sim.time
+    this.fireworks.update(this.lighting ? this.look.fireworks : null, this.clock, this.camera)
     const { camera, vector } = this
     for (const mesh of this.trafficMeshes) mesh.count = 0
     const put = (mesh, ...args) => {
@@ -1044,8 +1050,10 @@ export class View {
 
   draw() {
     const { clientWidth: w, clientHeight: h } = this.canvas
-    if (this.precipitation.fall && this.region && w && h)
+    if (this.region && w && h) {
       this.precipitation.update(this.camera, this.focus, w, h, this.scale, this.clock)
+      this.holidayFall.update(this.camera, this.focus, w, h, this.scale, this.clock)
+    }
     this.render.render(this.scene, this.camera)
     this.dirty = false
   }

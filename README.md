@@ -244,6 +244,10 @@ If a check fails, the browser retries after five minutes. It keeps the last cond
 | Tết (Vietnamese Lunar New Year) | New Year’s Eve through the seventh day of the first lunar month | Pink peach and golden apricot blossoms, red lanterns and fallen petals. |
 | Classic | All other dates | Original city colors and trees. |
 
+During **Christmas**, a few snowflakes drift down unless it’s already snowing. During **Tết**, pink and golden petals flutter down. Both can appear alongside rain. Turn off **Weather effects** to hide the falling particles.
+
+At night, **New Year** and **Tết** also launch occasional fireworks over the city. Turn off **Lighting effects** to hide them. Pause freezes the fireworks and falling particles in place.
+
 The browser calculates [Tết using the Vietnamese lunar calendar](https://xemamlich.uhm.vn/calrules_en.html) with [@tuquet/lunar](https://www.npmjs.com/package/@tuquet/lunar). Each pin enters the holiday at its own local midnight. No network request is needed for the calendar. Switching themes reuses the tree locations on loaded tiles and keeps the weather and traffic running.
 
 ### Level 2 simulation
