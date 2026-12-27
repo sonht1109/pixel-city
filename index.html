@@ -187,17 +187,29 @@
           >View Pixel City on GitHub</a
         >
       </section>
-      <div class="card traffic">
+      <div class="traffic">
         <button class="card yellow" id="race" aria-pressed="false" hidden>
           <i data-lucide="flag"></i><span>View race</span>
         </button>
         <button class="card yellow" id="pickup" aria-pressed="false" hidden>
           <i data-lucide="truck"></i><span>Follow trash truck</span>
         </button>
-        <button class="card yellow" id="pause" aria-label="Pause traffic">
-          <i data-lucide="pause"></i>
-        </button>
-        <div class="day">
+        <div class="playback">
+          <button class="card yellow" id="pause" aria-label="Pause traffic">
+            <i data-lucide="pause"></i>
+          </button>
+          <button
+            class="card"
+            id="time-toggle"
+            aria-label="Time controls"
+            title="Time controls"
+            aria-expanded="false"
+            aria-controls="time-controls"
+          >
+            <i data-lucide="clock"></i>
+          </button>
+        </div>
+        <div class="card day" id="time-controls" hidden>
           <label for="hour"
             ><span id="status"></span><span id="activity"></span
             ><output for="hour" id="clock"></output

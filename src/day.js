@@ -185,7 +185,7 @@ const phases = {
     { until: 9, name: 'Slow morning', trips: { stroll: 3, shop: 2, back: 1 } },
     {
       until: 18,
-      name: 'Weekend shopping',
+      name: 'Weekend',
       trips: { shop: 5, back: 4, stroll: 2, commute: 0.3, school: 0.2 },
     },
     { until: 22, name: 'Weekend evening', trips: { shop: 4, back: 4, stroll: 2 } },

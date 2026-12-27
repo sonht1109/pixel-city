@@ -1,3 +1,4 @@
+import { gateLayout } from './gates.js'
 import { groundStyle, islandGround, waterGround } from './ground.js'
 import { addedNameTag, placeCategory, placeShops } from './places.js'
 import { stationAccess } from './station-access.js'
@@ -17,7 +18,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 31
+export const generator = 32
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -117,7 +118,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way[historic=city_gate];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -569,7 +570,20 @@ export function splitMap(data, region, missing) {
   // An open approach can share the tunnel's negative layer. Find the ends
   // first so the approach survives even when it precedes the tunnel in a tile.
   const tunnelEnds = new Set()
-  for (const [, refs, tags] of data.ways) {
+  const passages = new Map()
+  for (const [id, refs, tags] of data.ways) {
+    if (
+      refs.length === 2 &&
+      ['yes', 'building_passage'].includes(tags.tunnel) &&
+      ['pedestrian', 'footway', 'path'].includes(tags.highway) &&
+      tags.area !== 'yes' &&
+      tags.location !== 'underground' &&
+      !Number(tags.layer)
+    ) {
+      const a = points.get(refs[0]),
+        b = points.get(refs[1])
+      if (a && b) passages.set(a.id, { id, a, b, tags })
+    }
     if (tags.tunnel !== 'yes' || !roadWidth(tags.highway) || tags.area === 'yes' || refs.length < 2)
       continue
     tunnelEnds.add(refs[0]).add(refs.at(-1))
@@ -586,7 +600,9 @@ export function splitMap(data, region, missing) {
     if (refs.length < 2) continue
     // A building's layer orders overlaps and can be negative even for a tower.
     const isPart = !!(tags['building:part'] && tags['building:part'] !== 'no')
-    const isBuilding = !!(tags.building && tags.building !== 'no')
+    const isBuilding =
+      !!(tags.building && tags.building !== 'no') ||
+      (tags.historic === 'city_gate' && refs[0] === refs.at(-1))
     const building = isBuilding || isPart
     const railWay = railTypes.has(tags.railway) && !tags.highway
     const tunnel = tags.tunnel === 'yes'
@@ -663,7 +679,7 @@ export function splitMap(data, region, missing) {
             if (p.z < minZ) minZ = p.z
             if (p.z > maxZ) maxZ = p.z
           }
-          buildingOutlines.push({ x, z, path, minX, maxX, minZ, maxZ })
+          buildingOutlines.push({ shape, x, z, path, minX, maxX, minZ, maxZ })
         }
       }
       continue
@@ -702,8 +718,6 @@ export function splitMap(data, region, missing) {
     }
     linearWays.push({ id, path, road, water, bridge, level, steps: tags.highway === 'steps' })
   }
-  splitDoubleTracks(linearWays)
-  const ways = stationAccess(linearWays, stations, levelHeight)
   if (coasts.length) splitSea(coasts, areaTiles)
   // Mark the buildings on school and hospital grounds. Often only the grounds have a use on the map.
   for (const { shapes } of buckets.values())
@@ -721,6 +735,7 @@ export function splitMap(data, region, missing) {
         part.z <= o.maxZ &&
         insideRing(part.x, part.z, o.path)
       ) {
+        o.hasParts = true
         targetX = o.x
         targetZ = o.z
         break
@@ -728,6 +743,30 @@ export function splitMap(data, region, missing) {
     }
     bucket(targetX, targetZ)?.shapes.push(part)
   }
+  // Match across tile boundaries, even when only the walkway tile is rebuilt.
+  for (const { shape, hasParts } of buildingOutlines) {
+    if (hasParts) continue
+    const gate = gateLayout(shape, passages, insideRing)
+    if (!gate) continue
+    const { paths, ...layout } = gate
+    shape.gate = layout
+    for (const { id, a, b, tags } of paths) {
+      // building_passage already runs at grade. Restore only skipped foot tunnels.
+      if (tags.tunnel !== 'yes') continue
+      recordLevel(allNodeLevel, a.id, 0)
+      recordLevel(allNodeLevel, b.id, 0)
+      linearWays.push({
+        id,
+        path: [a, b],
+        road: roadInfo(tags),
+        level: 0,
+        bridge: false,
+        water: false,
+      })
+    }
+  }
+  splitDoubleTracks(linearWays)
+  const ways = stationAccess(linearWays, stations, levelHeight)
   for (const { id, path, road, water, bridge, level, yA, yB } of ways) {
     const cum = [0]
     for (let i = 1; i < path.length; i++)

@@ -502,7 +502,10 @@ export class Walkers {
     this.plan = plan
     const ground = new Ground(cx, cz)
     this.ground = ground
-    for (const b of buildings) ground.build(b.path)
+    for (const b of buildings) {
+      if (b.piers) for (const pier of b.piers) ground.build(pier)
+      else ground.build(b.path)
+    }
     for (const { a, b, width, length, ...r } of roads) {
       if (!r.modes || !low(r)) continue
       const c = (b.x - a.x) / length,

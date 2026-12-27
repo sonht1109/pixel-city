@@ -225,6 +225,7 @@ header,
 h1,
 .actions,
 .traffic,
+.playback,
 nav,
 .day-type,
 footer,
@@ -389,10 +390,12 @@ small {
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
+.playback,
 .actions,
 nav {
   gap: 12px;
 }
+.playback button,
 .actions button,
 nav button {
   width: 50px;
@@ -438,16 +441,18 @@ nav {
   bottom: calc(var(--pad) + 4px);
   left: 50%;
   transform: translateX(-50%);
-  gap: 20px;
-  padding: 16px 22px 16px 18px;
-  border-radius: 18px;
+  flex-direction: column;
+  gap: 14px;
+  pointer-events: none;
+}
+.traffic > * {
+  pointer-events: auto;
+}
+.playback {
+  order: 1;
 }
 #race,
 #pickup {
-  position: absolute;
-  bottom: calc(100% + 14px);
-  left: 50%;
-  transform: translateX(-50%);
   padding: 8px 14px;
   font-size: 14px;
   white-space: nowrap;
@@ -457,12 +462,9 @@ nav {
   width: 20px;
   height: 20px;
 }
-#pause {
-  width: 52px;
-  height: 52px;
-  box-shadow: 0 3px 0 var(--edge);
-  margin-bottom: 3px;
-  border-radius: 12px;
+#time-toggle[aria-expanded='true'] {
+  color: var(--on-gold);
+  background: var(--gold);
 }
 #pause svg {
   fill: var(--on-gold);
@@ -470,7 +472,8 @@ nav {
   height: 23px;
 }
 .day {
-  width: 275px;
+  width: min(315px, 94vw);
+  padding: 14px 18px;
 }
 .day label {
   font-weight: 700;
@@ -870,6 +873,7 @@ dialog::backdrop {
   .actions {
     gap: 7px;
   }
+  .playback button,
   .actions button,
   nav button,
   #share {
@@ -884,18 +888,8 @@ dialog::backdrop {
     width: 38px;
     height: 39px;
   }
-  .traffic {
-    width: min(360px, 94vw);
-    gap: 15px;
-    padding: 12px 15px;
-  }
   .day {
-    width: auto;
-    flex: 1;
-  }
-  #pause {
-    width: 46px;
-    height: 46px;
+    padding: 12px 14px;
   }
   nav {
     bottom: 155px;
@@ -915,8 +909,6 @@ dialog::backdrop {
 @media (max-height: 510px) {
   .traffic {
     bottom: 12px;
-    padding: 9px 14px;
-    width: 310px;
   }
   nav {
     bottom: 12px;
@@ -944,8 +936,8 @@ dialog::backdrop {
   main:has(#weather-status:not([hidden])) .traffic {
     bottom: 69px;
   }
-  main:has(#weather-status:not([hidden])) nav {
-    bottom: 180px;
+  .traffic:has(.day:not([hidden])) + nav {
+    bottom: 230px;
   }
 }
 

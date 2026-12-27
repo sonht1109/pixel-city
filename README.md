@@ -95,6 +95,8 @@ Open the URL printed by Vite. To share a built preview on your network, use `npm
 
 Select **Search** next to the city name or tap the magnifying glass on mobile. Enter an address or place name, press **Go** or Enter, then choose a match. Try `Hồ Hoàn Kiếm`, `วัดพระแก้ว กรุงเทพมหานคร` or `天安门 北京`. If the right result is missing, try separating the place and city with a space. House numbers and local names depend on OpenStreetMap coverage.
 
+Returning to the homepage opens the last successfully loaded pin saved in this browser. Links with coordinates take priority. Clearing recent searches also forgets the saved pin.
+
 You can also paste decimal coordinates such as `21.0285, 105.8542` or a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link containing coordinates. The browser reads these locally. Expand short links first.
 
 Only submitted address and place queries go to [Photon](https://github.com/komoot/photon#demo-server). Its free public demo needs no API key and is intended for very occasional searches, with no uptime guarantee. For regular use, set `VITE_PHOTON_URL` to your own Photon search endpoint (for example `https://search.example.org/api/`) before starting Vite or building the app. The endpoint must allow requests from your site.
@@ -103,7 +105,7 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
-- The slider picks the **hour of the day**. **Now** follows the local time of the place, and **Workday** and **Weekend** override its weekday. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
+- Press the clock beside Pause to show or hide the time controls. The slider picks the **hour of the day**. **Now** follows the local time of the place, and **Workday** and **Weekend** override its weekday. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
 
 ### Build and map coverage
 
@@ -122,6 +124,8 @@ The importer supports latitudes through ±85° and excludes boxes crossing the a
 Roads tagged `tunnel=yes` stay connected for traffic below the surface. Pixel City draws portals where tunnel ends meet open roads at shared OpenStreetMap nodes. An open approach that shares an endpoint with the tunnel stays visible even if both have a negative `layer`. Pixel City estimates tunnel depth from `layer` using one to three underground levels.
 
 Buildings get a [common design](src/places.js) from their use, such as a hotel, shop, school or temple. Mapped colors, materials, heights and roof shapes always win. In Vietnam and Thailand, the map service also matches nearby places to buildings that have no mapped use, and lists the shops of a building. These shops get street signs, and convenience stores come first. These designs are not real architecture. See the [place enrichment notes](docs/place-enrichment.md).
+
+[City gates](src/gates.js) have open arches and no shop signs. Pixel City recognizes closed outlines tagged `historic=city_gate` or `building=gate`. It can also infer a gate from a narrow, generic building with two short, parallel pedestrian passages that share nodes with opposite walls, as at Royal City in Hanoi. People can walk through the mapped openings. The architecture is an estimate.
 
 Ground colors are estimates. For mapped areas, Pixel City uses `surface` and `landcover` first, then tags such as `natural`, `leisure` and `landuse`. For unmapped ground, it estimates how built up the neighborhood is from building footprints and surface roads. Dense city blocks get a warm gray base and open country gets a muted green base. The renderer uses no aerial imagery.
 

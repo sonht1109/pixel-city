@@ -8,6 +8,7 @@ import {
   SRGBColorSpace,
 } from 'three'
 import { insideRing as inside, levelHeight, rng } from './map.js'
+import { drawGate } from './gates.js'
 import { shade } from './palette.js'
 import { waterGround } from './ground.js'
 import {
@@ -664,30 +665,23 @@ export function streets(
   const lowerRoads = nearby.filter((r) => !r.water && r.base > 0 && !r.level && !isBridgeSegment(r))
   const placedPiers = []
 
-  function ribbon(a, b, dx, dz, yA, yB, len, width, color) {
+  function roundEnd(p, y, width, color) {
+    const ring = Array.from({ length: 8 }, (_, i) => ({
+      x: p.x + (Math.sin((i * Math.PI) / 4) * width) / 2,
+      z: p.z + (Math.cos((i * Math.PI) / 4) * width) / 2,
+    }))
+    mesh.polygon(ring, y, color)
+    return ring
+  }
+
+  function ribbon(a, b, dx, dz, yA, yB, width, color) {
     mesh.slopedStrip(a, b, dx, dz, yA, yB, 0, width, color)
-    const slope = (yB - yA) / len
-    for (const [p, py] of [
-      [a, yA],
-      [b, yB],
-    ]) {
-      const ring = Array.from({ length: 8 }, (_, i) => {
-        const ox = (Math.sin((i * Math.PI) / 4) * width) / 2
-        const oz = (Math.cos((i * Math.PI) / 4) * width) / 2
-        const y = Math.abs(slope) < 1e-4 ? py : py + (ox * dx + oz * dz) * slope
-        return { x: p.x + ox, y, z: p.z + oz }
-      })
-      mesh.polygonY(ring, color)
-    }
+    roundEnd(a, yA, width, color)
+    roundEnd(b, yB, width, color)
   }
 
   function deckJoint(p, width, topY, botY, topColor, sideColor) {
-    const r = width / 2
-    const ring = Array.from({ length: 8 }, (_, i) => ({
-      x: p.x + Math.sin((i * Math.PI) / 4) * r,
-      z: p.z + Math.cos((i * Math.PI) / 4) * r,
-    }))
-    mesh.polygon(ring, topY, topColor)
+    const ring = roundEnd(p, topY, width, topColor)
     if (topY > botY + 0.02) {
       for (let i = 0; i < 8; i++) {
         const u = ring[i],
@@ -695,6 +689,29 @@ export function streets(
         mesh.quad([u.x, topY, u.z], [u.x, botY, u.z], [v.x, botY, v.z], [v.x, topY, v.z], sideColor)
       }
     }
+  }
+
+  // A round cap at a crest sticks out over the descending ramp. Join only
+  // the outside of a bend, once, using the same owner as the road markings.
+  function bridgeJoint(seg, p, y, bottom, asphalt) {
+    const arms = joints.get(p.id)
+    if (arms[0].road !== seg || arms.length < 2) return
+    if (arms.length > 2) {
+      deckJoint(p, deckWidth(seg), y - 0.04, bottom, 0xe5e3dc, 0xc2c8d0)
+      roundEnd(p, y, seg.width, asphalt)
+      return
+    }
+    let [a, b] = arms
+    const cross = a.dx * b.dz - a.dz * b.dx
+    if (Math.abs(cross) < 1e-6) return
+    if (cross < 0) [a, b] = [b, a]
+    const edge = (arm, offset, h) => [p.x + arm.dz * offset, h, p.z - arm.dx * offset]
+    const top = y - 0.04
+    const left = edge(a, deckWidth(a.road) / 2, top)
+    const right = edge(b, -deckWidth(b.road) / 2, top)
+    mesh.tri([p.x, top, p.z], left, right, 0xe5e3dc)
+    mesh.quad(left, [left[0], bottom, left[2]], [right[0], bottom, right[2]], right, 0xc2c8d0)
+    mesh.tri([p.x, y, p.z], edge(a, a.road.width / 2, y), edge(b, -b.road.width / 2, y), asphalt)
   }
 
   function addPier(px, pz, dx, dz, angle, deckW, botY, base, way, margin = 1.8) {
@@ -849,7 +866,7 @@ export function streets(
     }
     if (!base) {
       if (water || !elevatedSeg) {
-        ribbon(a, b, dx, dz, yA, yB, len, width, water ? 0x60c8e8 : 0xefe3ce)
+        ribbon(a, b, dx, dz, yA, yB, width, water ? 0x60c8e8 : 0xefe3ce)
         continue
       }
       const deckW = width + 0.9
@@ -908,11 +925,10 @@ export function streets(
         0xc2c8d0,
         0x7c8591,
       )
-      if (Math.abs(yB - yA) < 0.05) {
-        deckJoint(a, deckW, deckTopA, botA, 0xe5e3dc, 0xc2c8d0)
-        deckJoint(b, deckW, deckTopB, botB, 0xe5e3dc, 0xc2c8d0)
-      }
-      ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x5d6778 : 0x747e8c)
+      const asphalt = major ? 0x5d6778 : 0x747e8c
+      mesh.slopedStrip(a, b, dx, dz, yA, yB, 0, width, asphalt)
+      bridgeJoint(seg, a, yA, botA, asphalt)
+      bridgeJoint(seg, b, yB, botB, asphalt)
 
       const parapetH = 0.86
       const parapetOff = (deckW - parapetWidth) / 2
@@ -959,8 +975,8 @@ export function streets(
     } else {
       // Walkable side streets have a path centered 0.75 m beyond each curb.
       const sidewalk = major ? 2.35 : seg.walk ? 1.5 : 0.9
-      ribbon(a, b, dx, dz, 0.14, 0.14, len, width + 2 * sidewalk, 0xddd8c9)
-      ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x606978 : 0x78808a)
+      ribbon(a, b, dx, dz, 0.14, 0.14, width + 2 * sidewalk, 0xddd8c9)
+      ribbon(a, b, dx, dz, yA, yB, width, major ? 0x606978 : 0x78808a)
     }
 
     const atA = joints.get(a.id),
@@ -1183,6 +1199,7 @@ export function scenery({
   }
   const outlines = []
   const parts = []
+  let footprint = 0
   for (const shape of shapes) {
     const { id, path, tags: t } = shape
     const isPart = !!(t['building:part'] && t['building:part'] !== 'no')
@@ -1190,6 +1207,14 @@ export function scenery({
     const signedArea = ShapeUtils.area(pts.map((p) => new Vector2(p.x, p.z)))
     if (Math.abs(signedArea) < 3) continue
     if (signedArea < 0) pts.reverse()
+    if (shape.gate) {
+      const h = parseHeight(t.height) || Math.max(6, Math.min(24, shape.gate.width * 0.64))
+      const stone = parseOsmColor(t['building:colour']) ?? 0xf2eadc
+      const piers = drawGate(shape.gate, h, stone, (...args) => box(boxes, ...args))
+      buildings.push({ path: pts, h, piers, uses: [], size: 0 })
+      footprint += Math.abs(signedArea)
+      continue
+    }
     const random = rng(id)
     const estimated = estimateFloors(
       placeCategory(t),
@@ -1957,7 +1982,6 @@ export function scenery({
     }
   }
 
-  let footprint = 0
   for (const outline of outlines) {
     footprint += outline.area
     const { path, maxH: h, area, shops, campus } = outline

@@ -31,12 +31,14 @@ import {
   displayLocation,
   findSearch,
   formatPlaceName,
+  loadLastPin,
   loadSearches,
   locate,
   parseLocation,
   parseLocationName,
   removeSearch,
   renameSearch,
+  saveLastPin,
   saveSearch,
   supported,
 } from './locations.js'
@@ -520,6 +522,7 @@ worker.onmessage = ({ data }) => {
   if (data.type === 'cleared') notice('Saved maps cleared', false, 2600)
   if (data.type === 'ready') {
     startTraffic()
+    saveLastPin(pin)
     view.render.shadowMap.needsUpdate = true
     view.draw()
     if (data.placeName && pin && !pin.name && !region.sample) {
@@ -916,6 +919,17 @@ function pause(value) {
   renderRecent()
 }
 $('pause').onclick = () => pause(!paused)
+const timeToggle = $('time-toggle')
+const timeControls = $('time-controls')
+timeToggle.onclick = () => {
+  timeControls.hidden = !timeControls.hidden
+  timeToggle.setAttribute('aria-expanded', String(!timeControls.hidden))
+}
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || timeControls.hidden || dialog.open) return
+  if (timeControls.contains(document.activeElement)) timeToggle.focus()
+  timeToggle.click()
+})
 function syncDay() {
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
   if (walkers) walkers.plan = now
@@ -994,10 +1008,16 @@ dialog.onclick = (e) => {
   if (e.target === dialog && e.clientY < dialog.getBoundingClientRect().top) dialog.close()
 }
 
-function restore() {
+function restore(revisit = false) {
   const q = new URLSearchParams(location.search)
-  const p =
-    q.has('lat') || q.has('lon') ? parsePin(q.get('lat') + ',' + q.get('lon')) : { ...samples[0] }
+  const explicit = q.has('lat') || q.has('lon')
+  const saved = revisit && !explicit && loadLastPin()
+  if (saved) {
+    q.set('lat', saved.lat)
+    q.set('lon', saved.lon)
+    history.replaceState({}, '', '?' + q + location.hash)
+  }
+  const p = explicit ? parsePin(q.get('lat') + ',' + q.get('lon')) : saved || { ...samples[0] }
   const camera = {}
   for (const key of ['x', 'z', 'rotation', 'pitch', 'zoom'])
     if (q.has(key) && Number.isFinite(+q.get(key))) camera[key] = +q.get(key)
@@ -1038,6 +1058,6 @@ try {
   notice('WebGL 2 is unavailable. Enable hardware acceleration and reload Pixel City.')
   throw error
 }
-restore()
+restore(true)
 setTimeout(tick, 60_000 - (Date.now() % 60_000))
 requestAnimationFrame(frame)

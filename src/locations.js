@@ -73,7 +73,27 @@ export function combineChunks(chunks) {
 }
 
 export const RECENT_KEY = 'pixel-city-searches'
+const lastPinKey = 'pixel-city-last-pin'
 const MAX_RECENT = 12
+
+// Recent searches group pins within 40 m and omit the sample. Keep the
+// exact last successful location separately from names and view settings.
+export function saveLastPin({ lat, lon }, storage) {
+  try {
+    const target = storage ?? globalThis.localStorage
+    target.setItem(lastPinKey, JSON.stringify({ lat, lon }))
+  } catch {}
+}
+
+export function loadLastPin(storage) {
+  try {
+    const source = storage ?? globalThis.localStorage
+    const raw = source.getItem(lastPinKey)
+    const pin = raw == null ? loadSearches(source)[0] : JSON.parse(raw)
+    if (Number.isFinite(pin?.lat) && Number.isFinite(pin?.lon) && supported(pin))
+      return { lat: pin.lat, lon: pin.lon }
+  } catch {}
+}
 
 // Extract a human-readable place label from a pasted map URL when present.
 export function parseLocationName(text) {
@@ -107,9 +127,9 @@ function sameSpot(a, b) {
   return Math.hypot((a.lon - b.lon) * dx, (a.lat - b.lat) * metres) < 40
 }
 
-export function loadSearches(storage = globalThis.localStorage) {
+export function loadSearches(storage) {
   try {
-    const raw = storage?.getItem(RECENT_KEY)
+    const raw = (storage ?? globalThis.localStorage).getItem(RECENT_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -127,9 +147,10 @@ export function loadSearches(storage = globalThis.localStorage) {
   }
 }
 
-function writeSearches(list, storage = globalThis.localStorage) {
+function writeSearches(list, storage) {
   try {
-    storage?.setItem(RECENT_KEY, JSON.stringify(list))
+    const target = storage ?? globalThis.localStorage
+    target.setItem(RECENT_KEY, JSON.stringify(list))
   } catch {}
   return list
 }
@@ -139,7 +160,7 @@ export function findSearch(list, pin) {
   return list.find((item) => sameSpot(item, pin)) || null
 }
 
-export function saveSearch(list, entry, storage = globalThis.localStorage) {
+export function saveSearch(list, entry, storage) {
   const existing = findSearch(list, entry)
   const cleanName = (entry.name || '').trim().slice(0, 60)
   const custom = Boolean(entry.custom || (existing?.custom && !entry.forceName))
@@ -161,21 +182,31 @@ export function saveSearch(list, entry, storage = globalThis.localStorage) {
   return writeSearches(next, storage)
 }
 
-export function renameSearch(list, id, name, storage = globalThis.localStorage) {
+export function renameSearch(list, id, name, storage) {
   const clean = name.trim().slice(0, 60)
   if (!clean) return list
   const next = list.map((item) => (item.id === id ? { ...item, name: clean, custom: true } : item))
   return writeSearches(next, storage)
 }
 
-export function removeSearch(list, id, storage = globalThis.localStorage) {
+export function removeSearch(list, id, storage) {
+  if (findSearch(list, loadLastPin(storage))?.id === id) {
+    try {
+      const target = storage ?? globalThis.localStorage
+      target.setItem(lastPinKey, 'null')
+    } catch {}
+  }
   return writeSearches(
     list.filter((item) => item.id !== id),
     storage,
   )
 }
 
-export function clearSearches(storage = globalThis.localStorage) {
+export function clearSearches(storage) {
+  try {
+    const target = storage ?? globalThis.localStorage
+    target.removeItem(lastPinKey)
+  } catch {}
   return writeSearches([], storage)
 }
 

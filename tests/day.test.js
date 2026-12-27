@@ -71,5 +71,5 @@ test('a picked day overrides the clock and bad links fall back to it', () => {
   assert.equal(live.name, 'Lunch break')
   const picked = resolveDay({ hour: 17, type: 'weekend' }, context, noon)
   assert.equal(picked.clock, '17:00')
-  assert.equal(picked.name, 'Weekend shopping')
+  assert.equal(picked.name, 'Weekend')
 })

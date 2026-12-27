@@ -6,6 +6,7 @@ import {
   combineChunks,
   findSearch,
   formatPlaceName,
+  loadLastPin,
   loadSearches,
   locate,
   packCells,
@@ -13,6 +14,7 @@ import {
   parseLocationName,
   removeSearch,
   renameSearch,
+  saveLastPin,
   saveSearch,
   supported,
 } from '../src/locations.js'
@@ -62,6 +64,36 @@ test('accept decimal pins and full map links, preferring a selected marker over 
   }
   assert.equal(supported({ lat: 85, lon: 179.99 }), false)
   assert.equal(supported({ lat: 0, lon: 0 }), true)
+})
+
+test('return visits keep exact coordinates, respect search removal and tolerate unavailable storage', () => {
+  const values = new Map()
+  const storage = {
+    getItem: (key) => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  }
+  assert.equal(loadLastPin(storage), undefined)
+  const royal = { lat: 21.0008223, lon: 105.8165263 }
+  const recent = saveSearch([], { ...royal, name: 'Royal City' }, storage)
+  assert.deepEqual(loadLastPin(storage), royal)
+  const { lat, lon } = samples[0]
+  saveLastPin(samples[0], storage)
+  assert.deepEqual(loadLastPin(storage), { lat, lon })
+  saveLastPin(royal, storage)
+  removeSearch(recent, recent[0].id, storage)
+  assert.equal(loadLastPin(storage), undefined)
+  saveLastPin(royal, storage)
+  clearSearches(storage)
+  assert.equal(loadLastPin(storage), undefined)
+  for (const raw of ['bad json', 'null', '{"lat":86,"lon":10}', '{"lat":0,"lon":"1"}']) {
+    assert.equal(loadLastPin({ getItem: () => raw }), undefined)
+  }
+  const unavailable = () => {
+    throw Error('Storage disabled')
+  }
+  assert.doesNotThrow(() => saveLastPin(royal, { setItem: unavailable }))
+  assert.equal(loadLastPin({ getItem: unavailable }), undefined)
 })
 
 test('pack coverage includes the buffer and has a separate revisioned cache', () => {

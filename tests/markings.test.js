@@ -12,6 +12,33 @@ function vertices(surface, height) {
   return result
 }
 
+test('a short bridge crest does not project round caps above the ramps', () => {
+  const road = { way: 1, base: 10, major: true, bridge: true, level: 1, lanes: 4, width: 14.4 }
+  const points = [-18, -2, 2, 18].map((x, id) => ({ id, x, z: 10 }))
+  const heights = [0, 4.6, 4.6, 0]
+  const roads = points.slice(1).map((b, i) => ({
+    ...road,
+    a: points[i],
+    b,
+    length: b.x - points[i].x,
+    yA: heights[i],
+    yB: heights[i + 1],
+  }))
+  const { surface } = streets(roads)
+  for (const y of [4.76, 4.8]) {
+    const crest = vertices(surface, y)
+    assert.ok(crest.length)
+    assert.ok(crest.every(([x]) => Math.abs(x) <= 2))
+  }
+  const p = surface.positions
+  for (let i = 0; i < p.length; i += 3) {
+    const run = Math.max(0, Math.abs(p[i]) - 2)
+    const asphalt = 4.8 - (run * 4.6) / 16
+    // Only the parapets, outside the lanes, may rise above the paint.
+    if (Math.abs(p[i + 2] - 10) <= 7.2) assert.ok(p[i + 1] <= asphalt + 0.04)
+  }
+})
+
 test('a curved crossing has one centered set of stripes even across separate tile builds', () => {
   const pin = { lat: 42, lon: -71 }
   const region = area(pin, pin)
