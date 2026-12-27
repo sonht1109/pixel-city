@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { graph, green, Traffic } from '../src/traffic.js'
 import { Walkers } from '../src/walkers.js'
-import { cellAt } from '../src/occupancy.js'
+import { cellAt, intersects } from '../src/occupancy.js'
 import { atmosphere, defaultLook } from '../src/atmosphere.js'
 import { raceLine } from '../src/race.js'
 import { ride } from '../src/wardrobe.js'
@@ -173,31 +173,38 @@ test('a night race weaves, honks repeatedly, runs a red and clears its reservati
       sim.raceNight(2)
       sim.raceNight(3)
       const pack = sim.race.riders
-      assert.equal(sim.cars.length, one ? 8 : 6)
+      assert.equal(sim.cars.length, one ? 9 : 7)
       assert.equal(pack.at(-1), sim.race.officer)
-      assert.ok(pack.slice(0, -1).every((v) => v.racer))
-      assert.ok(pack.at(-1).emergency)
+      assert.ok(pack.slice(0, -2).every((v) => v.racer))
+      assert.ok(pack.slice(-2).every((v) => v.emergency && !v.racer))
       const lead = pack[0]
       for (const v of pack)
         assert.equal(ride(v, { tier: 'mild' })[0].helmet, v.racer ? 'bare' : 'full')
       let honks = 0,
         change = false,
+        passed = false,
+        paired = false,
         ranRed = new Set()
       for (let i = 0; i < 900 && sim.cars.length; i++) {
         sim.step(0.05, 0)
         if (lead.honk === sim.time) honks++
         for (const bike of sim.cars) {
-          assert.equal(bike.speed, bike.max)
-          assert.equal(bike.speed, 22)
+          assert.ok(bike.speed > 0)
+          if (bike.emergency) {
+            const center = one ? -1.75 : 1.75 * sim.side
+            assert.ok(Math.abs(sim.position(bike).z - center) < 1e-6)
+          }
           if (bike.index === 1 && !green(route.path[0], sim.time)) ranRed.add(bike)
-          const previous = pack[pack.indexOf(bike) - 1]
-          if (previous && sim.cars.includes(previous))
-            assert.ok(Math.abs(previous.travelled - bike.travelled - 6) < 1e-6)
         }
+        if (pack[1].d > lead.d) passed = true
+        if (lead.index < lead.path.length && Math.abs(pack[1].d - lead.d) < 0.3) paired = true
+        const order = sim.cars.map((v) => v.d).sort((a, b) => a - b)
+        for (let j = 2; j < order.length; j++) assert.ok(order[j] - order[j - 2] > 3)
         const { z } = sim.position(lead)
-        if (one ? z > 1 : z * sim.side < 0) change = true
+        if (one ? z > 0 : z * sim.side < 0) change = true
       }
       assert.ok(change && honks >= 2)
+      assert.ok(passed && paired)
       assert.equal(ranRed.size, pack.length)
       assert.equal(sim.race, null)
       assert.equal(sim.finished, pack.length)
@@ -210,6 +217,50 @@ test('a night race weaves, honks repeatedly, runs a red and clears its reservati
       sim.raceNight(3)
       assert.ok(!sim.race)
     }
+})
+
+test('rows choose different stretches to weave while police hold their lane', () => {
+  const { sim } = street({ one: true, buildings: skyline })
+  sim.events = () => 0.5
+  sim.raceNight(2)
+  const { riders } = sim.race
+  const changes = riders.map((v) => v.track.points.findIndex((p) => p.z > 0))
+  assert.ok(changes.slice(0, 6).every((index) => index > 0))
+  assert.ok(changes[1] < changes[3] && changes[3] < changes[5])
+  assert.deepEqual(changes.slice(-2), [-1, -1])
+  const crossing = riders[0].track.points[changes[0]].rect
+  assert.equal(sim.space.holder(crossing), sim.race.officer)
+  sim.raceNight(3, true)
+  assert.equal(sim.space.holder(crossing), null)
+})
+
+test('both officers brake for bends and catch up without overlapping the pack', () => {
+  for (const z of [-120, 120]) {
+    const { sim, roads } = street({ buildings: skyline })
+    roads[1].b = { x: 0, z, id: 2 }
+    sim.paths = [{ path: graph(roads).filter((e) => e.a.id < e.b.id), modes: 3 }]
+    sim.raceNight(2)
+    const { riders } = sim.race
+    const police = riders.slice(-2)
+    const braking = new Set(),
+      catching = new Set()
+    while (sim.race) {
+      const bodies = []
+      for (const v of sim.cars) {
+        const p = sim.position(v)
+        const body = { ...p, c: Math.cos(p.angle), s: Math.sin(p.angle), h: 1.28, w: 0.4 }
+        assert.ok(!bodies.some((b) => intersects(b, body)))
+        bodies.push(body)
+        if (!v.emergency) continue
+        if (Math.abs(v.d - 120) < 10 && v.speed < 18) braking.add(v)
+        if (v.d > 130 && v.speed > 24 && braking.has(v)) catching.add(v)
+      }
+      sim.step(0.05, 0)
+    }
+    assert.deepEqual([...catching], police)
+    for (const v of police) assert.ok(Math.abs(v.speed - 22) < 1e-6)
+    assert.equal(sim.finished, riders.length)
+  }
 })
 
 test('tree variations share a fixed box budget and are stable across rebuilds', () => {
@@ -273,7 +324,7 @@ test('race horns continue through quiet moments between police orders and laught
   sim.events = () => 0.5
   sim.raceNight(2)
   const race = sim.race
-  assert.equal(race.riders.length, 7)
+  assert.equal(race.riders.length, 8)
   const order = raceLine(race, 0)
   assert.equal(order.owner, race.officer)
   assert.match(order.text, /Pull over/)

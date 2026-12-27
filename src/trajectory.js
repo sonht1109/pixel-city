@@ -93,6 +93,7 @@ export function makeTrack(
   kind = CAR,
   lanes = lanePlan(path, variant, side, kind),
   quiet,
+  smoothing = 4,
 ) {
   const bike = kind === BIKE
   const { stop: reach } = kinds[kind]
@@ -157,19 +158,20 @@ export function makeTrack(
     const edge = path[i]
     let x = 0,
       z = 0
-    for (let k = -4; k <= 4; k++) {
+    for (let k = -smoothing; k <= smoothing; k++) {
       const p = raw(d + k * 1.5, i)
-      x += p.x * (5 - Math.abs(k))
-      z += p.z * (5 - Math.abs(k))
+      x += p.x * (smoothing + 1 - Math.abs(k))
+      z += p.z * (smoothing + 1 - Math.abs(k))
     }
     const s = d - starts[i]
     const yA = edge.yA ?? edge.level * levelHeight
     const yB = edge.yB ?? edge.level * levelHeight
     const y =
       edge.length > 0 ? yA + ((yB - yA) * Math.min(Math.max(s, 0), edge.length)) / edge.length : yA
+    const weight = (smoothing + 1) ** 2
     points.push({
-      x: x / 25,
-      z: z / 25,
+      x: x / weight,
+      z: z / weight,
       y,
       d,
       gate,
