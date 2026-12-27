@@ -1,7 +1,7 @@
 import { gateLayout } from './gates.js'
 import { groundStyle, islandGround, waterGround } from './ground.js'
 import { addedNameTag, placeCategory, placeShops } from './places.js'
-import { stationAccess } from './station-access.js'
+import { footbridgeAccess } from './station-access.js'
 import { splitArea, splitSea, waterAreas } from './water.js'
 
 export const samples = [
@@ -18,7 +18,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24-bus'
-export const generator = 35
+export const generator = 36
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -777,7 +777,7 @@ export function splitMap(data, region, missing) {
     }
   }
   splitDoubleTracks(linearWays)
-  const ways = stationAccess(linearWays, stations, levelHeight)
+  const ways = footbridgeAccess(linearWays, stations, levelHeight, allNodeLevel)
   for (const { id, path, road, water, bridge, level, yA, yB } of ways) {
     const cum = [0]
     for (let i = 1; i < path.length; i++)
@@ -791,7 +791,7 @@ export function splitMap(data, region, missing) {
     const endpointHeight = (p) => {
       if (water) return 0
       if (tunnel) return nodeLevels.has(p.id) ? 0 : tunnelDepth.get(p.id) * levelHeight
-      return (nodeLevels.get(p.id) ?? level) * levelHeight
+      return (p.stairLevel ?? nodeLevels.get(p.id) ?? level) * levelHeight
     }
     const startY = endpointHeight(path[0])
     const endY = endpointHeight(path.at(-1))
@@ -815,7 +815,7 @@ export function splitMap(data, region, missing) {
     let peakY = targetY
     let rampStart = 0
     let rampEnd = 0
-    if (!road.stationAccess && (targetY > startY || targetY > endY)) {
+    if (yA === undefined && (targetY > startY || targetY > endY)) {
       if (!tunnel && startY < targetY && endY < targetY)
         peakY = Math.min(targetY, Math.max(startY, endY) + Math.max(0.75, totalLen * 0.5 * 0.28))
       const both = startY < peakY && endY < peakY
@@ -828,7 +828,7 @@ export function splitMap(data, region, missing) {
         rampEnd = Math.min((24 * (peakY - endY)) / levelHeight, both ? totalLen * 0.45 : totalLen)
     }
     const elevAt = (dist) => {
-      if (road.stationAccess) return yA + (yB - yA) * (dist / totalLen)
+      if (yA !== undefined) return yA + (yB - yA) * (dist / totalLen)
       let y = peakY
       if (rampStart > 0 && dist < rampStart) y = startY + ((peakY - startY) * dist) / rampStart
       if (rampEnd > 0 && dist > totalLen - rampEnd)
@@ -903,7 +903,7 @@ export function splitMap(data, region, missing) {
           }
         // Include neighboring roads and waterways for junctions and tree
         // placement even when the segment's owner is already cached.
-        if ((road.base || water || road.rail || road.stationAccess) && !tunnel) {
+        if ((road.base || water || road.rail || road.footbridge) && !tunnel) {
           // A 75 m segment can extend 37.5 m beyond its midpoint's tile.
           const pad = chunkMargin
           const minI = Math.floor((Math.min(prev.x, next.x) - pad) / size)

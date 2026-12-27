@@ -589,8 +589,8 @@ function crosswalk(mesh, p, arms, y) {
   }
 }
 
-// Station spans run out from the door on the deck, and uphill on the stairs.
-function stationBridge(mesh, boxes, seg, addPier, nearby) {
+// Stair spans always run uphill. The deck can be mapped in either direction.
+function footbridge(mesh, boxes, seg, addPier, nearby) {
   const { a, b, length, width, way } = seg
   const dx = (b.x - a.x) / length,
     dz = (b.z - a.z) / length
@@ -619,8 +619,8 @@ function stationBridge(mesh, boxes, seg, addPier, nearby) {
       side,
       0x788b98,
     )
-  slab(0, length, 0, width, rise ? -0.12 : 0, -0.48, 0xe6e4da, 0xb1bfc4)
-  if (rise) {
+  slab(0, length, 0, width, rise && seg.steps ? -0.12 : 0, -0.48, 0xe6e4da, 0xb1bfc4)
+  if (rise && seg.steps) {
     const count = Math.ceil(rise / 0.18)
     const run = length / count
     for (let i = 0; i < count; i++) {
@@ -632,18 +632,21 @@ function stationBridge(mesh, boxes, seg, addPier, nearby) {
       block(-0.55, 0, 0.19, 0.35, 0.025, width - 0.45, yellow)
     }
   }
-  // Leave the mouths of side branches open at a T landing.
-  const opening = (p, side) =>
+  // Leave openings toward each connected span, including stairs that turn
+  // at right angles to the end of the deck.
+  const opening = (p, ux, uz) =>
     p.junction &&
     nearby.some((r) => {
-      if (r.stationAccess !== seg.stationAccess || r === seg) return false
+      if (!r.footbridge || r.stationAccess !== seg.stationAccess || r === seg) return false
       const q = r.a.id === p.id ? r.b : r.b.id === p.id ? r.a : null
-      return q && side * (dx * (q.z - p.z) - dz * (q.x - p.x)) > 0.5 * r.length
+      return q && ux * (q.x - p.x) + uz * (q.z - p.z) > 0.5 * r.length
     })
+  const capA = !seg.steps && a.stairLevel && !opening(a, -dx, -dz)
+  const capB = !seg.steps && b.stairLevel && !opening(b, dx, dz)
   for (const side of [-1, 1]) {
     const off = side * (width / 2 - 0.09)
-    const start = opening(a, side) ? width / 2 : 0
-    const end = length - (opening(b, side) ? width / 2 : 0)
+    const start = opening(a, -side * dz, side * dx) ? width / 2 : capA ? -width / 2 : 0
+    const end = length - (opening(b, -side * dz, side * dx) ? width / 2 : capB ? -width / 2 : 0)
     if (end <= start) continue
     slab(start, end, off, 0.18, 0.06, -0.32, trim, teal)
     slab(start, end, off, 0.15, 1.1, 0.96, teal, teal)
@@ -654,7 +657,23 @@ function stationBridge(mesh, boxes, seg, addPier, nearby) {
       block(d, off, y(d), 0.11, 1, 0.11, teal)
     }
   }
-  if (!rise && (seg.steps || b.junction)) {
+  if (!seg.steps && !seg.stationAccess) {
+    for (const [p, d, cap, sign] of [
+      [a, 0, capA, -1],
+      [b, length, capB, 1],
+    ]) {
+      if (!p.stairLevel) continue
+      block(d, 0, y(d) - 0.48, width, 0.48, width, 0xe6e4da)
+      if (cap) {
+        const edge = d + sign * (width / 2 - 0.09)
+        block(edge, 0, y(d) + 0.96, 0.15, 0.14, width, teal)
+        block(edge, 0, y(d) + 0.47, 0.08, 0.08, width, trim)
+        for (const side of [-1, 1])
+          block(edge, side * (width / 2 - 0.09), y(d), 0.11, 1, 0.11, teal)
+      }
+      addPier(p.x, p.z, dx, dz, angle, width, y(d) - 0.48, false, way, 1.2)
+    }
+  } else if (!rise && (seg.steps || b.junction)) {
     const p = b.junction ? b : at(length / 2)
     addPier(p.x, p.z, dx, dz, angle, width, y(0) - 0.48, false, way, 1.2)
   }
@@ -887,8 +906,8 @@ export function streets(
         mesh.slopedStrip(a, b, dx, dz, yA + 4.32, yB + 4.32, 0, 0.06, 0x4d5864)
       continue
     }
-    if (seg.stationAccess) {
-      stationBridge(mesh, boxes, seg, addPier, nearby)
+    if (seg.footbridge) {
+      footbridge(mesh, boxes, seg, addPier, nearby)
       continue
     }
     if (!base) {
@@ -1617,8 +1636,10 @@ export function scenery({
   // Leave the middle of the wall for the door. Prefer the curb, with a
   // spot beside the building for courtyards and streets without car access.
   const bins = []
+  const stairs = nearby.filter((r) => r.steps)
   const clearForBin = ({ x, z }) =>
     !nearSegments(x, z, streetsAtGrade, 0.65) &&
+    !nearSegments(x, z, stairs, 1.1) &&
     !wet(x, z, 0.6) &&
     !bins.some((b) => Math.hypot(b.x - x, b.z - z) < 1.3) &&
     !boxed.some(
