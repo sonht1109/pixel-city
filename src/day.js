@@ -207,6 +207,7 @@ export function activity(hour, weekend) {
   const kind = weekend ? 'weekend' : 'workday'
   return {
     ...phases[kind].find(({ until }) => hour < until),
+    hour,
     traffic: level(levels[kind].traffic, hour),
     crowd: level(levels[kind].crowd, hour),
   }
@@ -233,7 +234,6 @@ export function resolveDay({ hour, type }, { zone, pin, codes }, now) {
   const today = hour === 'auto' && type === 'auto'
   return {
     ...activity(at, weekend),
-    hour: at,
     weekend,
     clock: (today ? local.weekday + ' ' : '') + clockText(at),
     light: daylight(pin, now + (at - local.hour) * hourMs),

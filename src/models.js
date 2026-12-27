@@ -5,10 +5,10 @@ import { green, phaseTime } from './network.js'
 import { cream, glass, headlight, ink, paint, sides, silver } from './palette.js'
 import { barrierLift, carLength } from './metro.js'
 import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
-export { pedestrian } from './figures.js'
+export { dog, pedestrian } from './figures.js'
 
 // The most boxes that one actor can use. The renderer sizes its buffers from these.
-export const maxBoxes = { vehicle: 46, walker: 33, train: 28, barrier: 8 }
+export const maxBoxes = { vehicle: 46, walker: 33, dog: 15, train: 28, barrier: 8 }
 
 function bus({ box, wheel, lamp, pool, shadow }, { color: c }, brake) {
   shadow(10.5, 2.65)

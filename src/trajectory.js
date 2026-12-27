@@ -3,15 +3,22 @@ import { turn } from './network.js'
 import { BIKE, BUS, CAR, kinds } from './vehicles.js'
 
 // Lanes are indexed left to right in the direction of travel.
-export function lanePlan(path, variant, side, kind = CAR) {
+export function lanePlan(path, variant, side, kind = CAR, oneWayLane) {
   const bike = kind === BIKE
   const result = []
-  let direction = 'through'
+  let toward = 'through'
+  let turnDistance = Infinity
   for (let i = path.length - 1; i >= 0; i--) {
     const e = path[i],
       next = path[i + 1]
-    if (e.junction && next && (turn(e, next) !== 'through' || next.count !== e.count))
-      direction = turn(e, next)
+    if (e.junction && next && (turn(e, next) !== 'through' || next.count !== e.count)) {
+      toward = turn(e, next)
+      turnDistance = toward === 'through' ? Infinity : 0
+    }
+    // A later turn can be several blocks away on a one-way avenue.
+    // Line up on the approach, then allow one more lane per 18 m upstream.
+    const approach = bike && e.one && Number.isFinite(turnDistance)
+    const direction = approach && turnDistance >= 24 ? 'through' : toward
     const allowed = []
     for (let j = 0; j < e.count; j++) {
       const arrow = e.arrows?.[j]
@@ -22,16 +29,22 @@ export function lanePlan(path, variant, side, kind = CAR) {
     const count = bike || kind === BUS || e.major ? e.count : Math.min(2, e.count)
     const preferred = allowed.filter((j) => j < count)
     const choices = preferred.length ? preferred : allowed
-    const choice = bike ? Math.floor(variant / 2) : variant
+    const centerLane = bike && e.one && count > 1 && oneWayLane != null
+    const choice = centerLane ? oneWayLane : bike ? Math.floor(variant / 2) : variant
     let lane = direction === 'left' ? 0 : direction === 'right' ? count - 1 : choice % count
     if (choices.length && !choices.includes(lane))
       lane = direction === 'right' ? choices.at(-1) : choices[choice % choices.length]
+    if (approach && direction === 'through' && !e.arrows) {
+      const reach = 1 + Math.floor((turnDistance - 24) / 18)
+      lane = toward === 'right' ? Math.max(count - 1 - reach, lane) : Math.min(reach, lane)
+    }
     // Alternate between the gap and a lane center. Don't straddle a
     // turn-only lane. Two bikes can also ride abreast in one wide lane.
     const through = bike && direction === 'through'
     const divider = Math.max(1, lane)
     const filter =
       through &&
+      !centerLane &&
       variant % 2 === 0 &&
       e.laneWidth >= 3.55 &&
       allowed.includes(divider - 1) &&
@@ -48,6 +61,7 @@ export function lanePlan(path, variant, side, kind = CAR) {
       offset += variant % 2 ? 0.65 : -0.65
     if (!e.one) offset += (side * (e.width - e.count * e.laneWidth)) / 2
     result[i] = { lane, offset, filter, through: direction === 'through' }
+    turnDistance += e.length
   }
   return result
 }

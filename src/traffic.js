@@ -96,6 +96,7 @@ export class Traffic {
     this.time = 0
     this.reset()
     this.tracks = new WeakMap()
+    this.bikeTracks = new WeakMap()
     this.byEntry = new WeakMap()
     this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
   }
@@ -113,16 +114,16 @@ export class Traffic {
     this.arrivals = this.finished = this.queued = 0
   }
 
-  track(route, kind, alternate = false) {
+  track(route, kind, alternate = false, oneWayLane) {
     let list = this.tracks.get(route)
     if (!list) this.tracks.set(route, (list = []))
-    const key = kind * 2 + Number(alternate)
+    const key = oneWayLane == null ? kind * 2 + Number(alternate) : 'lane' + oneWayLane
     if (list[key]) return list[key]
     // Route sampling can find the same trip many times. Share the sampled
     // geometry and its spatial index when both the edges and lanes match.
     const { path } = route
     const variant = (route.variant || 0) ^ Number(alternate)
-    const lanes = lanePlan(path, variant, this.side, kind)
+    const lanes = lanePlan(path, variant, this.side, kind, oneWayLane)
     let choices = this.byEntry.get(path[0])
     if (!choices) this.byEntry.set(path[0], (choices = []))
     const match = choices.find(
@@ -141,6 +142,24 @@ export class Traffic {
     if (!match) choices.push({ kind, path, track })
     list[key] = track
     return track
+  }
+
+  // The usual pair of bike tracks can be a divider and just one of the
+  // lanes beside it. Include the other lane centers on one-way streets.
+  tracksFor(route, kind) {
+    if (kind === BIKE && this.bikeTracks.has(route)) return this.bikeTracks.get(route)
+    const tracks = [this.track(route, kind), this.track(route, kind, true)]
+    if (kind === BIKE) {
+      const count = route.path.reduce((n, e) => (e.one ? Math.max(n, e.count) : n), 1)
+      if (count > 1) {
+        for (let lane = 0; lane < count; lane++) {
+          const track = this.track(route, kind, false, lane)
+          if (!tracks.includes(track)) tracks.push(track)
+        }
+      }
+      this.bikeTracks.set(route, tracks)
+    }
+    return tracks
   }
 
   // Prefer a clear entry over joining the back of a queue. Never count
@@ -179,20 +198,28 @@ export class Traffic {
     const emergency = !progress && kind === CAR && this.time >= this.nextCall
     if (emergency) model = this.events() < 0.5 ? 'ambulance' : 'police'
     const fleet = kind === BUS ? 'buses' : fleets[model]
-    let track = this.track(route, kind)
-    let other = this.track(route, kind, true)
-    if (
-      !progress &&
-      track.lanes[0].offset !== other.lanes[0].offset &&
-      this.gap(other, kind, 0) > this.gap(track, kind, 0)
-    )
-      [track, other] = [other, track]
+    const tracks = this.tracksFor(route, kind)
+    let [track, other] = tracks
+    if ((!progress && track !== other) || tracks.length > 2) {
+      let best = -1
+      for (const option of tracks) {
+        const from = progress ? option.points.findIndex((p) => p.d >= progress * option.total) : 0
+        if (from < 0 || (progress && insideJunction(option.points, from))) continue
+        const room = this.gap(option, kind, from)
+        if (room > best) {
+          best = room
+          track = option
+        }
+      }
+      other = track === tracks[0] ? tracks[1] : tracks[0]
+    }
     const cruise = speed + this.random() * spread
     const v = this.enter(
       {
         path,
         track,
         other,
+        bikeTracks: kind === BIKE ? tracks : null,
         emergency,
         cruise,
         max: slowModels[model] ?? (kind === CAR || kind === BIKE ? cruise * 1.25 : cruise),
@@ -350,20 +377,35 @@ export class Traffic {
   // Look for a queue early enough to merge before reaching its tail.
   // Only change between adjacent through lanes on a straight stretch.
   changeLane(v) {
-    const { track, other, index, until } = v
+    const { track, index, until } = v
     const lane = track.lanes[index]
-    const shift = other.lanes[index].offset - lane.offset
-    if (!lane.through || !shift || Math.abs(shift) > v.path[index].laneWidth + 0.001) return
+    if (!lane.through || (!v.bikeTracks && v.other === track)) return
     const { points, starts } = track
     const start = points[until].d
     const end = until + (v.kind === BIKE ? 6 : 8)
     if (start < starts[index] + 8 || !points[end] || points[end].d > starts[index + 1] - 8) return
-    if (other.points[until]?.d !== start || other.points[end]?.d !== points[end].d) return
-    if (insideJunction(points, until) || insideJunction(other.points, until)) return
-    for (let i = until + 1; i <= end; i++)
-      if (points[i].gate || other.points[i].gate || points[i].d !== other.points[i].d) return
+    if (insideJunction(points, until)) return
     const room = this.gap(track, v.kind, until, v)
-    if (!room || room >= 25 || this.gap(other, v.kind, until, v) < Math.max(20, room + 6)) return
+    if (!room || room >= 25) return
+    let best = Math.max(v.kind === BIKE ? 13 : 20, room + 6)
+    let other
+    for (const option of v.bikeTracks ?? [v.other]) {
+      const shift = option.lanes[index].offset - lane.offset
+      if (!shift || Math.abs(shift) > v.path[index].laneWidth + 0.001) continue
+      if (option.points[until]?.d !== start || option.points[end]?.d !== points[end].d) continue
+      if (insideJunction(option.points, until)) continue
+      let clear = true
+      for (let i = until + 1; i <= end; i++)
+        if (points[i].gate || option.points[i].gate || points[i].d !== option.points[i].d)
+          clear = false
+      if (!clear) continue
+      const gap = this.gap(option, v.kind, until, v)
+      if (gap < best) continue
+      best = gap
+      other = option
+    }
+    if (!other) return
+    const shift = other.lanes[index].offset - lane.offset
     const next = laneChange(track, other, until, end)
     if (this.space.reserve(v, until, end, next)) return
     v.other = track.destination ?? track

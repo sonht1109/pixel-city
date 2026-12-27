@@ -103,3 +103,54 @@ test('a stopped car can reserve a merge once space opens in front of it', () => 
   assert.equal(car.merge?.side, 1)
   assert.equal(car.track.lanes[0].lane, 1)
 })
+
+test('bikes fill open lanes on a one-way street and stay out of turn-only lanes', () => {
+  for (const left of [false, true]) {
+    const sim = new Traffic([], 0, 0, left)
+    const path = graph([road(1, point(1, 0, 0), point(2, 200, 0))])
+    for (const arrows of [undefined, ['through', 'through', 'right']]) {
+      path[0].arrows = arrows
+      const route = { path, modes: 2, variant: 3 }
+      for (const progress of [0, 0.5]) {
+        sim.reset()
+        const bikes = Array.from({ length: arrows ? 3 : 4 }, () => sim.spawn(route, progress))
+        const lanes = bikes.map((v) => v.track.lanes[0])
+        assert.deepEqual(
+          lanes
+            .filter((l) => !l.filter)
+            .map((l) => l.lane)
+            .sort(),
+          arrows ? [0, 1] : [0, 1, 2],
+        )
+        assert.equal(lanes.filter((l) => l.filter).length, 1)
+        assert.equal(sim.spawn(route, progress), undefined)
+      }
+    }
+  }
+})
+
+test('a bike can move into the empty first lane when its lane and divider are queued', () => {
+  const sim = new Traffic([])
+  const path = graph([road(1, point(1, 0, 0), point(2, 200, 0))])
+  const route = { path, modes: 2, variant: 3 }
+  for (const variant of [3, 2, 5]) sim.spawn({ ...route, variant }, 0.5).max = 0
+  const bike = sim.spawn(route)
+  assert.equal(bike.track.lanes[0].lane, 1)
+  for (let i = 0; i < 320; i++) sim.step(0.05, 0)
+  assert.equal(bike.track.lanes[0].lane, 0)
+  assert.ok(bike.d > 110)
+})
+
+test('a distant right turn does not put every rider in the right lane for several blocks', () => {
+  const nodes = [0, 60, 120, 150, 170].map((x, i) => point(i, x, 0))
+  const roads = nodes.slice(1).map((b, i) => road(1, nodes[i], b))
+  roads.push(road(2, nodes.at(-1), point(6, 170, 80)), road(3, nodes.at(-1), point(7, 250, 0)))
+  const sim = new Traffic([])
+  const path = graph(roads).slice(0, 5)
+  const tracks = sim.tracksFor({ path, modes: 2 }, BIKE)
+  assert.deepEqual(new Set(tracks.map((t) => t.lanes[0].lane)), new Set([0, 1, 2]))
+  for (const t of tracks) {
+    assert.equal(t.lanes[3].lane, 2)
+    assert.equal(t.lanes[3].filter, false)
+  }
+})

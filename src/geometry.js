@@ -876,7 +876,9 @@ export function streets(
         addPier((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, angle, deckW, yA - thickness, true, way)
       }
     } else {
-      ribbon(a, b, dx, dz, 0.14, 0.14, len, width + (major ? 4.7 : 1.8), 0xddd8c9)
+      // Walkable side streets have a path centered 0.75 m beyond each curb.
+      const sidewalk = major ? 2.35 : seg.walk ? 1.5 : 0.9
+      ribbon(a, b, dx, dz, 0.14, 0.14, len, width + 2 * sidewalk, 0xddd8c9)
       ribbon(a, b, dx, dz, yA, yB, len, width, major ? 0x606978 : 0x78808a)
     }
 

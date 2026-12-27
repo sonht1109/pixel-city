@@ -393,6 +393,51 @@ function network(roads, edges, buildings, ground, metro) {
 // Metres between two people in a group.
 const gap = 0.8
 const maxPeople = 240
+const passingSide = 0.46
+
+// Compare nearby walkers before anyone moves. Oncoming walkers keep to their
+// own side. A faster walker uses the other side to pass when it is free.
+function encounter(a, b) {
+  const x = b.x - a.x,
+    z = b.z - a.z
+  const ahead = x * a.dx + z * a.dz
+  const across = z * a.dx - x * a.dz
+  if (Math.abs(across) > 1.2) return
+  const alignment = a.dx * b.dx + a.dz * b.dz
+  const party = a.w.party
+  if (alignment < -0.7 && ahead > -1) {
+    a.keep = true
+  } else if (alignment > 0.7 && Math.abs(ahead) < 2) {
+    // Finish a pass before drifting back, even if another walker appears.
+    if (Math.abs(ahead) < (a.nearest ?? gap)) {
+      a.nearest = Math.abs(ahead)
+      // Break a tie consistently if two paths join at the same point.
+      a.lane = Math.abs(across) > 0.02 ? -Math.sign(across) : a.w.style < b.w.style ? -1 : 1
+    }
+    if (party.speed > b.w.party.speed && ahead > -1) a.pass = true
+    else a.keep = true
+  }
+  // Allow the other person room to clear the path before walking forward.
+  // A party already holding a crossing must finish at its reserved pace.
+  if (ahead <= 0 || ahead > 1.3 || party.claims.length || party.link.rects) return
+  // Use the same longitudinal order on both sides of a bend. Otherwise
+  // each walker can appear slightly ahead of the other and both stop.
+  if (alignment > 0.7 && ahead + x * b.dx + z * b.dz <= 0) return
+  if (alignment < -0.7 && Math.abs(across) >= 0.75) return
+  if (alignment <= 0.7 && !b.w.party.wait && party.walked >= b.w.walked) return
+  if (a.w.lag) return
+  const room = gap * gap - across * across
+  if (room > 0) {
+    const free = Math.max(0, ahead - Math.sqrt(room))
+    if (free < party.step) {
+      // A group can straddle a bend. Don't let two leaders wait
+      // indefinitely for each other's tail to clear the corner.
+      for (let p = b.w.party; p; p = p.yieldTo) if (p === party) return
+      party.yieldTo = b.w.party
+      party.step = free
+    }
+  }
+}
 
 export class Walkers {
   constructor({
@@ -413,6 +458,7 @@ export class Walkers {
     this.sim = sim
     this.plan = plan
     const ground = new Ground(cx, cz)
+    this.ground = ground
     for (const b of buildings) ground.build(b.path)
     for (const { a, b, width, length, ...r } of roads) {
       if (!r.modes || !low(r)) continue
@@ -426,8 +472,7 @@ export class Walkers {
     const covered = new Set()
     for (const route of sim.paths)
       for (const kind of (route.kinds ??= routeKinds(route)))
-        for (const alternate of [false, true]) {
-          const { points } = sim.track(route, kind, alternate)
+        for (const { points } of sim.tracksFor(route, kind)) {
           if (covered.has(points)) continue
           covered.add(points)
           for (let i = 0; i < points.length - 1; i++) {
@@ -482,6 +527,7 @@ export class Walkers {
       walked: d, // Keep the walk cycle continuous when d resets at a junction.
       speed: 1.1 + this.random() * 0.5,
       trail: [],
+      tail: (size - 1) * gap,
       spread: size > 1 ? 1 : 0,
       claims: [],
       version: 0,
@@ -536,6 +582,16 @@ export class Walkers {
         const party = this.add(a.exit, { role, size })
         party.home = a
         party.stroll = 60 + this.random() * 240
+        // Only casual morning strolls. The coat and the decision to bring
+        // a dog use the owner's style, leaving the trip random stream alone.
+        const [owner] = party.members
+        const { hour } = this.plan
+        if (hour >= 6 && hour < 12 && owner.style % 3 === 0) {
+          party.tail = 1.25
+          party.spread = 1
+          owner.dog = { party, drift: -0.2, style: owner.style }
+          this.pose(party)
+        }
         return party
       }
       const b = this.door(to)
@@ -605,7 +661,7 @@ export class Walkers {
     const joining = time <= gate.join
     if (!joining && time < gate.next) return false
     // After the leader reaches the curb the last member walks at normal pace.
-    const tail = (party.members.length - 1) * gap
+    const tail = party.tail
     const needed = (length / 1.35 + tail + 0.4) / party.speed
     if (signal) {
       const left = phaseTime - ((time + signal.signal.offset) % phaseTime)
@@ -649,7 +705,46 @@ export class Walkers {
       const target = this.target()
       if (this.people.length < target) this.start()
     }
+    this.avoid(dt)
     for (const party of [...this.parties]) this.move(party, dt)
+  }
+
+  avoid(dt) {
+    const side = this.sim.side ?? 1
+    const nearby = []
+    const exits = new Set()
+    for (const party of this.parties) {
+      party.yieldTo = null
+      party.step = dt * party.speed
+      // Stagger departures when several trips start behind the same door.
+      if (!party.link.from && party.d < party.tail + gap) {
+        if (exits.has(party.link)) {
+          party.step = 0
+          continue
+        }
+        exits.add(party.link)
+      }
+      for (const w of party.members) {
+        nearby.push(this.locate(w))
+        if (w.dog) nearby.push(this.locate(w.dog))
+      }
+    }
+    nearby.sort((a, b) => a.x - b.x)
+    for (let i = 0; i < nearby.length; i++) {
+      const a = nearby[i]
+      for (let j = i + 1; j < nearby.length; j++) {
+        const b = nearby[j]
+        if (b.x - a.x > 3.4) break
+        if (Math.abs(b.z - a.z) > 3.4 || a.w.party === b.w.party) continue
+        encounter(a, b)
+        encounter(b, a)
+      }
+      const { w } = a
+      const lane = a.lane ?? (a.keep ? side : a.pass ? -side : 0)
+      const target = lane ? lane * passingSide : w.drift
+      const offset = w.offset ?? w.drift
+      w.offset = offset + Math.max(-dt, Math.min(dt, target - offset))
+    }
   }
 
   remove(party) {
@@ -661,8 +756,8 @@ export class Walkers {
   }
 
   move(party, dt) {
-    const tail = (party.members.length - 1) * gap
-    const pace = dt * party.speed
+    const tail = party.tail
+    const pace = party.step
     let closing = false
     if (party.stroll != null) this.tire(party, dt)
     if (party.link.rects && !party.crossing) {
@@ -719,11 +814,18 @@ export class Walkers {
     party.members.forEach((w, i) => {
       w.lag = i * gap * party.spread
       w.walked = party.walked - w.lag
-      w.wait = closing && i ? 0 : party.wait
+      w.wait = closing && i ? 0 : party.step === 0 ? 1 : party.wait
+      if (w.dog) {
+        w.dog.lag = party.tail * party.spread
+        w.dog.walked = party.walked - w.dog.lag
+        w.dog.wait = closing ? 0 : w.wait
+      }
     })
   }
 
-  position({ party, lag, drift }) {
+  locate(w) {
+    const { party, lag } = w
+    let drift = w.offset ?? w.drift
     let { link } = party
     let d = party.d - lag
     for (const last of party.trail) {
@@ -731,6 +833,8 @@ export class Walkers {
       link = last
       d += link.length
     }
+    // Keep the original clearance on reserved crossings and at walls.
+    if (link.rects) drift = w.drift
     // Line up with the doorway, including group members still indoors.
     if (!link.from) drift *= Math.min(1, Math.max(0, d))
     if (!link.to) drift *= Math.min(1, Math.max(0, link.length - d))
@@ -743,11 +847,20 @@ export class Walkers {
     const t = Math.max(0, Math.min(1, (d - a.d) / length))
     const dx = (b.x - a.x) / length,
       dz = (b.z - a.z) / length
-    return {
-      x: a.x + (b.x - a.x) * t - dz * drift,
-      y: 0,
-      z: a.z + (b.z - a.z) * t + dx * drift,
-      angle: Math.atan2(dz, dx),
+    const x = a.x + (b.x - a.x) * t,
+      z = a.z + (b.z - a.z) * t
+    if (Math.abs(drift) > 0.2) {
+      const sign = Math.sign(drift)
+      const clear = (d) => !this.ground.at(x - dz * d * sign, z + dx * d * sign)
+      if (!clear(drift * sign)) drift = sign * 0.2
+      else if (!clear(-passingSide) && clear(0.66))
+        drift = sign * Math.min(0.66, Math.abs(drift) * 1.5)
     }
+    return { w, x: x - dz * drift, z: z + dx * drift, dx, dz }
+  }
+
+  position(w) {
+    const { x, z, dx, dz } = this.locate(w)
+    return { x, y: 0, z, angle: Math.atan2(dz, dx) }
   }
 }

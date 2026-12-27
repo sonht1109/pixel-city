@@ -370,17 +370,18 @@ export function pedestrian(parts, w, clothing) {
   for (const s of sides) {
     if (!thick) continue
     const arm = sleeve ?? skin
+    const angle = w.dog && s === -1 ? -0.2 : -swing(s)
     if (o.umbrella && s === 1) {
       // Keep the grip steady relative to the torso while the free arm swings.
       box(0.05, hip + 0.39, 0.24, 0.43, 0.21, arm, 0.39, 0.32)
       box(0.25, hip + 0.3, 0.43, 0.2, 0.2, arm, 0.36, 0.42)
       box(0.43, hip + 0.4, 0.19, 0.21, 0.2, hand, 0.31)
-    } else if (sleeve == null) limb(hip + 0.5, s * 0.33, -swing(s), 0.3, 0.17, 0.6, 0.15, skin)
+    } else if (sleeve == null) limb(hip + 0.5, s * 0.33, angle, 0.3, 0.17, 0.6, 0.15, skin)
     else {
       const [down, length] = short ? [0.13, 0.36] : [0.22, 0.58]
-      limb(hip + 0.5, s * 0.36, -swing(s), down, thick + 0.05, length, thick, sleeve)
+      limb(hip + 0.5, s * 0.36, angle, down, thick + 0.05, length, thick, sleeve)
       const [reach, bareLength] = short ? [0.42, 0.32] : [0.52, 0.18]
-      limb(hip + 0.5, s * 0.36, -swing(s), reach, 0.18, bareLength, 0.16, hand)
+      limb(hip + 0.5, s * 0.36, angle, reach, 0.18, bareLength, 0.16, hand)
     }
   }
   box(0, hip + 0.91, 0.59, 0.59, 0.62, skin)
@@ -396,4 +397,30 @@ export function pedestrian(parts, w, clothing) {
     box(0.38, hip + 1.15, 0.05, 1.78, 0.05, ink, 0.31, 0.07)
     umbrella(0.32, hip + 1.81, 1.89, 0.44, 1.89, o.umbrella, 0.31)
   }
+}
+
+const coats = [0xd89041, 0xf4dfae, 0x664135, 0x555363]
+
+// Diagonal paws move together in a trot. At the curb all four paws rest.
+export function dog({ box, shadow }, pet) {
+  const fur = coats[pet.style % coats.length]
+  const ears = shade(fur, 0.64)
+  const phase = pet.walked * 8
+  const stride = pet.wait ? 0 : Math.sin(phase)
+  const bob = 0.035 * Math.abs(stride)
+  shadow(1.12, 0.55)
+  box(-0.05, 0.4 + bob, 0.78, 0.37, 0.4, fur)
+  box(0.24, 0.51 + bob, 0.15, 0.29, 0.43, 0xfa413f)
+  box(0.36, 0.68 + bob, 0.39, 0.38, 0.43, fur)
+  box(0.58, 0.61 + bob, 0.22, 0.18, 0.29, cream)
+  box(0.69, 0.66 + bob, 0.08, 0.09, 0.15, ink)
+  for (const s of sides) {
+    box(0.27, 0.74 + bob, 0.19, 0.31, 0.1, ears, s * 0.22, -0.2)
+    box(0.56, 0.75 + bob, 0.04, 0.07, 0.07, ink, s * 0.13)
+    for (const end of sides) {
+      const step = s * end * stride
+      box(end * 0.25 - 0.05 + step * 0.08, 0.16 + bob, 0.15, 0.32, 0.14, fur, s * 0.12, step * 0.48)
+    }
+  }
+  box(-0.53, 0.58 + bob, 0.36, 0.13, 0.13, ears, stride * 0.07, -0.85)
 }

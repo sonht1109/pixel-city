@@ -4,7 +4,7 @@ import { boundary, panLimit, rng } from './map.js'
 import { atmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { maxTrainCars } from './metro.js'
-import { barrier, maxBoxes, pedestrian, trafficLight, train, vehicle } from './models.js'
+import { barrier, dog, maxBoxes, pedestrian, trafficLight, train, vehicle } from './models.js'
 import { collector } from './collection.js'
 import { sanitationWorker, trashBin } from './sanitation.js'
 import { signPalette } from './places.js'
@@ -483,7 +483,7 @@ export class View {
       cube,
       this.paint,
       maxVehicles * maxBoxes.vehicle +
-        maxWalkers * maxBoxes.walker +
+        maxWalkers * (maxBoxes.walker + maxBoxes.dog) +
         maxSignals * 10 +
         maxTrainCars * maxBoxes.train +
         maxBarriers * maxBoxes.barrier,
@@ -507,7 +507,7 @@ export class View {
         opacity: 0.45,
         depthWrite: false,
       }),
-      maxVehicles + maxWalkers + maxSignals + maxTrainCars + maxBarriers,
+      maxVehicles + 2 * maxWalkers + maxSignals + maxTrainCars + maxBarriers,
     )
     // Lamps ignore scene light, so they stay bright at night.
     const lit = new T.MeshBasicMaterial({ toneMapped: false })
@@ -865,7 +865,30 @@ export class View {
       }
     }
     for (const w of walkers?.people ?? []) {
-      if (beginModel(walkers.position(w), 4)) pedestrian(parts, w, this.look.clothing)
+      if (!beginModel(walkers.position(w), 4)) continue
+      pedestrian(parts, w, this.look.clothing)
+      if (w.dog) {
+        // The leash spans two headings when the owner has rounded a corner.
+        const handX = x - 0.1 * cos + 0.36 * sin
+        const handZ = z - 0.1 * sin - 0.36 * cos
+        if (!beginModel(walkers.position(w.dog), 6)) continue
+        dog(parts, w.dog)
+        const dx = handX - (x + 0.24 * cos + 0.21 * sin),
+          dz = handZ - (z + 0.24 * sin - 0.21 * cos)
+        const distance = Math.hypot(dx, dz)
+        put(
+          this.movers,
+          handX - dx / 2,
+          y + 0.66,
+          handZ - dz / 2,
+          Math.hypot(distance, 0.16),
+          0.045,
+          0.045,
+          Math.atan2(dz, dx),
+          0x453947,
+          Math.atan2(0.16, distance),
+        )
+      }
     }
     for (const signal of this.signals) {
       if (beginModel(signal, 7)) trafficLight(parts, signal.edge, sim.time)
