@@ -269,19 +269,28 @@ const orders = [
   'Stop those bikes!',
   'Pull over now!',
 ]
-const laughs = ['Hahaha!', 'Hehehe!', 'Ha ha ha!', 'Wahaha!']
+const replies = [
+  'Need a head start, officer?',
+  'That was second gear!',
+  'Nice siren. Got a faster one?',
+  'Hahaha!',
+  'Did you see that turn?',
+  'You still back there, officer?',
+  'Eat my dust!',
+  'Want a tow, officer?',
+  'Try to keep up!',
+  'Hehehe!',
+]
 
-// Only one bubble for the whole chase. The horns have their own rhythm.
+// Leave a pause between the police call and a single reply. Horns can sound at any time.
 export function raceLine({ riders, officer, start }, time) {
   const age = time - start
   const round = Math.floor(age / 8)
   const beat = age % 8
-  if (beat < 2.3) return { owner: officer, type: 'talk', text: orders[round % orders.length] }
+  if (beat < 2.3) return { owner: officer, text: orders[round % orders.length] }
+  if (beat < 3 || beat >= 5.3) return
   const racers = riders.filter((v) => v.racer)
   if (!racers.length) return
-  if ((beat >= 3 && beat < 4.2) || (beat >= 6 && beat < 7.2)) {
-    const turn = round * 2 + Number(beat > 5)
-    const owner = racers[turn % racers.length]
-    return { owner, type: 'honk', text: laughs[turn % laughs.length] }
-  }
+  const reply = (Math.floor(start) + round) % replies.length
+  return { owner: racers[round % racers.length], text: replies[reply] }
 }

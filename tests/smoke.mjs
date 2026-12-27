@@ -165,6 +165,7 @@ try {
     (start) => document.querySelector('#marker').style.transform !== start,
     startingLine,
   )
+  await page.locator('#bubbles .honk:not(.bubble)').first().waitFor()
   await page.click('#pause')
   await page.fill('#hour', '17.25')
   await page.locator('#race').waitFor({ state: 'hidden' })

@@ -151,7 +151,7 @@ A building counts as a home, an office, a school, a shop or a place to eat from 
 
 On a weekend, most people go out to eat and shop, and few go to the office or to school. Students appear only where the map has a school that people can reach. If the map shows few shops or offices, some people go to other buildings.
 
-Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. A honk shows a [joke or a small pixel drawing](src/honks.js), or both. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
+Office workers wear suits, waistcoats or blouses and carry a work bag. Students wear a uniform and a backpack, with a red scarf in Vietnam. Most students walk in groups of two or three and tell [jokes](src/jokes.js). Drivers and riders stuck in the middle or at the end of a jam honk now and then, but not close to a traffic light. Three [sound waves](src/honk.svg) briefly appear in front of a honking vehicle. **Settings** has switches for the speech bubbles and for the horn sounds, which are off by default.
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
 
@@ -165,7 +165,7 @@ Compact box trucks share car lanes. Occasionally an ambulance or police car sets
 
 Set the hour to **02:00** to try a [motorbike race](src/race.js). Races start between 2 AM and 6 AM local time only in big cities. Light rain, rain, heavy rain and storms prevent starts and end any active chase. The loaded map needs at least three buildings 42 metres tall or higher and a through route with room for the riders. Select **View race** to follow the riders. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the last police motorcycle leaves.
 
-Five to seven racers ride up to two abreast. Riders vary their pace and can trade the lead. Each row weaves independently on clear straights, sometimes crossing into oncoming lanes. Two police motorcycles hold their lane, slow for turns and accelerate to catch up. The whole group runs red lights. Racers honk every few seconds. A single speech bubble alternates between laughter and police orders to pull over. The speech bubble and horn sound settings also apply to races.
+Five to seven racers ride up to two abreast. Riders vary their pace and can trade the lead. Each row weaves independently on clear straights, sometimes crossing into oncoming lanes. Two police motorcycles hold their lane, slow for turns and accelerate to catch up. The whole group runs red lights. Racers honk every few seconds. Between police orders to pull over, they tease the officers, brag to each other and occasionally laugh. The speech bubble and horn sound settings also apply to races.
 
 The race starts only when the route is clear and the group can cross any railway before the next train. Other vehicles and pedestrians yield along the route. Each stretch reopens as the last officer passes.
 

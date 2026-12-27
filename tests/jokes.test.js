@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { drawings, honkLine, honks } from '../src/honks.js'
+import { honkMark } from '../src/honks.js'
 import { chatter, hasCompany, jokes } from '../src/jokes.js'
-import { BIKE, BUS, CAR } from '../src/vehicles.js'
+import { BIKE, BUS, CAR, kinds } from '../src/vehicles.js'
 
 test('a group tells one joke at a time and visits every joke before a repeat', () => {
   const party = { members: ['An', 'Binh', 'Chi'], talk: 12.5 }
@@ -39,24 +39,18 @@ test('jokes are unique and short enough for a bubble', () => {
   }
 })
 
-test('a honk shows short English words, a drawing or both', () => {
-  const lines = Object.values(honks).flat()
-  for (const [text, drawing] of lines) {
-    assert.match(text, /^[\x20-\x7e’]{4,40}$/)
-    assert.ok(!drawing || drawings[drawing], text)
+test('horn marks follow the front of the vehicle through camera rotations', () => {
+  const view = {
+    project: ({ x, z }) => ({ x: 100 - z * 10, y: 200 + x * 5, visible: z < 10 }),
   }
-  for (const rows of Object.values(drawings)) {
-    assert.ok(rows.every((row) => row.length === rows[0].length))
-    assert.match(rows.join(''), /^[.kwrogb]+$/)
+  for (const kind of [BIKE, CAR, BUS]) {
+    const { half } = kinds[kind]
+    const v = { x: 0, y: 0, z: 0, angle: 0 }
+    const down = honkMark(view, v, half)
+    assert.deepEqual(down, { x: 100, y: 200 + half * 5, angle: Math.PI / 2 })
+    const left = honkMark(view, { ...v, angle: Math.PI / 2 }, half)
+    assert.deepEqual(left, { x: 100 - half * 10, y: 200, angle: Math.PI })
+    assert.equal(honkMark(view, { ...v, z: 12 }, half), undefined)
+    assert.equal(honkMark(view, { ...v, y: -2 }, half), undefined)
   }
-  const seen = new Set()
-  for (const kind of [BIKE, CAR, BUS])
-    for (let style = 0; style < 100; style++) {
-      const v = { kind, style: style * 7919, honk: 12.35 }
-      const line = honkLine(v)
-      assert.deepEqual(honkLine(v), line)
-      assert.ok(line.text || line.drawing)
-      seen.add(!!line.text + '|' + !!line.drawing)
-    }
-  assert.equal(seen.size, 3)
 })

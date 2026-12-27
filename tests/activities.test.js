@@ -319,7 +319,7 @@ test('a blocked pickup cancels the trip without leaving a passenger or a parked 
   assert.equal(sim.finished, 1)
 })
 
-test('race horns continue through quiet moments between police orders and laughter', () => {
+test('race horns continue between police orders, taunts and the occasional laugh', () => {
   const { sim } = street({ buildings: skyline })
   sim.events = () => 0.5
   sim.raceNight(2)
@@ -329,10 +329,14 @@ test('race horns continue through quiet moments between police orders and laught
   assert.equal(order.owner, race.officer)
   assert.match(order.text, /Pull over/)
   assert.match(raceLine(race, 8).text, /under arrest/)
-  const laugh = raceLine(race, 3)
-  assert.ok(laugh.owner.racer)
-  assert.match(laugh.text, /haha/i)
-  assert.notEqual(laugh.owner, raceLine(race, 6).owner)
+  const replies = Array.from({ length: 10 }, (_, i) => raceLine(race, i * 8 + 3))
+  assert.ok(replies.every((line) => line.owner.racer))
+  assert.match(replies[0].text, /officer/)
+  assert.match(replies[1].text, /gear/)
+  assert.notEqual(replies[0].owner, replies[1].owner)
+  assert.equal(replies.filter((line) => /haha|hehe/i.test(line.text)).length, 2)
+  assert.equal(raceLine(race, 6), undefined)
+  assert.equal(raceLine({ ...race, riders: race.riders.slice(-2) }, 3), undefined)
   for (let i = 0; i < 55; i++) sim.step(0.05, 0)
   assert.ok(race.riders.every((v) => !v.racer || v.honk > 0))
   assert.equal(raceLine(race, sim.time), undefined)

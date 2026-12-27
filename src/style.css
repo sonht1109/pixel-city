@@ -153,12 +153,14 @@ a {
 }
 #bubbles {
   position: absolute;
+  isolation: isolate;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
 .bubble {
   position: absolute;
+  z-index: 1;
   left: 0;
   top: 0;
   width: max-content;
@@ -187,17 +189,14 @@ a {
   border-width: 0 2px 2px 0;
   transform: translateX(-50%) rotate(45deg);
 }
-.bubble.honk {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 7px 5px;
-  font-size: 16px;
-  color: var(--on-gold);
-  background: var(--gold);
-}
-.bubble svg {
-  flex: none;
+.honk {
+  position: absolute;
+  left: 0;
+  top: -16px;
+  width: 18px;
+  height: 32px;
+  background: url('./honk.svg') center / contain no-repeat;
+  transform-origin: left center;
 }
 #marker {
   position: absolute;
