@@ -345,21 +345,20 @@ function box(boxes, x, y, z, w, h, d, color, angle = 0) {
 function treeStyle(r) {
   const scale = 0.64 + r() * 0.65
   const color = pick(r, greens)
-  const shape = pick(r, ['round', 'round', 'broad', 'palm', 'fir'])
-  const trunk = (shape === 'palm' ? 0.48 : 0.8) * scale
+  const shape = pick(r, ['round', 'round', 'broad', 'tall', 'fir'])
+  const trunk = (shape === 'tall' ? 0.48 : 0.8) * scale
   return { scale, color, shape, trunk, radius: trunk / Math.SQRT2 }
 }
 
 // Keep four boxes per tree, including the trunk, even in dense woodland.
 function tree(boxes, x, z, { scale: s, color: c, shape, trunk }) {
-  const height = shape === 'palm' ? 7 : shape === 'broad' ? 4 : 3.6
+  const height = shape === 'tall' ? 4.2 : shape === 'broad' ? 4 : 3.6
   box(boxes, x, 0, z, trunk, height * s, trunk, 0x9c7355)
-  const crown = (y, w, h, d, color, angle = 0) =>
-    box(boxes, x, y * s, z, w * s, h * s, d * s, color, angle)
-  if (shape === 'palm') {
-    crown(6.4, 6.2, 0.7, 1.35, shade(c, 0.85), Math.PI / 4)
-    crown(6.5, 1.35, 0.75, 6.2, c, Math.PI / 4)
-    crown(7.2, 2, 0.9, 2, shade(c, 1.12))
+  const crown = (y, w, h, d, color) => box(boxes, x, y * s, z, w * s, h * s, d * s, color)
+  if (shape === 'tall') {
+    crown(3.3, 3.5, 1.3, 3.3, shade(c, 0.9))
+    crown(4.6, 4.6, 3.6, 4.2, c)
+    crown(8.2, 3.1, 1.4, 2.9, shade(c, 1.06))
     return
   }
   if (shape === 'fir') {

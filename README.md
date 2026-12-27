@@ -73,7 +73,7 @@
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
 - [x] Add motorbike races in big cities after 2 AM local time when it isn’t raining. Five to seven riders race without helmets at full speed, honk, laugh and weave between lanes, sometimes against traffic. A police motorcyclist chases them and orders them to stop. The whole group runs red lights while other road users yield. Show a **View race** button to follow the racers while a race is underway.
-- [x] Add more tree designs along streets and in parks, including broad canopies, slender palms and tiered evergreens.
+- [x] Add more tree designs along streets and in parks, including broad canopies, tall stepped crowns and tiered evergreens.
 
 ### Later ideas
 
@@ -127,7 +127,7 @@ Ground colors are estimates. For mapped areas, Pixel City uses `surface` and `la
 
 For lakes and other areas tagged `natural=water`, the importer joins shoreline ways, cuts out islands and clips the water surface to each tile. A provider may omit a water body if no shoreline or member falls inside the requested box. Incomplete rings are skipped.
 
-Mapped trees, street trees and park trees vary between rounded crowns, broad canopies, slender palms and tiered evergreens. Pixel City checks the full width of each tree trunk against water, including shorelines in adjacent tiles. This applies to mapped trees and trees generated in parks, woods and along roads. Trees can grow on dry islands and branches can overhang the bank.
+Mapped trees, street trees and park trees vary between rounded crowns, broad canopies, tall stepped crowns and tiered evergreens. Pixel City checks the full width of each tree trunk against water, including shorelines in adjacent tiles. This applies to mapped trees and trees generated in parks, woods and along roads. Trees can grow on dry islands and branches can overhang the bank.
 
 For coasts, Pixel City fills the sea on the right of each `natural=coastline` way in node order. It uses nearby shoreline segments to identify fully offshore tiles. If a request returns no coastline at all, Pixel City cannot distinguish open sea from unmapped land.
 
