@@ -16,7 +16,8 @@ https://download.geofabrik.de/asia/vietnam/vietnam-261224.osm.pbf
 Center 21.027843412445435, 105.85230032633304
 
 scripts/extract.py selects neighborhood ways and relevant tags, node
-coordinates, signals, crossings, mapped trees, lane and speed tags, and via-node and via-way restrictions.
+coordinates, signals, crossings, bus stops, mapped trees, lane and speed tags,
+and via-node and via-way restrictions.
 Osmium assembles water multipolygons. Each outer ring is stored as a way
 with a fourth field listing its inner rings. Keep attribution and license notices
 when redistributing the data. Share publicly used adapted databases under
@@ -31,6 +32,11 @@ compressed one-kilometre chunks. When installed, the indexes are at
 /packs.local/hanoi/index.json and /packs.local/bangkok/index.json.
 Download the chunks from the same directories as {x}_{z}.json.gz,
 with each index ranging from -radius to radius minus one.
+
+bus-stops-vn.json.gz and bus-stops-th.json.gz are also distributed under
+the ODbL 1.0 terms above. scripts/bus_stops.py selects bus stop IDs,
+coordinates and names from the same 2026-12-24 Geofabrik extracts for
+use with older maps that lack bus stop nodes.
 
 Pins in Vietnam and Thailand use the hosted Pixel City map service at
 https://pixel-city-map.sonht.top by default. It serves compressed

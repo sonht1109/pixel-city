@@ -95,7 +95,9 @@ Open the URL printed by Vite. To share a built preview on your network, use `npm
 
 Select **Search** next to the city name or tap the magnifying glass on mobile. Enter an address or place name, press **Go** or Enter, then choose a match. Try `Hồ Hoàn Kiếm`, `วัดพระแก้ว กรุงเทพมหานคร` or `天安门 北京`. If the right result is missing, try separating the place and city with a space. House numbers and local names depend on OpenStreetMap coverage.
 
-Returning to the homepage opens the last successfully loaded pin saved in this browser. Links with coordinates take priority. Clearing recent searches also forgets the saved pin.
+Returning to the homepage opens the last successfully loaded pin with its manually chosen hour, day type and pause state. Clearing recent searches also forgets that pin and its playback settings. A new location starts at its own local time.
+
+This browser remembers your pin visibility, speech bubbles, horn sounds, shadows, graphics quality, theme, time of day and weather. Driving-side overrides are saved separately for each country. Saved horn sounds start after a click or key press. Explicit settings in a shared link take priority for that visit and leave your saved choices intact.
 
 You can also paste decimal coordinates such as `21.0285, 105.8542` or a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link containing coordinates. The browser reads these locally. Expand short links first.
 
@@ -165,11 +167,11 @@ The hour starts at the local time of the selected place. The app looks up the ti
 
 ### Bus stops
 
-Try [34 Văn Cao in Hanoi](https://pixel-city.sonht.top/?lat=21.0381376&lon=105.8168068&hour=9) or the Hoàn Kiếm Lake sample. Select a blue bus icon to wait at that stop, or choose **Wait for bus** for the stop closest to the center of your view. The camera follows your passenger onto the bus and stays with the ride until it leaves the neighborhood. Choose **Cancel wait** or **Stop following** to restore your view, or pan to take control.
+Try [34 Văn Cao in Hanoi](https://pixel-city.sonht.top/?lat=21.0390429&lon=105.8153893&hour=9&zoom=4) or the Hoàn Kiếm Lake sample. Select a blue bus icon to wait at that stop, or choose **Wait for bus** for the stop closest to the center of your view. The camera follows your passenger onto the bus and stays with the ride until it leaves the neighborhood. Choose **Cancel wait** or **Stop following** to restore your view, or pan to take control.
 
-[Buses](src/buses.js) run from **5 AM until 10 PM** in the pin’s local time. They occasionally stop for passengers to board at the front and get off at the rear. Waiting requests a pickup from an approaching bus or sends one from upstream. A blocked curb can delay pickup until the next bus. Outside service hours, the signs stay in place and the wait controls disappear.
+[Buses](src/buses.js) run from **5 AM until 10 PM** in the pin’s local time. They occasionally stop for passengers to board at the front and get off at the rear. Waiting requests a pickup from an approaching bus or sends one from upstream. A blocked curb can delay pickup until the next bus. Outside service hours, the wait control disappears. Select a gray stop icon to see the service hours.
 
-Stops come from OpenStreetMap nodes tagged `highway=bus_stop` or both `public_transport=platform` and `bus=yes`. Blue buttons appear only where a simulated major-road route has a safe place to stop beside the curb. The simulation aligns platforms with the rendered street and uses its own routes and service hours. Rebuild older optional city packs to include stops. Hosted maps need the updated map server and a new chunk revision.
+Stops come from OpenStreetMap nodes tagged `highway=bus_stop` or both `public_transport=platform` and `bus=yes`. Blue buttons appear only where a simulated major-road route has a safe place to stop beside the curb. The simulation aligns platforms with the rendered street and uses its own routes and service hours. For older Hanoi and Bangkok packs and the hosted export format that omitted stops, the browser loads a compressed OpenStreetMap stop file for the country. Current map exports supply stops directly. To regenerate the fallback files, run `python scripts/bus_stops.py vn /path/to/vietnam-261224.osm.pbf` and `python scripts/bus_stops.py th /path/to/thailand-261224.osm.pbf`.
 
 ### Taxi rides and emergency calls
 

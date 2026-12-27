@@ -6,6 +6,8 @@ from pathlib import Path
 
 import osmium as osm
 
+from bus_stops import is_bus_stop
+
 city, source, *options = sys.argv[1:]
 if options and options != ['--pack']:
     raise SystemExit('Usage: extract.py CITY SOURCE [--pack]')
@@ -33,7 +35,7 @@ for item in reader:
         if abs(item.lat-lat) >= node_bounds[0] or abs(item.lon-lon) >= node_bounds[1]:
             continue
         highway = item.tags.get('highway')
-        if highway == 'bus_stop' or (item.tags.get('public_transport') == 'platform' and item.tags.get('bus') == 'yes'):
+        if is_bus_stop(item.tags):
             nodes[item.id] = [item.lat, item.lon, 'bus_stop', item.tags.get('name', '')]
         elif highway in ('traffic_signals','crossing','stop','give_way') or item.tags.get('natural') == 'tree':
             nodes[item.id] = [item.lat, item.lon, item.tags.get('highway','tree')]

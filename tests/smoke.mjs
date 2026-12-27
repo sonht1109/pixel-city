@@ -151,7 +151,7 @@ try {
   await page.locator('#pickup').waitFor()
   assert.equal(await page.innerText('#clock'), '00:00')
   assert.ok(await page.isHidden('#bus'))
-  assert.ok(await page.isHidden('#bus-stops'))
+  assert.ok(await page.locator('#bus-stops[data-closed] button').count() > 0)
   const pickups = await page.evaluate(() => window.pixelCityStats.pickups)
   assert.ok(pickups > 0 && pickups <= 5)
   // With the angle fixed, the pin moves on screen as the camera tracks the truck.
@@ -256,7 +256,7 @@ try {
   const school = await context.newPage()
   const [lat, lon] = lake.split(', ')
   await school.goto(
-    `${url}?lat=${lat}&lon=${lon}&hour=9&day=workday&weather=clear&time=day&x=-210&z=-120&zoom=1.5`,
+    `${url}?lat=${lat}&lon=${lon}&hour=9&day=workday&weather=clear&time=day&paused=0&x=-210&z=-120&zoom=1.5`,
   )
   await school.locator('.bubble.talk').first().waitFor({ timeout: 90_000 })
   await school.click('#preferences')

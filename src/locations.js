@@ -81,7 +81,27 @@ const MAX_RECENT = 12
 export function saveLastPin({ lat, lon }, storage) {
   try {
     const target = storage ?? globalThis.localStorage
-    target.setItem(lastPinKey, JSON.stringify({ lat, lon }))
+    const playback = playbackAt({ lat, lon }, target)
+    target.setItem(lastPinKey, JSON.stringify({ lat, lon, playback }))
+  } catch {}
+}
+
+// Keep manual clock and playback choices with the last successful pin.
+// Changing pins or clearing history also discards the previous playback state.
+export function playbackAt(pin, storage) {
+  try {
+    const saved = JSON.parse((storage ?? globalThis.localStorage).getItem(lastPinKey))
+    if (pin && saved?.lat === pin.lat && saved.lon === pin.lon) return saved.playback
+  } catch {}
+}
+
+export function savePlayback(pin, changes, storage) {
+  try {
+    const target = storage ?? globalThis.localStorage
+    const saved = JSON.parse(target.getItem(lastPinKey))
+    if (!pin || saved?.lat !== pin.lat || saved.lon !== pin.lon) return
+    saved.playback = { ...saved.playback, ...changes }
+    target.setItem(lastPinKey, JSON.stringify(saved))
   } catch {}
 }
 

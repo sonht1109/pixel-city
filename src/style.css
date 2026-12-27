@@ -163,6 +163,9 @@ a {
   border-radius: 8px;
   box-shadow: 0 2px 0 #192638;
 }
+#bus-stops[data-closed] button {
+  background: #52647a;
+}
 #bus-stops button:hover {
   background: #103b80;
 }

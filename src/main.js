@@ -38,12 +38,15 @@ import {
   locate,
   parseLocation,
   parseLocationName,
+  playbackAt,
   removeSearch,
   renameSearch,
   saveLastPin,
+  savePlayback,
   saveSearch,
   supported,
 } from './locations.js'
+import { checkedPreference, preference, remember } from './preferences.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
 import { waitAt } from './buses.js'
@@ -404,11 +407,13 @@ function showLocation() {
   $('place-name').textContent = findSearch(recent, pin)?.name || label
   $('coords').textContent = pin.lat.toFixed(5) + ', ' + pin.lon.toFixed(5)
   if ($('locations').hidden) $('pin').value = pin.lat + ', ' + pin.lon
-  $('left').checked = left
+  $('left').checked =
+    next.left ?? (activeCountryCode ? checkedPreference('left-' + activeCountryCode, left) : left)
   $('share').disabled = false
   $('cancel').hidden = true
   $('dismiss').hidden = false
   $('marker').hidden = true
+  $('marker').style.visibility = ''
   view.reset(region, camera)
   syncDay()
   syncWeather()
@@ -611,8 +616,6 @@ function setupBusStops() {
   for (const stop of simulation.busStops) {
     if (!stop.route) continue
     const button = document.createElement('button')
-    button.title = 'Wait at ' + (stop.name || 'bus stop')
-    button.setAttribute('aria-label', button.title)
     button.innerHTML = '<i data-lucide="bus-front"></i>'
     button.onclick = () => joinBus(stop)
     $('bus-stops').append(button)
@@ -622,6 +625,10 @@ function setupBusStops() {
 }
 
 function joinBus(stop) {
+  if (!simulation.busOpen) {
+    notice((stop.name || 'Bus stop') + ' · Buses run from 5 AM to 10 PM', false, 4000)
+    return
+  }
   const ride = waitAt(simulation, stop)
   if (ride) view.follow(ride)
 }
@@ -629,16 +636,34 @@ function joinBus(stop) {
 function syncBus() {
   const { ride, busOpen } = simulation
   const button = $('bus')
-  const available = busOpen && !view.following
-  $('bus-stops').hidden = !available
-  button.hidden = !ride && !(available && busButtons.size)
-  if (button.hidden) return
+  const available = !view.following
+  if (view.dirty) $('marker').style.visibility = ride ? 'hidden' : ''
+  button.hidden = !ride && !(available && busOpen && busButtons.size)
+  const markers = $('bus-stops')
+  markers.hidden = !available
+  if (!busButtons.size) return
+  const closed = !busOpen
+  if (markers.hasAttribute('data-closed') !== closed || !nearestStop) {
+    markers.toggleAttribute('data-closed', closed)
+    for (const [stop, marker] of busButtons) {
+      const name = stop.name || 'bus stop'
+      marker.title = busOpen ? 'Wait at ' + name : name + ' · Closed · 5 AM–10 PM'
+      marker.setAttribute('aria-label', marker.title)
+    }
+  }
   if (available && (view.dirty || !nearestStop)) {
+    const pinAt = view.project({ x: region.x, y: view.pinY, z: region.z }, 1)
     let distance = Infinity
     for (const [stop, marker] of busButtons) {
       const { x, y, visible } = view.project(stop, 3.5)
       marker.hidden = !visible
-      if (visible) marker.style.transform = `translate(${x - 14}px, ${y - 28}px)`
+      if (visible) {
+        // Keep the stop clickable even when a shared pin sits on top of it.
+        const overlap =
+          !$('marker').hidden && Math.abs(x - pinAt.x) < 40 && y > pinAt.y - 58 && y < pinAt.y + 32
+        const center = overlap ? pinAt.x + (x < pinAt.x ? -42 : 42) : x
+        marker.style.transform = `translate(${center - 14}px, ${y - 28}px)`
+      }
       const d = Math.hypot(stop.x - view.focus.x, stop.z - view.focus.z)
       if (d < distance) {
         distance = d
@@ -646,6 +671,7 @@ function syncBus() {
       }
     }
   }
+  if (button.hidden) return
   const name = (ride?.platform ?? nearestStop)?.name || 'bus stop'
   const label = !ride
     ? 'Wait for bus'
@@ -836,10 +862,14 @@ $('endpoint-clear').onclick = () => {
   $('endpoint-error').hidden = true
   updateHint()
 }
+// Use the sample's driving side only as a fallback for saved preferences.
+function samplePin({ lat, lon }) {
+  return { lat, lon }
+}
 window.onpopstate = () => restore()
 document
   .querySelectorAll('[data-city]')
-  .forEach((el) => (el.onclick = () => load(samples[el.dataset.city], undefined, true)))
+  .forEach((el) => (el.onclick = () => load(samplePin(samples[el.dataset.city]), undefined, true)))
 $('search').onsubmit = (e) => {
   e.preventDefault()
   const raw = $('pin').value.trim().normalize()
@@ -913,22 +943,30 @@ $('clear').onclick = () => {
   worker.postMessage({ type: 'clear' })
 }
 $('show-pin').onchange = () => {
+  remember('show-pin', $('show-pin').checked)
   $('marker').hidden = !$('show-pin').checked || !tiles.size
+  view.dirty = true
 }
-$('show-bubbles').onchange = () => ($('bubbles').hidden = !$('show-bubbles').checked)
-$('sounds').onchange = () => horns.set($('sounds').checked)
+$('show-bubbles').onchange = () => {
+  remember('show-bubbles', $('show-bubbles').checked)
+  $('bubbles').hidden = !$('show-bubbles').checked
+}
+$('sounds').onchange = () => {
+  remember('sounds', $('sounds').checked)
+  horns.set($('sounds').checked)
+}
 $('left').onchange = () => {
+  if (activeCountryCode) remember('left-' + activeCountryCode, $('left').checked)
   if (simulation) startTraffic()
 }
 $('shadows').onchange = () => {
+  remember('shadows', $('shadows').checked)
   view.render.shadowMap.enabled = $('shadows').checked
   view.render.shadowMap.needsUpdate = view.dirty = true
 }
 $('quality').onchange = () => {
   view.setQuality($('quality').value)
-  try {
-    localStorage.setItem('pixel-city-quality', $('quality').value)
-  } catch {}
+  remember('quality', $('quality').value)
 }
 let weatherPin, stopWeather, current, weatherFailed
 function usesLiveData() {
@@ -990,17 +1028,8 @@ function applyLook(next) {
 for (const key of Object.keys(looks))
   $(key).onchange = () => {
     applyLook({ ...look, [key]: $(key).value })
-    try {
-      localStorage.setItem('pixel-city-' + key, look[key])
-    } catch {}
+    remember(key, look[key])
   }
-function savedLook() {
-  return pickLook((key) => {
-    try {
-      return localStorage.getItem('pixel-city-' + key)
-    } catch {}
-  })
-}
 function pause(value) {
   paused = value
   $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
@@ -1009,7 +1038,10 @@ function pause(value) {
   icons()
   renderRecent()
 }
-$('pause').onclick = () => pause(!paused)
+$('pause').onclick = () => {
+  pause(!paused)
+  savePlayback(pin, { paused })
+}
 const timeToggle = $('time-toggle')
 const timeControls = $('time-controls')
 timeToggle.onclick = () => {
@@ -1045,6 +1077,7 @@ function restart() {
 }
 function changeDay(change) {
   day = { ...day, ...change }
+  savePlayback(pin, { day: day.type, ...(change.hour != null ? { hour: day.hour } : {}) })
   syncDay()
   restart()
 }
@@ -1052,7 +1085,10 @@ $('hour').oninput = () => {
   day = { ...day, hour: +$('hour').value }
   syncDay()
 }
-$('hour').onchange = restart
+$('hour').onchange = () => {
+  savePlayback(pin, { hour: day.hour })
+  restart()
+}
 $('now').onclick = () => changeDay(liveDay)
 for (const button of document.querySelectorAll('[data-day]'))
   button.onclick = () => changeDay({ type: button.dataset.day })
@@ -1109,16 +1145,17 @@ function restore(revisit = false) {
     q.set('lon', saved.lon)
     history.replaceState({}, '', '?' + q + location.hash)
   }
-  const p = explicit ? parsePin(q.get('lat') + ',' + q.get('lon')) : saved || { ...samples[0] }
+  const p = explicit ? parsePin(q.get('lat') + ',' + q.get('lon')) : saved || samplePin(samples[0])
   const camera = {}
   for (const key of ['x', 'z', 'rotation', 'pitch', 'zoom'])
     if (q.has(key) && Number.isFinite(+q.get(key))) camera[key] = +q.get(key)
   // A shared look applies to this visit and does not replace the saved one.
-  look = pickLook((key) => q.get(key), look ?? savedLook())
-  day = pickDay((key) => q.get(key))
+  look = pickLook((key) => q.get(key), pickLook(preference))
+  const playback = playbackAt(p) ?? {}
+  day = pickDay((key) => q.get(key) ?? String(playback[key] ?? ''))
   syncDay()
   applyLook(look)
-  pause(q.get('paused') === '1')
+  pause(q.has('paused') ? q.get('paused') === '1' : playback.paused === true)
   if (p && q.has('left')) p.left = q.get('left') === '1'
   if (p && supported(p)) load(p, camera)
   else {
@@ -1141,10 +1178,22 @@ icons()
 renderRecent()
 try {
   view = new View($('city'))
-  try {
-    const saved = localStorage.getItem('pixel-city-quality')
-    if (saved === 'high' || saved === 'standard') $('quality').value = saved
-  } catch {}
+  for (const key of ['show-pin', 'show-bubbles', 'shadows', 'sounds'])
+    $(key).checked = checkedPreference(key, $(key).checked)
+  $('bubbles').hidden = !$('show-bubbles').checked
+  view.render.shadowMap.enabled = $('shadows').checked
+  // A saved audio preference still needs a gesture in the new tab.
+  if ($('sounds').checked) {
+    const enable = () => {
+      window.removeEventListener('click', enable)
+      window.removeEventListener('keydown', enable)
+      if ($('sounds').checked) horns.set(true)
+    }
+    window.addEventListener('click', enable)
+    window.addEventListener('keydown', enable)
+  }
+  const saved = preference('quality')
+  if (saved === 'high' || saved === 'standard') $('quality').value = saved
   view.setQuality($('quality').value)
 } catch (error) {
   notice('WebGL 2 is unavailable. Enable hardware acceleration and reload Pixel City.')

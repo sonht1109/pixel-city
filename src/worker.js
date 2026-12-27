@@ -8,6 +8,7 @@ import {
   sliceChunks,
   splitMap,
 } from './map.js'
+import { addStopLayer, stopLayer } from './stop-layer.js'
 import { streets, scenery } from './geometry.js'
 import {
   CHUNK_DISK_LIMIT,
@@ -43,6 +44,12 @@ async function readChunk(pack, cell, signal) {
   return decodeGzip(new Uint8Array(await res.arrayBuffer()))
 }
 
+async function fetchHostedStops(url, signal) {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw Error('Bus stops unavailable')
+  return decodeGzip(new Uint8Array(await response.arrayBuffer()))
+}
+
 async function getManifest(service, signal) {
   if (manifestCache.service === service && manifestCache.data && Date.now() < manifestCache.expires)
     return manifestCache.data
@@ -72,6 +79,7 @@ async function resolveSource(descriptor, signal) {
       service: descriptor.service,
       country: descriptor.country,
       revision: entry.revision,
+      format: entry.settings_digest,
       scope: `hosted/${descriptor.country}/${entry.revision}`,
     }
   }
@@ -191,9 +199,11 @@ async function load({ region, id, source: descriptor }, signal) {
   }
   const active =
     region.sample || region.pack ? { scope: 'local' } : await resolveSource(descriptor, signal)
+  const layer = stopLayer(region, active)
   const items = await Promise.all(
     region.tiles.map(async (tile) => {
-      const key = tileKey(region, tile, active.scope)
+      // Rebuild only affected tiles. Reuse cached roads from this release.
+      const key = tileKey(region, tile, active.scope) + (layer ? ':stops-1' : '')
       return { tile, key, hit: await cache.read(key, region.sample || region.pack) }
     }),
   )
@@ -211,6 +221,21 @@ async function load({ region, id, source: descriptor }, signal) {
       if (signal.aborted) return
       const data = await source(region, missing, signal, send, active)
       if (signal.aborted) return
+      let completeStops = true
+      if (layer) {
+        const url = `/data/bus-stops-${layer}.json.gz`
+        try {
+          if (!sources.has(url)) sources.set(url, await fetchHostedStops(url, signal))
+          addStopLayer(data, region, sources.get(url))
+        } catch (error) {
+          if (signal.aborted) return
+          completeStops = false
+          send({
+            type: 'warning',
+            message: 'Bus stops unavailable. Showing streets without stops.',
+          })
+        }
+      }
       detectedName = placeName(data, region)
       const buckets = splitMap(data, region, missing)
       if (!complete) showHits()
@@ -225,7 +250,7 @@ async function load({ region, id, source: descriptor }, signal) {
         const { roads, turns, stations, busStops } = b
         const result = { roads, turns, stations, busStops, detail: scenery(b) }
         send({ type: 'tile', key: tile.id, ...result })
-        writes.push(cache.write(key, { ...result, street: b.street }))
+        if (completeStops) writes.push(cache.write(key, { ...result, street: b.street }))
         built++
       }
       await Promise.all(writes)
