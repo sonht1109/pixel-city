@@ -838,6 +838,7 @@ export class View {
     const { boxes, fixedBoxes, sites } = grove
     boxes.count = theme === 'classic' ? boxes.instanceMatrix.count : fixedBoxes
     boxes.boundingSphere = null
+    if (grove.snowmen) grove.snowmen.visible = theme === 'christmas'
     if (theme === 'classic') {
       if (grove.mesh) grove.mesh.visible = false
       return
@@ -849,17 +850,34 @@ export class View {
       group.add(grove.mesh)
     }
     const mesh = grove.mesh
-    mesh.visible = true
     mesh.geometry = geometry
     mesh.boundingSphere = null
+    mesh.count = 0
+    const snowmen = []
     for (let i = 0; i < sites.length; i += 3) {
       const [x, z, scale] = sites.subarray(i, i + 3)
       const seed = rng(Math.round(x * 917 + z * 761))
-      const angle = (Math.floor(seed() * 4) * Math.PI) / 2
+      const turn = seed()
+      // Choose by world position so the same sites return after a tile rebuild.
+      if (theme === 'christmas' && seed() < 0.18) {
+        if (!grove.snowmen) snowmen.push({ x, z, scale, angle: turn * 1.25 })
+        continue
+      }
+      const angle = (Math.floor(turn * 4) * Math.PI) / 2
       const color = theme === 'tet' ? (seed() < 0.35 ? 0xffd442 : 0xff8eb3) : 0xffffff
-      transform(mesh, i / 3, x, 0, z, scale, scale, scale, angle, color)
+      transform(mesh, mesh.count++, x, 0, z, scale, scale, scale, angle, color)
     }
-    mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+    mesh.visible = mesh.count > 0
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+    if (snowmen.length) {
+      const figures = new T.InstancedMesh(holidayTree('snowman'), this.treeMat, snowmen.length)
+      figures.castShadow = figures.receiveShadow = true
+      snowmen.forEach(({ x, z, scale, angle }, i) => {
+        transform(figures, i, x, 0, z, scale, scale, scale, angle, 0xffffff)
+      })
+      grove.snowmen = figures
+      group.add(figures)
+    }
   }
 
   add(key, data) {

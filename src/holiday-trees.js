@@ -25,6 +25,35 @@ function christmas(box) {
   box(0, 8.55, 0, 0.92, 0.92, 0.92, 0xffeb79, 1)
 }
 
+function snowman(box) {
+  const coal = 0x182338
+  const red = 0xe82438
+  // Stepped snowballs with inset edges, a buttoned belly and a trailing scarf.
+  const ball = (y, w, h, color) => {
+    box(0, y, 0, w, h * 0.76, w * 0.76, color)
+    box(0, y, 0, w * 0.76, h * 0.75, w, color)
+    box(0, y, 0, w * 0.8, h, w * 0.8, color)
+  }
+  ball(1.12, 3.15, 2.24, 0xdceeff)
+  ball(3, 2.52, 1.92, 0xeffaff)
+  ball(4.8, 2.28, 2.08, 0xffffff)
+  for (const y of [2.63, 3.25]) box(0, y, 1.27, 0.3, 0.3, 0.16, coal)
+  box(0, 3.87, 0, 2.54, 0.48, 2.54, red, 0.15)
+  box(0.72, 3.21, 1.31, 0.47, 1.46, 0.21, red, 0.15)
+  box(0.72, 2.74, 1.32, 0.48, 0.15, 0.22, gold)
+  for (const side of [-1, 1]) {
+    box(side * 0.47, 5.08, 1.14, 0.34, 0.34, 0.16, coal)
+    box(side * 1.65, 3.08, 0, 1.08, 0.23, 0.23, 0x77432e)
+    box(side * 2.1, 3.42, 0, 0.23, 0.91, 0.23, 0x77432e)
+    box(side * 2.35, 3.55, 0, 0.47, 0.2, 0.2, 0x77432e)
+  }
+  box(0, 4.66, 1.42, 0.43, 0.4, 0.68, 0xff7516)
+  box(0, 4.66, 1.9, 0.25, 0.23, 0.31, 0xff9b28)
+  box(0, 5.83, 0, 2.65, 0.25, 2.48, coal)
+  box(0, 6.52, 0, 1.82, 1.18, 1.82, 0x253452)
+  box(0, 6.13, 0, 1.87, 0.32, 1.87, red, 0.15)
+}
+
 function newYear(box) {
   box(0, 1.7, 0, 0.72, 3.4, 0.72, 0x503356)
   box(0, 1.5, 0, 0.86, 0.43, 0.86, gold, 0.6)
@@ -72,14 +101,14 @@ function tet(box) {
   }
 }
 
-const designs = { christmas, 'new-year': newYear, tet }
+const designs = { christmas, snowman, 'new-year': newYear, tet }
 const models = new Map()
 
-// One shared geometry per holiday. Each tile draws all its trees in one call.
-export function holidayTree(theme) {
-  if (!models.has(theme)) {
+// One shared geometry per design, drawn once per tile.
+export function holidayTree(design) {
+  if (!models.has(design)) {
     const parts = []
-    designs[theme]((x, y, z, w, h, d, hex, light = 0) => {
+    designs[design]((x, y, z, w, h, d, hex, light = 0) => {
       const part = new T.BoxGeometry(w, h, d).translate(x, y, z)
       const color = new T.Color(hex)
       const count = part.attributes.position.count
@@ -89,9 +118,9 @@ export function holidayTree(theme) {
       part.setAttribute('glow', new T.BufferAttribute(new Float32Array(count).fill(light), 1))
       parts.push(part)
     })
-    models.set(theme, mergeGeometries(parts))
+    models.set(design, mergeGeometries(parts))
   }
-  return models.get(theme)
+  return models.get(design)
 }
 
 export function treeMaterial(lighting) {

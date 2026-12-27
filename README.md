@@ -239,7 +239,7 @@ If a check fails, the browser retries after five minutes. It keeps the last cond
 
 | Theme | Automatic dates | Decorations |
 | --- | --- | --- |
-| Christmas | December 15–26 | Evergreens with gold stars, lights and baubles. A light dusting covers flat surfaces unless the weather already brings snow. |
+| Christmas | December 15–26 | Snowmen in red scarves stand among decorated evergreens. A light dusting covers flat surfaces unless the weather already brings snow. |
 | New Year | December 27–January 3 | Violet trees with gold ribbons and firework ornaments. |
 | Tết (Vietnamese Lunar New Year) | New Year’s Eve through the seventh day of the first lunar month | Pink peach and golden apricot blossoms, red lanterns and fallen petals. |
 | Classic | All other dates | Original city colors and trees. |
