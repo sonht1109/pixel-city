@@ -78,6 +78,67 @@ export function taxiTrip(stops, from, random) {
   return trip
 }
 
+// Stay with a selected booking until it ends. For a new view, prefer the
+// nearest upcoming pickup over joining a ride already in progress.
+export function taxiToFollow(cars, following) {
+  if (following?.stops?.[0]?.door && cars.includes(following)) return following
+  let pickup,
+    riding = null
+  let distance = Infinity
+  for (const car of cars) {
+    const stop = car.stops?.[0]
+    if (!stop?.door) continue
+    if (!stop.pickup) riding ??= car
+    else if (stop.d - car.d < distance) {
+      pickup = car
+      distance = stop.d - car.d
+    }
+  }
+  return pickup ?? riding
+}
+
+function passenger(taxi) {
+  return {
+    walker: true,
+    claims: [],
+    version: 0,
+    skin: taxi.skin,
+    style: taxi.style + 0x51ed27,
+    mix: taxi.mix,
+    speed: 1.6,
+    walked: 0,
+    y: 0,
+  }
+}
+
+function positionPassenger(w, { door, pickup }, step) {
+  const { points, length } = door.exit
+  const i = w.walked < points[1].d ? 0 : w.walked < length || !step ? 1 : 2
+  const a = points[i],
+    b = points[i + 1] ?? step
+  const f = (w.walked - a.d) / (b.d - a.d || 1)
+  const direction = pickup ? 1 : -1
+  w.x = a.x + (b.x - a.x) * f
+  w.z = a.z + (b.z - a.z) * f
+  w.angle = Math.atan2((b.z - a.z) * direction, (b.x - a.x) * direction)
+}
+
+// Step outside and hail the approaching taxi without reserving any road
+// space. The passenger only crosses the curb once the taxi has stopped.
+export function hail(taxi, stop, dt) {
+  const w = (stop.waiting ??= passenger(taxi))
+  const { points, length } = stop.door.exit
+  const outside = Math.min(length, points[1].d + 1.2)
+  w.walked = Math.min(outside, w.walked + w.speed * dt)
+  positionPassenger(w, stop)
+  w.wait = w.walked === outside
+  if (w.wait) {
+    const p = taxi.track.points[taxi.point]
+    w.angle = Math.atan2(p.z - w.z, p.x - w.x)
+    w.wave = (w.wave ?? 0) + dt
+  }
+}
+
 export function exchange(space, taxi, stop, dt) {
   const { across, door, pickup } = stop
   const bike = taxi.kind === BIKE
@@ -98,22 +159,22 @@ export function exchange(space, taxi, stop, dt) {
       return
     }
     taxi.wait = 0
-    const walker = {
-      walker: true,
-      claims: [],
-      version: 0,
-      skin: taxi.skin,
-      style: taxi.style + 0x51ed27,
-      mix: taxi.mix,
-      speed: 1.6,
-    }
-    space.claim(walker, rect, Infinity)
-    stop.person = walker
+    stop.person = stop.waiting ?? passenger(taxi)
+    stop.waiting = null
+    space.claim(stop.person, rect, Infinity)
     stop.elapsed = 0
     taxi.pillion = false
   }
   const w = stop.person
   stop.elapsed += dt
+  // Finish the wave while the driver pulls up. Keep the original stop
+  // duration and resume walking from the same spot outside the building.
+  if (pickup && stop.elapsed * w.speed < w.walked) {
+    w.wait = true
+    w.wave = (w.wave ?? 0) + dt
+    return
+  }
+  w.wave = 0
   // Play the same walk in reverse at the destination, pausing beside the
   // rear seat for a greeting. The last step takes the passenger onto it.
   const curb = Math.sign(across) * (bike ? 1 : 1.6)
@@ -125,18 +186,11 @@ export function exchange(space, taxi, stop, dt) {
   w.walked = Math.max(0, Math.min(walk, t * w.speed))
   w.wait = w.walked >= walk
   w.text = w.wait && !seat ? (pickup ? 'Hello!' : 'Thanks, bye!') : ''
-  const points = door.exit.points
-  const i = w.walked < points[1].d ? 0 : w.walked < door.exit.length ? 1 : 2
-  const a = points[i],
-    b = points[i + 1] ?? { ...step, d: walk }
-  const f = (w.walked - a.d) / (b.d - a.d || 1)
-  const direction = pickup ? 1 : -1
-  w.x = a.x + (b.x - a.x) * f + s * curb * seat
-  w.z = a.z + (b.z - a.z) * f - c * curb * seat
+  positionPassenger(w, stop, { ...step, d: walk })
+  w.x += s * curb * seat
+  w.z -= c * curb * seat
   w.y = (bike ? 0.25 : -0.6) * seat
-  w.angle = w.wait
-    ? p.angle - (Math.sign(curb) * Math.PI) / 2
-    : Math.atan2((b.z - a.z) * direction, (b.x - a.x) * direction)
+  if (w.wait) w.angle = p.angle - (Math.sign(curb) * Math.PI) / 2
   if (stop.elapsed >= duration) {
     space.release(w, Infinity)
     w.version++

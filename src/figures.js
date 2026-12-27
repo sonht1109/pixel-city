@@ -368,6 +368,13 @@ export function pedestrian(parts, w, clothing) {
   const [sleeve, thick, short] = cuts[o.cut](at, o.top, o.trim)
   const hand = o.gloves ?? skin
   for (const s of sides) {
+    if (w.wave && s === -1) {
+      // Raise the free arm, keeping the other hand on any umbrella or tote.
+      const angle = 2.62 + 0.44 * Math.sin(w.wave * 8)
+      limb(hip + 0.5, -0.42, angle, 0.22, 0.23, 0.54, 0.21, sleeve ?? skin)
+      limb(hip + 0.5, -0.42, angle, 0.57, 0.2, 0.24, 0.18, hand)
+      continue
+    }
     if (!thick) continue
     const arm = sleeve ?? skin
     const angle = w.dog && s === -1 ? -0.2 : -swing(s)

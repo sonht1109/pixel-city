@@ -6,7 +6,7 @@ import { cellAt, intersects } from '../src/occupancy.js'
 import { atmosphere, defaultLook } from '../src/atmosphere.js'
 import { raceLine } from '../src/race.js'
 import { ride } from '../src/wardrobe.js'
-import { taxiTrip } from '../src/taxis.js'
+import { taxiToFollow, taxiTrip } from '../src/taxis.js'
 import { rng } from '../src/map.js'
 import { scenery } from '../src/geometry.js'
 
@@ -68,17 +68,30 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
       )
       const speech = new Set()
       let aboard = false
+      let waving
       const visited = new Set()
       for (let i = 0; i < 1500 && sim.cars.length; i++) {
         sim.step(0.05, 0)
+        assert.equal(taxiToFollow(sim.cars, taxi), taxi.stops.length ? taxi : null)
         if (taxi.pillion) {
           assert.ok(speech.has('Hello!'))
           aboard = true
         }
         const stop = taxi.stops[0]
-        const w = stop?.person
+        const w = stop?.waiting ?? stop?.person
         if (!w) continue
-        assert.equal(taxi.speed, 0)
+        if (stop.waiting) {
+          assert.ok(stop.pickup)
+          assert.equal(w.claims.length, 0)
+          if (w.wave && taxi.speed > 0) {
+            assert.ok(w.wait && w.walked > stop.door.exit.points[1].d)
+            waving = w
+          }
+        } else {
+          assert.equal(taxi.speed, 0)
+          if (stop.pickup) assert.equal(w, waving)
+          else assert.ok(!w.wave)
+        }
         assert.equal(Math.sign(w.z), sim.side)
         assert.equal(taxi.pillion, false)
         if (w.text) speech.add(w.text)
@@ -94,6 +107,30 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
       assert.equal(sim.finished, 1)
       for (const cell of sim.space.cells.values()) assert.equal(cell.size, 0)
     }
+})
+
+test('follow a pickup through drop-off without switching rides or following a stale booking', () => {
+  const booking = () => ({
+    d: 0,
+    stops: [
+      { door: {}, d: 80, pickup: true },
+      { door: {}, d: 140 },
+    ],
+  })
+  const first = booking()
+  const next = booking()
+  first.d = 50
+  const cars = [{ stops: [{ bin: {} }] }, next, first]
+  assert.equal(taxiToFollow(cars), first)
+  first.stops.shift()
+  assert.equal(taxiToFollow(cars), next)
+  assert.equal(taxiToFollow(cars, first), first)
+  assert.equal(taxiToFollow([], first), null)
+  next.stops.length = 0
+  assert.equal(taxiToFollow(cars), first)
+  first.stops.shift()
+  assert.equal(taxiToFollow(cars, first), null)
+  assert.ok(!taxiToFollow(cars))
 })
 
 test('a tall entrance gets more rides and a taxi needs two reachable stops ahead', () => {
@@ -316,6 +353,8 @@ test('a blocked pickup cancels the trip without leaving a passenger or a parked 
     sim.step(0.05, 0)
     assert.ok(!taxi.pillion && !taxi.stops[0]?.person)
   }
+  assert.equal(taxiToFollow(sim.cars, taxi), null)
+  assert.equal(taxi.stops.length, 0)
   assert.equal(sim.finished, 1)
 })
 

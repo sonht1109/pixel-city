@@ -16,6 +16,7 @@ import {
   RotateCw,
   Trash2,
   Truck,
+  CarTaxiFront,
   Flag,
   Copy,
   Clock,
@@ -44,6 +45,7 @@ import {
 } from './locations.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
+import { taxiToFollow } from './taxis.js'
 import { Metro } from './metro.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
@@ -79,6 +81,7 @@ const icons = () =>
       RotateCw,
       Trash2,
       Truck,
+      CarTaxiFront,
       Flag,
       Copy,
       Clock,
@@ -372,7 +375,7 @@ function showLocation() {
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
   tiles = new Map()
   simulation = walkers = metro = null
-  $('pickup').hidden = $('race').hidden = true
+  $('pickup').hidden = $('race').hidden = $('taxi').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -561,24 +564,27 @@ function loadFailed(message) {
 }
 worker.onerror = () => loadFailed('Map generation failed. Please try again.')
 
-function followButton(id, label, current) {
+function followButton(id, label) {
   const button = $(id)
+  let run
   button.onclick = () => {
     if (view.following) view.stopFollowing()
-    else if (current()) view.follow(current())
+    else if (run) view.follow(run)
   }
-  return () => {
-    const run = current()
-    if (button.hidden !== !run) button.hidden = !run
+  return (current) => {
+    run = current
     const active = !!run && view.following?.run === run
+    const hidden = !run || (!!view.following && !active)
+    if (button.hidden !== hidden) button.hidden = hidden
     if (button.getAttribute('aria-pressed') !== String(active)) {
       button.setAttribute('aria-pressed', String(active))
       button.querySelector('span').textContent = active ? 'Stop following' : label
     }
   }
 }
-const syncPickup = followButton('pickup', 'Follow trash truck', () => simulation?.collection)
-const syncRace = followButton('race', 'View race', () => simulation?.race)
+const syncPickup = followButton('pickup', 'Follow trash truck')
+const syncRace = followButton('race', 'View race')
+const syncTaxi = followButton('taxi', 'Follow taxi')
 
 function syncActivities() {
   // Wait for the first live report before starting a race. Use the same
@@ -586,17 +592,19 @@ function syncActivities() {
   if (look.weather !== 'auto' || current || weatherFailed)
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
+  const taxi = taxiToFollow(simulation.cars, view.following?.run)
   stats.pickups = collection?.stops.length ?? 0
   if (view.following) {
     const { run } = view.following
-    if (run !== collection && run !== race) view.stopFollowing()
+    if (run !== collection && run !== race && run !== taxi) view.stopFollowing()
     else {
-      const target = run.truck ?? run.focus
+      const target = run === taxi ? taxi : (run.truck ?? run.focus)
       if (target) view.trackVehicle(simulation.position(target))
     }
   }
-  syncPickup()
-  syncRace()
+  syncPickup(collection)
+  syncRace(race)
+  syncTaxi(taxi)
 }
 
 let last = 0

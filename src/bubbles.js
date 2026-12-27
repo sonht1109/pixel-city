@@ -49,6 +49,8 @@ export class Bubbles {
       const passenger = v.stops?.[0]?.person
       if (passenger?.text) {
         const at = view.project(passenger, 2.7)
+        // Leave room for the speech tail even when looking almost straight down.
+        at.y -= 14
         if (at.visible) lines.push({ owner: passenger, text: passenger.text, at })
       }
       // The opening race honks are only 0.45 seconds apart.

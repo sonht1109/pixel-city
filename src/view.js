@@ -661,6 +661,7 @@ export class View {
 
   follow(run) {
     this.following = { run, previous: this.cam }
+    const stop = run.stops?.[0]
     // Keep a steady heading through turns. Zoom and orbit remain adjustable.
     // Fit the whole chase across a portrait screen, including both officers.
     const zoom = run.riders
@@ -670,6 +671,12 @@ export class View {
         )
       : 4
     this.cam = { ...this.cam, zoom, pitch: 1.22 }
+    if (stop?.door) {
+      // Look across the road at the passenger, away from the building wall.
+      this.cam.rotation = (stop.across > 0 ? Math.PI : 0) - run.track.points[stop.point].angle
+      this.cam.pitch = 1.08
+      this.cam.zoom = 6
+    }
     this.dirty = true
   }
 
@@ -690,7 +697,8 @@ export class View {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
-    cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, 4)
+    const maxZoom = this.following?.run.stops?.[0]?.door ? 6 : 4
+    cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, maxZoom)
     cam.pitch = clampPitch(cam.pitch ?? this.defaultPitch ?? 0.72)
     this.pitch = cam.pitch
     this.scale = Math.max(w / 450, h / 265) * cam.zoom
@@ -852,13 +860,15 @@ export class View {
       shadow: (w, d) => put(this.shadows, x, y + 0.06, z, w, 1, d, angle, 0xffffff),
     }
     for (const v of sim.cars) {
+      // A passenger can already be waving while the taxi is off screen.
+      const stop = v.stops?.[0]
+      const passenger = stop?.waiting ?? stop?.person
+      if (passenger && beginModel(passenger, 4)) pedestrian(parts, passenger, this.look.clothing)
       // Once inside the portal, even tall buses must disappear below the surface.
       const position = sim.position(v)
       if (position.y < -1 || !beginModel(position, 15)) continue
       const flash = (sim.time * 1.4 + (v.style % 100) / 100) % 1 < 0.55
       vehicle(parts, v, this.look.clothing, flash ? sim.signalSide(v) : 0, flash)
-      const passenger = v.stops?.[0]?.person
-      if (passenger && beginModel(passenger, 4)) pedestrian(parts, passenger, this.look.clothing)
       if (v.model === 'garbage') {
         const worker = collector(v, position)
         if (worker && beginModel(worker, 4)) sanitationWorker(parts, worker)

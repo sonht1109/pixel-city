@@ -451,14 +451,12 @@ nav {
 .playback {
   order: 1;
 }
-#race,
-#pickup {
+.traffic > button {
   padding: 8px 14px;
   font-size: 14px;
   white-space: nowrap;
 }
-#race svg,
-#pickup svg {
+.traffic > button svg {
   width: 20px;
   height: 20px;
 }

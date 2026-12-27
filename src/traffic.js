@@ -5,7 +5,7 @@ import { closed } from './metro.js'
 import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
 import { moveRider, startRace } from './race.js'
-import { exchange, taxiTrip } from './taxis.js'
+import { exchange, hail, taxiTrip } from './taxis.js'
 import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
@@ -450,6 +450,7 @@ export class Traffic {
   advance(v, dt) {
     const { points, starts } = v.track
     const stop = v.stops?.[0]
+    if (stop?.pickup && !stop.person && stop.d - v.d <= 36) hail(v, stop, dt)
     if (stop && v.d === stop.d) {
       const serve = stop.bin ? collect : exchange
       return serve(this.space, v, stop, dt)

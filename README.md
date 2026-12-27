@@ -165,7 +165,9 @@ The hour starts at the local time of the selected place. The app looks up the ti
 
 ### Taxi rides and emergency calls
 
-Car taxis and local motorbike taxis take [bookings](src/taxis.js) along routes with two reachable entrances. Buildings at least 20 metres tall get extra weight. A passenger walks to the curb, greets the driver and boards. The taxi roof light goes out or the passenger rides on the back of the bike. At the next stop the passenger says goodbye and walks inside. If the curb stays blocked, the taxi skips the stop.
+Choose **Follow taxi** while a car or motorbike taxi has a [booking](src/taxis.js). The camera favors the nearest upcoming pickup and stays with that taxi through drop-off. If all passengers are already aboard, it joins a ride in progress. Pan to take control or choose **Stop following** to return to your previous view. The camera also returns when the ride ends.
+
+Each ride needs two reachable entrances. Buildings at least 20 metres tall get extra weight. As the taxi approaches, the passenger steps outside and waves. Once the taxi stops, the passenger walks to the curb, greets the driver and boards. The taxi roof light goes out or the passenger rides on the back of the bike. At the next stop the passenger says goodbye and walks inside. If the curb stays blocked, the taxi skips the stop.
 
 Compact box trucks share car lanes. Occasionally an ambulance or police car sets off with flashing lights. Emergency vehicles can exceed the speed limit and pass red lights when their path through the junction is clear. They still wait for other vehicles, pedestrians and trains.
 

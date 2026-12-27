@@ -214,6 +214,29 @@ test('only walkers carry umbrellas and everyone dresses for the weather', () => 
       assert.notDeepEqual(drawn[i][actors], drawn[i - 1][actors])
 })
 
+test('a waiting passenger waves with one arm while keeping both feet still', () => {
+  for (const clothing of outfits) {
+    const w = { style: 7919, mix: vietnam, skin: 1, speed: 1.6, walked: 2, wait: true }
+    const pose = (wave) => {
+      const boxes = []
+      pedestrian(
+        { shadow() {}, umbrella() {}, box: (...args) => boxes.push(args) },
+        { ...w, wave },
+        clothing,
+      )
+      assert.ok(boxes.length <= maxBoxes.walker)
+      return boxes
+    }
+    const start = pose(0.2)
+    const end = pose(0.6)
+    assert.deepEqual(
+      start.filter((b) => b[1] < 0.7),
+      end.filter((b) => b[1] < 0.7),
+    )
+    assert.notDeepEqual(start, end)
+  }
+})
+
 test('everyone on two wheels wears a raincoat in rain, in brand colors on a bike taxi', () => {
   const wet = outfits.filter((o) => o.rain)
   const dry = outfits.filter((o) => !o.rain)
