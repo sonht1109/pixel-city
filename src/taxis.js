@@ -180,12 +180,17 @@ export function exchange(space, taxi, stop, dt) {
   const curb = Math.sign(across) * (bike ? 1 : 1.6)
   const step = { x: p.x - c * 0.65 - s * curb, z: p.z - s * 0.65 + c * curb }
   const walk = door.exit.length + Math.hypot(door.node.x - step.x, door.node.z - step.z)
-  const duration = walk / w.speed + 2.6
+  const greeting = 1.8
+  const seatTime = 0.8
+  const duration = walk / w.speed + greeting + seatTime
   const t = pickup ? stop.elapsed : duration - stop.elapsed
-  const seat = Math.max(0, (t - duration + 0.8) / 0.8)
+  const seat = Math.max(0, (t - duration + seatTime) / seatTime)
   w.walked = Math.max(0, Math.min(walk, t * w.speed))
   w.wait = w.walked >= walk
-  w.text = w.wait && !seat ? (pickup ? 'Hello!' : 'Thanks, bye!') : ''
+  const speaking = w.wait && !seat
+  w.text = speaking ? (pickup ? 'Hello!' : 'Thanks, bye!') : ''
+  // Pay once, during the goodbye after stepping out of the taxi.
+  w.payment = !pickup && speaking ? (stop.elapsed - seatTime) / greeting : null
   positionPassenger(w, stop, { ...step, d: walk })
   w.x += s * curb * seat
   w.z -= c * curb * seat

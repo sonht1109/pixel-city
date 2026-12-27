@@ -2,7 +2,7 @@ import { honkMark } from './honks.js'
 import { chatter, hasCompany } from './jokes.js'
 import { raceLine } from './race.js'
 
-/** Speech and horn marks in screen space above the canvas. */
+/** Speech, taxi payments and horn marks in screen space above the canvas. */
 export class Bubbles {
   constructor(root) {
     this.root = root
@@ -46,11 +46,31 @@ export class Bubbles {
       if (at.visible) lines.push({ owner: sim.race, text: call.text, at })
     }
     for (const v of sim.cars) {
-      const passenger = v.stops?.[0]?.person
+      const stop = v.stops?.[0]
+      const passenger = stop?.person
       if (passenger?.text) {
         const at = view.project(passenger, 2.7)
         // Leave room for the speech tail even when looking almost straight down.
         at.y -= 14
+        if (passenger.payment != null) {
+          const { x, y, z, angle } = sim.position(v)
+          const forward = v.half * 0.4
+          const driver = view.project(
+            { x: x + forward * Math.cos(angle), y, z: z + forward * Math.sin(angle) },
+            2,
+          )
+          if (driver.visible) {
+            // Keep the goodbye above the entire arc so the bubble stays still.
+            at.y = Math.min(at.y, driver.y - 70)
+            const t = passenger.payment
+            const rise = 18 + 30 * (1 - (1 - t) ** 2)
+            const scale = Math.min(1, t * 8) + 0.18 * Math.sin(Math.min(1, t * 4) * Math.PI)
+            const coin = this.show(stop, 'fare')
+            owners.add(stop)
+            coin.style.transform = `translate(${driver.x}px, ${driver.y - rise}px) scale(${scale})`
+            coin.style.opacity = Math.min(1, (1 - t) * 4)
+          }
+        }
         if (at.visible) lines.push({ owner: passenger, text: passenger.text, at })
       }
       // The opening race honks are only 0.45 seconds apart.

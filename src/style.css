@@ -213,6 +213,14 @@ a {
   border-width: 0 2px 2px 0;
   transform: translateX(-50%) rotate(45deg);
 }
+.fare {
+  position: absolute;
+  left: -18px;
+  top: -12px;
+  width: 36px;
+  height: 24px;
+  background: url('./fare.svg') center / contain no-repeat;
+}
 .honk {
   position: absolute;
   left: 0;

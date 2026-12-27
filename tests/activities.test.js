@@ -69,6 +69,7 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
         [0, 1],
       )
       const speech = new Set()
+      const payment = []
       let aboard = false
       let waving
       const visited = new Set()
@@ -96,12 +97,19 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
         }
         assert.equal(Math.sign(w.z), sim.side)
         assert.equal(taxi.pillion, false)
+        if (w.payment != null) {
+          assert.ok(aboard && !stop.pickup)
+          assert.equal(w.text, 'Thanks, bye!')
+          assert.ok(w.payment > (payment.at(-1) ?? -1))
+          payment.push(w.payment)
+        }
         if (w.text) speech.add(w.text)
         if (Math.hypot(w.x - stop.door.inside.x, w.z - stop.door.inside.z) < 0.2)
           visited.add(stop.door)
         if (!stop.pickup) assert.ok(aboard)
       }
       assert.deepEqual([...speech], ['Hello!', 'Thanks, bye!'])
+      assert.ok(payment[0] < 0.05 && payment.at(-1) > 0.95)
       assert.deepEqual(
         [...visited].map((d) => doors.indexOf(d)),
         [0, 1],
@@ -338,36 +346,40 @@ test('a race stays on its side when the oncoming lane is occupied', () => {
   assert.ok(sim.position(lead).x > sim.position(oncoming).x)
 })
 
-test('a blocked pickup cancels the trip without leaving a passenger or a parked taxi', () => {
-  const { sim, route, roads, edges } = street({ modes: 1, blockLength: 320 })
-  const buildings = [-260, 260].map((x) => ({
-    uses: ['home'],
-    size: 1,
-    h: 10,
-    path: [
-      [-5, 8],
-      [5, 8],
-      [5, 15],
-      [-5, 15],
-    ].map(([dx, z]) => ({ x: x + dx, z })),
-  }))
-  new Walkers({ sim, roads, edges, buildings })
-  const taxi = sim.spawn(route)
-  assert.equal(taxi.stops.length, 2)
-  const { x, z } = taxi.stops[0].door.node
-  sim.space.claim(
-    { walker: true, claims: [] },
-    { x, z, y: 0, h: 0.35, w: 0.35, c: 1, s: 0, cell: cellAt(x, z) },
-    Infinity,
-  )
-  for (let i = 0; i < 1600 && sim.cars.length; i++) {
-    sim.step(0.05, 0)
-    assert.ok(!taxi.pillion && !taxi.stops[0]?.person)
-  }
-  assert.equal(taxiToFollow(sim.cars, taxi), null)
-  assert.equal(taxi.stops.length, 0)
-  assert.equal(sim.finished, 1)
-})
+for (const blocked of ['pickup', 'drop-off'])
+  test(`a blocked ${blocked} ends the booking without a payment or a parked taxi`, () => {
+    const { sim, route, roads, edges } = street({ modes: 1, blockLength: 320 })
+    const buildings = [-260, 260].map((x) => ({
+      uses: ['home'],
+      size: 1,
+      h: 10,
+      path: [
+        [-5, 8],
+        [5, 8],
+        [5, 15],
+        [-5, 15],
+      ].map(([dx, z]) => ({ x: x + dx, z })),
+    }))
+    new Walkers({ sim, roads, edges, buildings })
+    const taxi = sim.spawn(route)
+    assert.equal(taxi.stops.length, 2)
+    const { x, z } = taxi.stops[blocked === 'pickup' ? 0 : 1].door.node
+    sim.space.claim(
+      { walker: true, claims: [] },
+      { x, z, y: 0, h: 0.35, w: 0.35, c: 1, s: 0, cell: cellAt(x, z) },
+      Infinity,
+    )
+    for (let i = 0; i < 1600 && sim.cars.length; i++) {
+      sim.step(0.05, 0)
+      const stop = taxi.stops[0]
+      assert.ok(stop?.person?.payment == null)
+      if (blocked === 'pickup') assert.ok(!taxi.pillion && !stop?.person)
+    }
+    assert.equal(taxi.pillion, blocked === 'drop-off')
+    assert.equal(taxiToFollow(sim.cars, taxi), null)
+    assert.equal(taxi.stops.length, 0)
+    assert.equal(sim.finished, 1)
+  })
 
 test('race horns continue between police orders, taunts and the occasional laugh', () => {
   const { sim } = street({ buildings: skyline })
