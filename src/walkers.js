@@ -78,7 +78,7 @@ export class Ground {
   }
 }
 
-// Walkers stay on the ground. Bridges and their ramps are left out.
+// Station stairs and decks are connected separately, above the ground grid.
 const low = (r) => !r.water && !r.bridge && !r.level && !(r.yA > 0.05) && !(r.yB > 0.05)
 
 // A mapped footpath can also be the pavement of a main road.
@@ -105,8 +105,10 @@ function pathways(roads) {
   const feet = new Set()
   const streets = roads.filter((r) => r.base && low(r))
   const mains = streets.filter((r) => r.major)
+  const landings = new Set(roads.filter((r) => r.stationAccess && !r.yA).map((r) => r.a.id))
   for (const r of roads) {
-    if (!r.walk || r.base || !low(r) || besideMainRoad(r, mains)) continue
+    if (!r.walk || r.base || !low(r)) continue
+    if (!landings.has(r.a.id) && !landings.has(r.b.id) && besideMainRoad(r, mains)) continue
     line(at(r.a), at(r.b))
     feet.add(r.a.id).add(r.b.id)
   }
@@ -251,7 +253,7 @@ function measure(points) {
   let d = 0
   return points.map((p, i) => {
     if (i) d += Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z)
-    return { x: p.x, z: p.z, d }
+    return { x: p.x, y: p.y ?? 0, z: p.z, d }
   })
 }
 
@@ -319,16 +321,55 @@ function signalFor(points, signals) {
   return best
 }
 
+// Only the bottom of a flight joins the pavement. A bridge above a street
+// never creates a crossing, nor can a ground-floor shop open onto the deck.
+function connectStations(roads, paved, doors, ground) {
+  const sidewalk = new Map()
+  for (const node of paved) sidewalk.set(node.key, node)
+  const deck = new Map()
+  function upper(p, y) {
+    if (!deck.has(p.id)) {
+      const node = { x: p.x, y, z: p.z, near: [], links: [] }
+      deck.set(p.id, node)
+      paved.push(node)
+    }
+    return deck.get(p.id)
+  }
+  for (const { a, b, yA, yB, length } of roads) {
+    const from = yA ? upper(a, yA) : sidewalk.get(String(a.id))
+    if (!from || from.shared || (!yA && ground.at(a.x, a.z))) continue
+    const to = upper(b, yB)
+    from.near.push({ to, length })
+    to.near.push({ to: from, length })
+    if (!a.door) continue
+    const inside = { x: a.x + (a.x - b.x) / length, y: yA, z: a.z + (a.z - b.z) / length }
+    doors.push({
+      node: from,
+      inside,
+      wall: from,
+      uses: ['home', 'work'],
+      size: 220,
+      exit: { to: from, length: 1, points: measure([inside, from]) },
+      entry: { from, length: 1, points: measure([from, inside]) },
+    })
+  }
+}
+
 function network(roads, edges, buildings, ground, metro) {
   const signals = edges.filter((e) => e.signal)
   const paved = pavement(pathways(roads), ground)
   const doors = attachDoors(paved, buildings, ground)
+  const access = roads.filter((r) => r.stationAccess)
+  if (access.length) connectStations(access, paved, doors, ground)
   const nodes = paved.filter((n) => !n.shared)
   const gates = new Map()
   nodes.forEach((n, i) => (n.id = i))
   for (const n of nodes) {
     for (const { to, length, shared } of n.near)
-      if (!shared) n.links.push({ from: n, to, length, points: measure([n, to]) })
+      if (!shared) {
+        const stairs = (n.y ?? 0) !== (to.y ?? 0)
+        n.links.push({ from: n, to, length, stairs, points: measure([n, to]) })
+      }
     if (!n.near.some((e) => e.shared)) continue
     for (const { to, points, length } of crossings(n)) {
       // Skip a detour through traffic that ends near its start.
@@ -377,6 +418,8 @@ function network(roads, edges, buildings, ground, metro) {
           seen.add(to)
           group.push(to)
         }
+    // A clipped deck without a walkable landing cannot serve a station.
+    if (group.every((n) => n.y)) continue
     const links = group.flatMap((n) => n.links)
     if (links.reduce((sum, l) => sum + (l.rects ? 0 : l.length), 0) > 80) kept.push(...links)
   }
@@ -384,7 +427,7 @@ function network(roads, edges, buildings, ground, metro) {
   used.forEach((n, i) => Object.assign(n, { id: i, into: [] }))
   for (const link of kept) {
     // Prefer a longer way on the pavement to a wait at the curb.
-    link.cost = link.length + (link.signal ? 20 : link.rects ? 12 : 0)
+    link.cost = link.length * (link.stairs ? 1.5 : 1) + (link.signal ? 20 : link.rects ? 12 : 0)
     link.to.into.push(link)
   }
   return { links: kept, nodes: used, doors: doors.filter(({ node }) => used[node.id] === node) }
@@ -484,7 +527,11 @@ export class Walkers {
     for (const box of metro?.footprints() ?? []) ground.sweep(box, RAIL)
     Object.assign(this, network(roads, edges, buildings, ground, metro))
     sim.taxiStops = this.doors.length
-      ? taxiStops(this.doors, sim.side, (x, z) => ground.at(x, z, RAIL))
+      ? taxiStops(
+          this.doors.filter((door) => !door.node.y),
+          sim.side,
+          (x, z) => ground.at(x, z, RAIL),
+        )
       : null
     this.places = new Map()
     for (const door of this.doors) {
@@ -715,7 +762,7 @@ export class Walkers {
     const exits = new Set()
     for (const party of this.parties) {
       party.yieldTo = null
-      party.step = dt * party.speed
+      party.step = dt * party.speed * (party.link.stairs ? 0.65 : 1)
       // Stagger departures when several trips start behind the same door.
       if (!party.link.from && party.d < party.tail + gap) {
         if (exits.has(party.link)) {
@@ -735,7 +782,8 @@ export class Walkers {
       for (let j = i + 1; j < nearby.length; j++) {
         const b = nearby[j]
         if (b.x - a.x > 3.4) break
-        if (Math.abs(b.z - a.z) > 3.4 || a.w.party === b.w.party) continue
+        if (Math.abs(b.z - a.z) > 3.4 || Math.abs(b.y - a.y) > 2 || a.w.party === b.w.party)
+          continue
         encounter(a, b)
         encounter(b, a)
       }
@@ -849,18 +897,19 @@ export class Walkers {
       dz = (b.z - a.z) / length
     const x = a.x + (b.x - a.x) * t,
       z = a.z + (b.z - a.z) * t
-    if (Math.abs(drift) > 0.2) {
+    const y = (a.y ?? 0) * (1 - t) + (b.y ?? 0) * t
+    if (!y && Math.abs(drift) > 0.2) {
       const sign = Math.sign(drift)
       const clear = (d) => !this.ground.at(x - dz * d * sign, z + dx * d * sign)
       if (!clear(drift * sign)) drift = sign * 0.2
       else if (!clear(-passingSide) && clear(0.66))
         drift = sign * Math.min(0.66, Math.abs(drift) * 1.5)
     }
-    return { w, x: x - dz * drift, z: z + dx * drift, dx, dz }
+    return { w, y, x: x - dz * drift, z: z + dx * drift, dx, dz }
   }
 
   position(w) {
-    const { x, z, dx, dz } = this.locate(w)
-    return { x, y: 0, z, angle: Math.atan2(dz, dx) }
+    const { x, y, z, dx, dz } = this.locate(w)
+    return { x, y, z, angle: Math.atan2(dz, dx) }
   }
 }

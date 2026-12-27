@@ -1,5 +1,6 @@
 import { groundStyle, islandGround, waterGround } from './ground.js'
-import { addedNameTag, placeShops } from './places.js'
+import { addedNameTag, placeCategory, placeShops } from './places.js'
+import { stationAccess } from './station-access.js'
 import { splitArea, splitSea, waterAreas } from './water.js'
 
 export const samples = [
@@ -16,7 +17,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24'
-export const generator = 29
+export const generator = 30
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -565,6 +566,7 @@ export function splitMap(data, region, missing) {
   const tunnelDepth = new Map()
   const buildingOutlines = []
   const buildingParts = []
+  const stations = []
   const campuses = []
   const recordLevel = (map, ref, lvl) => {
     const prev = map.get(ref)
@@ -623,6 +625,7 @@ export function splitMap(data, region, missing) {
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
       const shape = { id, path, tags, x, z }
+      if (placeCategory(tags) === 'station') stations.push(shape)
       const shops = placeShops(tags)
       if (shops.length)
         shape.shops = shops.map(({ lat, lon, ...shop }) => ({
@@ -682,9 +685,10 @@ export function splitMap(data, region, missing) {
         if (road.base) recordLevel(drivableNodeLevel, p.id, level)
       }
     }
-    linearWays.push({ id, path, road, water, bridge, level })
+    linearWays.push({ id, path, road, water, bridge, level, steps: tags.highway === 'steps' })
   }
   splitDoubleTracks(linearWays)
+  const ways = stationAccess(linearWays, stations, levelHeight)
   if (coasts.length) splitSea(coasts, areaTiles)
   // Mark the buildings on school and hospital grounds. Often only the grounds have a use on the map.
   for (const { shapes } of buckets.values())
@@ -709,7 +713,7 @@ export function splitMap(data, region, missing) {
     }
     bucket(targetX, targetZ)?.shapes.push(part)
   }
-  for (const { id, path, road, water, bridge, level } of linearWays) {
+  for (const { id, path, road, water, bridge, level, yA, yB } of ways) {
     const cum = [0]
     for (let i = 1; i < path.length; i++)
       cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z))
@@ -746,7 +750,7 @@ export function splitMap(data, region, missing) {
     let peakY = targetY
     let rampStart = 0
     let rampEnd = 0
-    if (targetY > startY || targetY > endY) {
+    if (!road.stationAccess && (targetY > startY || targetY > endY)) {
       if (!tunnel && startY < targetY && endY < targetY)
         peakY = Math.min(targetY, Math.max(startY, endY) + Math.max(0.75, totalLen * 0.5 * 0.28))
       const both = startY < peakY && endY < peakY
@@ -759,6 +763,7 @@ export function splitMap(data, region, missing) {
         rampEnd = Math.min((24 * (peakY - endY)) / levelHeight, both ? totalLen * 0.45 : totalLen)
     }
     const elevAt = (dist) => {
+      if (road.stationAccess) return yA + (yB - yA) * (dist / totalLen)
       let y = peakY
       if (rampStart > 0 && dist < rampStart) y = startY + ((peakY - startY) * dist) / rampStart
       if (rampEnd > 0 && dist > totalLen - rampEnd)
@@ -833,7 +838,7 @@ export function splitMap(data, region, missing) {
           }
         // Include neighboring roads and waterways for junctions and tree
         // placement even when the segment's owner is already cached.
-        if ((road.base || water || road.rail) && !tunnel) {
+        if ((road.base || water || road.rail || road.stationAccess) && !tunnel) {
           // A 75 m segment can extend 37.5 m beyond its midpoint's tile.
           const pad = chunkMargin
           const minI = Math.floor((Math.min(prev.x, next.x) - pad) / size)

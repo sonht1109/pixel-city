@@ -576,6 +576,83 @@ function crosswalk(mesh, p, arms, y) {
   }
 }
 
+// Station spans run out from the door on the deck, and uphill on the stairs.
+function stationBridge(mesh, boxes, seg, addPier, nearby) {
+  const { a, b, length, width, way } = seg
+  const dx = (b.x - a.x) / length,
+    dz = (b.z - a.z) / length
+  const angle = Math.atan2(dz, dx)
+  const at = (d) => ({ x: a.x + d * dx, z: a.z + d * dz })
+  const block = (d, offset, y, l, h, w, color) =>
+    box(boxes, a.x + d * dx - offset * dz, y, a.z + d * dz + offset * dx, l, h, w, color, angle)
+  const rise = seg.yB - seg.yA
+  const y = (d) => seg.yA + 0.2 + rise * (d / length)
+  const teal = 0x237889,
+    trim = 0xf0f5ef,
+    yellow = 0xffbd36
+  const slab = (start, end, offset, w, top, bottom, color, side) =>
+    mesh.prism(
+      at(start),
+      at(end),
+      dx,
+      dz,
+      offset,
+      w,
+      y(start) + top,
+      y(end) + top,
+      y(start) + bottom,
+      y(end) + bottom,
+      color,
+      side,
+      0x788b98,
+    )
+  slab(0, length, 0, width, rise ? -0.12 : 0, -0.48, 0xe6e4da, 0xb1bfc4)
+  if (rise) {
+    const count = Math.ceil(rise / 0.18)
+    const run = length / count
+    for (let i = 0; i < count; i++) {
+      const d = (i + 0.5) * run
+      block(d, 0, y(d) - 0.28, run, 0.28, width - 0.2, i && i < count - 1 ? 0xe2e5e4 : yellow)
+    }
+    if (!seg.yA) {
+      block(-0.9, 0, 0.04, 1.8, 0.15, width + 0.3, 0xede6d6)
+      block(-0.55, 0, 0.19, 0.35, 0.025, width - 0.45, yellow)
+    }
+  }
+  // Leave the mouths of side branches open at a T landing.
+  const opening = (p, side) =>
+    p.junction &&
+    nearby.some((r) => {
+      if (r.stationAccess !== seg.stationAccess || r === seg) return false
+      const q = r.a.id === p.id ? r.b : r.b.id === p.id ? r.a : null
+      return q && side * (dx * (q.z - p.z) - dz * (q.x - p.x)) > 0.5 * r.length
+    })
+  for (const side of [-1, 1]) {
+    const off = side * (width / 2 - 0.09)
+    const start = opening(a, side) ? width / 2 : 0
+    const end = length - (opening(b, side) ? width / 2 : 0)
+    if (end <= start) continue
+    slab(start, end, off, 0.18, 0.06, -0.32, trim, teal)
+    slab(start, end, off, 0.15, 1.1, 0.96, teal, teal)
+    slab(start, end, off, 0.08, 0.55, 0.47, trim, trim)
+    const posts = Math.ceil((end - start) / 1.8)
+    for (let i = 0; i <= posts; i++) {
+      const d = start + ((end - start) * i) / posts
+      block(d, off, y(d), 0.11, 1, 0.11, teal)
+    }
+  }
+  if (!rise && (seg.steps || b.junction)) {
+    const p = b.junction ? b : at(length / 2)
+    addPier(p.x, p.z, dx, dz, angle, width, y(0) - 0.48, false, way, 1.2)
+  }
+  if (a.door) {
+    block(0.12, 0, y(0), 0.32, 2.7, width, 0x253e51)
+    for (const side of [-1, 1]) block(0.5, side * 1.32, y(0), 1.2, 2.8, 0.22, trim)
+    block(0.9, 0, y(0) + 2.65, 2.6, 0.38, width + 0.9, teal)
+    block(2.2, 0, y(0) + 2.65, 0.08, 0.12, width + 0.9, yellow)
+  }
+}
+
 export function streets(
   roads,
   { approaches = [], nearby = roads, water = [], shores, bounds, shapes = [], trees = [] } = {},
@@ -620,7 +697,7 @@ export function streets(
     }
   }
 
-  function addPier(px, pz, dx, dz, angle, deckW, botY, base, way) {
+  function addPier(px, pz, dx, dz, angle, deckW, botY, base, way, margin = 1.8) {
     if (botY <= 1.1) return
     if (placedPiers.some((p) => p.way === way && Math.hypot(p.x - px, p.z - pz) < 20)) return
     const capH = base ? Math.min(0.65, botY * 0.3) : Math.min(0.4, botY * 0.3)
@@ -629,7 +706,7 @@ export function streets(
     const offsets = base && deckW >= 10 ? [-deckW * 0.27, deckW * 0.27] : [0]
     const colPositions = offsets.map((off) => [px - dz * off, pz + dx * off])
     // Skip piers that would stand inside a lower drivable road.
-    if (colPositions.some(([cx, cz]) => nearSegments(cx, cz, lowerRoads, 1.8))) return
+    if (colPositions.some(([cx, cz]) => nearSegments(cx, cz, lowerRoads, margin))) return
     placedPiers.push({ x: px, z: pz, way })
     box(boxes, px, colH, pz, base ? 1.2 : 0.75, capH, Math.max(1.2, deckW - 0.8), 0xc2c8d0, angle)
     const colSize = base ? 1.3 : 0.65
@@ -764,6 +841,10 @@ export function streets(
         }
       if (elevatedSeg)
         mesh.slopedStrip(a, b, dx, dz, yA + 4.32, yB + 4.32, 0, 0.06, 0x4d5864)
+      continue
+    }
+    if (seg.stationAccess) {
+      stationBridge(mesh, boxes, seg, addPier, nearby)
       continue
     }
     if (!base) {
@@ -1135,6 +1216,7 @@ export function scenery({
       id,
       path: pts,
       tags: t,
+      elevatedEntrance: shape.elevatedEntrance,
       x: shape.x,
       z: shape.z,
       area: Math.abs(signedArea),
@@ -1880,6 +1962,7 @@ export function scenery({
     footprint += outline.area
     const { path, maxH: h, area, shops, campus } = outline
     const { needsBin, ...use } = buildingUses(outline.tags, { area, h, shops, campus })
+    if (outline.elevatedEntrance) use.uses = []
     buildings.push({ path, h, ...use })
     const bin = needsBin && binPosition(outline)
     if (bin) bins.push(bin)
