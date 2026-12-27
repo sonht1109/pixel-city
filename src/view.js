@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { loadingGround } from './ground.js'
 import { boundary, panLimit, rng } from './map.js'
-import { atmosphere, defaultLook } from './atmosphere.js'
+import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -580,12 +580,31 @@ export class View {
     current,
     { 'weather-effects': weather = true, 'lighting-effects': lighting = true } = {},
   ) {
-    const a = (this.look = atmosphere(look, current))
+    const a = atmosphere(look, current)
     // Weather still determines clothing, activities and the sky.
     if (!weather) {
       a.fog = a.fall = null
       a.wet = a.snow = 0
     }
+    this.lighting = lighting
+    this.shelteredClothing = { ...a.clothing, rain: false }
+    this.precipitation.set(a.fall)
+    // Start from the visible light if the slider moves again during a fade.
+    this.fade = this.batches.size ? { from: this.look, to: a, start: performance.now() } : null
+    this.applyLight(this.fade ? blendAtmosphere(this.look, a, 0) : a)
+  }
+
+  fadeLook(timestamp) {
+    if (!this.fade) return
+    const { from, to, start } = this.fade
+    const amount = Math.max(0, (timestamp - start) / 400)
+    if (amount >= 1) this.fade = null
+    this.applyLight(this.fade ? blendAtmosphere(from, to, amount) : to)
+  }
+
+  applyLight(a) {
+    const previous = this.look
+    this.look = a
     this.sky.color.setHex(a.sky.color)
     this.sky.groundColor.setHex(a.sky.ground)
     this.sky.intensity = a.sky.power
@@ -595,7 +614,11 @@ export class View {
     this.fill.color.setHex(a.fill.color)
     this.fill.intensity = a.fill.power
     this.scene.background.setHex(a.backdrop)
-    this.scene.fog = a.fog ? new T.Fog(a.fog.color) : null
+    if (a.fog) {
+      this.scene.fog ??= new T.Fog(a.fog.color)
+      this.scene.fog.color.setHex(a.fog.color)
+      if (this.region) this.updateFog()
+    } else this.scene.fog = null
     this.render.toneMappingExposure = a.exposure
     for (const name of Object.keys(openings)) {
       this.materials[name].emissive.setHex(a.windows.color)
@@ -608,19 +631,22 @@ export class View {
     s.cityShade.value.setHex(a.grade.shade)
     s.cityLight.value.setHex(a.grade.light)
     s.citySky.value.setHex(a.sky.color).multiplyScalar(a.sky.power)
-    this.shelteredClothing = { ...a.clothing, rain: false }
     this.paint.roughness = 0.58 - 0.36 * a.wet
-    this.pools.visible = lighting && a.glow > 0
+    this.pools.visible = this.lighting && a.glow > 0
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
     this.streetLens.emissive.setHex(a.windows.color)
     this.streetLens.emissiveIntensity = a.streetlights ? 3 : 0
     this.streetGlow.color.setHex(a.windows.color)
-    this.streetGlow.visible = lighting && a.streetlights
+    this.streetGlow.visible = this.lighting && a.streetlights
     this.streetGlow.opacity = 0.72 + 0.12 * a.wet
-    this.precipitation.set(a.fall)
-    if (!this.region) return
-    this.aimSun()
-    this.update()
+    if (this.region && a.sun.offset.some((v, i) => v !== previous.sun.offset[i])) this.aimSun()
+    this.dirty = true
+  }
+
+  updateFog() {
+    const depth = Math.max(60, this.canvas.clientHeight / 2 / this.scale / Math.tan(this.pitch))
+    this.scene.fog.near = 1100 + this.look.fog.near * depth
+    this.scene.fog.far = 1100 + this.look.fog.far * depth
   }
 
   aimSun() {
@@ -767,11 +793,7 @@ export class View {
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     this.focus.set(x, 0, z)
-    if (this.scene.fog) {
-      const depth = Math.max(60, (h / 2 / this.scale) * (1 / Math.tan(cam.pitch)))
-      this.scene.fog.near = 1100 + this.look.fog.near * depth
-      this.scene.fog.far = 1100 + this.look.fog.far * depth
-    }
+    if (this.scene.fog) this.updateFog()
     const pin = this.vector.set(region.x, this.pinY + 1, region.z).project(this.camera)
     // Lift the pin clear of the roof while keeping its tip at the mapped location.
     this.pinLift = this.shelterAtPin ? Math.ceil(6.5 * this.scale) : 0

@@ -158,15 +158,72 @@ function clothingTier(degrees = 25) {
   return degrees >= 30 ? 'hot' : degrees >= 22 ? 'mild' : degrees >= 15 ? 'cool' : 'cold'
 }
 
+// Sweep around the city. A straight line from night to dusk passes overhead
+// and briefly lights the ground more strongly than at sunrise.
+function sunOffset(from, to, lerp) {
+  if (from.every((value, i) => value === to[i])) return to
+  const [x, y, z] = from
+  const [u, v, w] = to
+  const radius = lerp(Math.hypot(x, z), Math.hypot(u, w))
+  // Measuring from +Z keeps night, dusk and day in order on the same arc.
+  const angle = lerp(Math.atan2(x, z), Math.atan2(u, w))
+  return [radius * Math.sin(angle), lerp(y, v), radius * Math.cos(angle)]
+}
+
+// Blend the rendered light, keeping discrete choices like clothing and precipitation
+// on the new setting. Push fog past the visible ground when fading to a clear sky.
+export function blendAtmosphere(from, to, amount) {
+  const lerp = (a, b) => a + (b - a) * amount
+  const color = (a, b) => mix(a, b, amount)
+  const light = (a, b) => ({ color: color(a.color, b.color), power: lerp(a.power, b.power) })
+  const fog = from.fog || to.fog
+  return {
+    ...to,
+    sun: {
+      ...light(from.sun, to.sun),
+      offset: sunOffset(from.sun.offset, to.sun.offset, lerp),
+      shadow: lerp(from.sun.shadow, to.sun.shadow),
+    },
+    sky: { ...light(from.sky, to.sky), ground: color(from.sky.ground, to.sky.ground) },
+    fill: light(from.fill, to.fill),
+    backdrop: color(from.backdrop, to.backdrop),
+    fog: fog && {
+      near: lerp(from.fog?.near ?? 2, to.fog?.near ?? 2),
+      far: lerp(from.fog?.far ?? 6, to.fog?.far ?? 6),
+      color: color(from.fog?.color ?? fog.color, to.fog?.color ?? fog.color),
+    },
+    exposure: lerp(from.exposure, to.exposure),
+    windows: light(from.windows, to.windows),
+    glow: lerp(from.glow, to.glow),
+    wet: lerp(from.wet, to.wet),
+    snow: lerp(from.snow, to.snow),
+  }
+}
+
 export function atmosphere({ time, weather, theme }, current) {
+  const height = time === 'auto' ? current?.sunHeight : undefined
   if (time === 'auto') time = current?.time ?? 'day'
   if (weather === 'auto') weather = current?.weather ?? 'clear'
-  const t = times[time],
-    w = weathers[weather],
-    style = themes[theme]
+  const scene = (t) => applyWeather(t, time, weather, themes[theme], current)
+  if (height == null) return scene(times[time])
+
+  // Twilight spans both sides of the horizon. Once the warm tint and lamps
+  // fade out, direct and ambient daylight still strengthen as the sun climbs.
+  if (height <= -16) return scene(times.night)
+  if (height < 0) return blendAtmosphere(scene(times.night), scene(times.dusk), (height + 16) / 16)
+  const day = scene(times.day)
+  const strength = Math.sin((Math.max(0, height - 20) / 70) * (Math.PI / 2))
+  day.sun.power *= 0.75 + 0.25 * strength
+  day.sky.power *= 0.85 + 0.15 * strength
+  return height < 20 ? blendAtmosphere(scene(times.dusk), day, height / 20) : day
+}
+
+function applyWeather(t, time, weather, style, current) {
+  const w = weathers[weather]
   const tone = (color) => mix(color, style.tint, style.tinted)
   const cloud = (color) => mix(tone(color), t.haze, w.gray)
-  const haze = tone(t.haze)
+  // Dense storm fog would otherwise brighten the scene as the sky darkens.
+  const haze = mix(tone(t.haze), 0, Math.max(0, 1 - w.sky))
   return {
     sun: { ...t.sun, color: cloud(t.sun.color), power: t.sun.power * w.sun, shadow: w.shadow },
     sky: { color: cloud(t.sky.color), ground: tone(t.sky.ground), power: t.sky.power * w.sky },

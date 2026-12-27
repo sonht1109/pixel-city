@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { atmosphere, defaultLook } from '../src/atmosphere.js'
+import { atmosphere, blendAtmosphere, defaultLook, looks } from '../src/atmosphere.js'
 import { conditions, watchWeather } from '../src/weather.js'
 
 test('current conditions distinguish cloud, fog and precipitation intensity', () => {
@@ -48,6 +48,55 @@ test('live settings resolve independently and fall back to clear daylight', () =
   assert.deepEqual(atmosphere(defaultLook, current), fixed('night', 'snow'))
   assert.deepEqual(atmosphere({ ...defaultLook, time: 'dusk' }, current), fixed('dusk', 'snow'))
   assert.deepEqual(atmosphere({ ...defaultLook, weather: 'fog' }, current), fixed('night', 'fog'))
+})
+
+test('automatic light changes continuously through the old cutoffs in every weather', () => {
+  for (const weather of looks.weather) {
+    const scene = (sunHeight, time) => atmosphere({ ...defaultLook, weather }, { sunHeight, time })
+    for (const [height, before, after] of [
+      [-6, 'night', 'dusk'],
+      [4, 'dusk', 'day'],
+    ]) {
+      const a = scene(height, before)
+      const b = scene(height + 0.01, after)
+      assert.ok(Math.abs(a.sun.power - b.sun.power) < 0.001)
+      assert.ok(Math.abs(a.sky.power - b.sky.power) < 0.001)
+      assert.ok(Math.abs(a.windows.power - b.windows.power) < 0.001)
+      assert.ok(a.windows.power > b.windows.power)
+    }
+    assert.ok(scene(25).sun.power < scene(50).sun.power)
+    assert.ok(scene(25).sky.power < scene(50).sky.power)
+    assert.equal(scene(25).windows.power, 0)
+  }
+})
+
+test('the light follows one arc through sunrise without passing overhead', () => {
+  let previous = Infinity
+  for (let sunHeight = -16; sunHeight <= 20; sunHeight++) {
+    const [x, , z] = atmosphere(defaultLook, { sunHeight }).sun.offset
+    const angle = Math.atan2(x, z)
+    assert.ok(angle < previous)
+    assert.ok(Math.hypot(x, z) > 400)
+    previous = angle
+  }
+})
+
+test('weather fades from the visible lighting and fixed skies ignore solar height', () => {
+  const current = { sunHeight: 8, weather: 'storm' }
+  const storm = atmosphere(defaultLook, current)
+  const clear = atmosphere({ ...defaultLook, weather: 'clear' }, current)
+  const half = blendAtmosphere(clear, storm, 0.5)
+  assert.ok(clear.sun.power > half.sun.power && half.sun.power > storm.sun.power)
+  assert.ok(clear.sky.power > half.sky.power && half.sky.power > storm.sky.power)
+  assert.equal(half.wet, 0.5)
+  assert.ok(half.fog.near > storm.fog.near && half.fog.far > storm.fog.far)
+  assert.equal(half.clothing.rain, true)
+  const back = blendAtmosphere(half, clear, 0.5)
+  assert.equal(back.wet, 0.25)
+  for (const time of ['day', 'dusk', 'night']) {
+    const look = { ...defaultLook, time }
+    assert.deepEqual(atmosphere(look, current), atmosphere(look, { ...current, sunHeight: -12 }))
+  }
 })
 
 test('refresh retains the last report on errors and ignores a late response after cancellation', async (t) => {

@@ -76,9 +76,12 @@ export function sunHeight({ lat, lon }, now) {
   return Math.asin(height) / rad
 }
 
-export function daylight(pin, now) {
-  const height = sunHeight(pin, now)
+function lightLabel(height) {
   return height > 4 ? 'day' : height > -6 ? 'dusk' : 'night'
+}
+
+export function daylight(pin, now) {
+  return lightLabel(sunHeight(pin, now))
 }
 
 // Each list has [hour, level] points. Levels between two points change evenly.
@@ -232,10 +235,12 @@ export function resolveDay({ hour, type }, { zone, pin, codes }, now) {
   const at = hour === 'auto' ? local.hour : hour
   const weekend = type === 'auto' ? local.weekend : type === 'weekend'
   const today = hour === 'auto' && type === 'auto'
+  const height = sunHeight(pin, now + (at - local.hour) * hourMs)
   return {
     ...activity(at, weekend),
     weekend,
     clock: (today ? local.weekday + ' ' : '') + clockText(at),
-    light: daylight(pin, now + (at - local.hour) * hourMs),
+    light: lightLabel(height),
+    sunHeight: height,
   }
 }

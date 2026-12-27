@@ -37,8 +37,14 @@ test('light follows the height of the sun at the picked hour', () => {
   assert.ok(Math.abs(sunHeight(hanoi, noon) - 45.5) < 1)
   assert.ok(Math.abs(sunHeight({ lat: 0, lon: 0 }, Date.UTC(2026, 2, 20, 12)) - 88) < 1)
   const context = { zone: 'Asia/Ho_Chi_Minh', pin: hanoi, codes: ['VN'] }
-  const light = (hour) => resolveDay({ hour, type: 'auto' }, context, noon).light
-  assert.deepEqual([2, 6.5, 8, 17.25, 20].map(light), ['night', 'dusk', 'day', 'dusk', 'night'])
+  const at = (hour) => resolveDay({ hour, type: 'auto' }, context, noon)
+  assert.deepEqual(
+    [2, 6.5, 8, 17.25, 20].map((hour) => at(hour).light),
+    ['night', 'dusk', 'day', 'dusk', 'night'],
+  )
+  assert.equal(at(6.5).sunHeight, sunHeight(hanoi, noon - 5.5 * 3_600_000))
+  assert.ok(at(8).sunHeight < at('auto').sunHeight)
+  assert.ok(at(17.25).sunHeight > at(17.5).sunHeight)
   // The sun stays up all night in the far north in June.
   assert.equal(daylight({ lat: 78, lon: 15 }, Date.UTC(2026, 5, 21, 23)), 'day')
 })

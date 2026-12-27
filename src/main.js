@@ -772,6 +772,7 @@ function frame(timestamp) {
   requestAnimationFrame(frame)
   const running = simulation && !paused
   if (!due(timestamp, running ? Number(settings.fps) : 0)) return
+  view.fadeLook(timestamp)
   let elapsed = Math.min(0.25, (timestamp - last) / 1000)
   last = timestamp
   if (running) {
@@ -1079,7 +1080,11 @@ function syncWeather() {
 
 function displayWeather() {
   // Keep the chosen modes in storage and share links, even as conditions change.
-  view.setLook(look, { ...current, time: now.light, hour: now.hour }, settings)
+  view.setLook(
+    look,
+    { ...current, time: now.light, hour: now.hour, sunHeight: now.sunHeight },
+    settings,
+  )
   $('weather-info').hidden = !usesLiveData()
   const status = $('weather-status')
   status.hidden = !weatherPin

@@ -223,7 +223,7 @@ A road or footpath that meets a track on the ground is a level crossing. The bar
 
 ### Atmosphere and themes
 
-**Time of day** follows the picked hour, with day, dusk or night from the height of the sun at the pin. **Weather** defaults to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
+**Time of day** follows the picked hour. Light gradually warms at sunrise and sunset, brightens as the sun climbs above the pin and fades into night. Changes in the hour or weather fade in over a fraction of a second. **Weather** defaults to **Live**. In **Settings → Atmosphere**, you can override either independently. For example, choose **Dusk** and leave **Weather** on **Live** to see the pin’s current weather at sunset. Shared links preserve the mode, so a live view updates when someone opens it.
 
 Tall streetlights along roads, bridges and ramps switch on at 6 PM and off at 6 AM. On bridges the poles stand on the deck edge and the light follows the slope of the road. They follow the hour picker, even when you override the sky or weather. **Now** uses the local time at the pin.
 
