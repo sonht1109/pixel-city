@@ -1,6 +1,4 @@
-import { rng } from './map.js'
 import { cellAt } from './occupancy.js'
-import { skinTone } from './regions.js'
 import { BUS } from './vehicles.js'
 
 // The OSM platform can be on the pavement, or inside the width we inferred
@@ -106,8 +104,24 @@ export function busNetwork(sim, nodes, edges) {
   return stops
 }
 
-function passenger(bus, offset) {
-  return { style: bus.style + offset, mix: bus.mix, skin: bus.skin, y: 0, speed: 1.6, walked: 0 }
+// Look ahead far enough for a short walk. Skip empty stops before braking,
+// including any other stops immediately after one we just skipped.
+export function nextBusStop(sim, bus) {
+  while (bus.stops.length) {
+    const stop = bus.stops[0]
+    const { platform } = stop
+    const remaining = stop.d - bus.d
+    if (stop.group || remaining > 220) return stop
+    if (!stop.rider && !platform.active) {
+      const seconds = remaining / bus.max
+      const rider = platform.waiting ?? sim.walkers?.toBus(platform, seconds)
+      if (rider && Math.hypot(rider.x - platform.x, rider.z - platform.z) <= rider.speed * seconds)
+        stop.rider = rider
+    }
+    if (stop.rider && stop.rider === platform.waiting && (remaining > 0 || stop.rider.wait))
+      return stop
+    bus.stops.shift()
+  }
 }
 
 function move(person, p, along, across, fraction, boarding) {
@@ -125,7 +139,8 @@ function move(person, p, along, across, fraction, boarding) {
 
 // Hold the whole strip between both doors and the pavement. A blocked
 // platform can be skipped without creating a permanent traffic reservation.
-export function board(space, bus, stop, dt) {
+export function board(sim, bus, stop, dt) {
+  const { space } = sim
   const { platform, across } = stop
   const p = bus.track.points[stop.point]
   bus.speed = 0
@@ -137,15 +152,19 @@ export function board(space, bus, stop, dt) {
     const rect = { x, z, c, s, y: 0, h: 3.25, w: Math.abs(across) / 2 + 0.4, cell: cellAt(x, z) }
     if (space.holder(rect, bus)) {
       bus.wait += dt
-      if (bus.wait >= 3) bus.stops.shift()
+      if (bus.wait >= 3) {
+        bus.stops.shift()
+        if (sim.ride?.passenger !== platform.waiting) platform.waiting = null
+      }
       return
     }
     bus.wait = 0
     stop.group = { walker: true, version: 0, claims: [] }
     space.claim(stop.group, rect, Infinity)
     stop.elapsed = 0
-    stop.out = passenger(bus, 101)
-    stop.in = platform.waiting ?? passenger(bus, 102)
+    stop.out = { style: bus.style + 101, mix: bus.mix, skin: bus.skin, y: 0, speed: 1.6, walked: 0 }
+    stop.in = platform.waiting
+    sim.walkers.remove(stop.in.party)
     platform.waiting = null
     platform.active = stop
   }
@@ -155,6 +174,9 @@ export function board(space, bus, stop, dt) {
   const progress = Math.min(1, Math.max(0, (t - 0.65) / walk))
   move(stop.out, p, -1.22, across, progress, false)
   move(stop.in, p, 4.08, across, 1 - progress, true)
+  // Different routes can pull up slightly offset from the same shelter.
+  stop.in.x += (platform.x - stop.x) * (1 - progress)
+  stop.in.z += (platform.z - stop.z) * (1 - progress)
   if (progress === 1) {
     stop.in.hidden = true
     const away = (t - walk - 0.65) * 1.4
@@ -176,7 +198,8 @@ export function board(space, bus, stop, dt) {
 // Retry a busy entry or a skipped pickup on a later tick.
 export function requestBus(sim) {
   const ride = sim.ride
-  if (!ride || ride.bus || ride.platform.active || sim.time < ride.retry) return
+  if (!ride || ride.bus || !ride.passenger.wait || ride.platform.active || sim.time < ride.retry)
+    return
   ride.retry = sim.time + 2
   let bus,
     call,
@@ -202,35 +225,19 @@ export function requestBus(sim) {
     }
   }
   if (!bus || bus.stops.some((s) => s.platform === ride.platform)) return
-  bus.stops.push({ ...call })
+  bus.stops.push({ ...call, rider: ride.passenger })
   bus.stops.sort((a, b) => a.d - b.d)
-}
-
-export function queuePassenger(sim, platform) {
-  if (platform.waiting || platform.active) return
-  const looks = rng(platform.id + Math.floor(sim.time))
-  platform.waiting = {
-    x: platform.x,
-    z: platform.z,
-    y: 0,
-    angle: platform.angle - (sim.side * Math.PI) / 2,
-    speed: 1.4,
-    walked: 0,
-    wait: true,
-    style: Math.floor(looks() * 2 ** 32),
-    mix: sim.mix,
-    skin: skinTone(sim.skinWeights, looks()),
-  }
 }
 
 export function waitAt(sim, platform) {
   if (!sim.busOpen || !platform?.route) return
-  queuePassenger(sim, platform)
+  const passenger = platform.waiting ?? platform.active?.in ?? sim.walkers?.toBus(platform)
+  if (!passenger) return
   sim.ride = {
     platform,
     side: sim.side,
     retry: sim.time,
-    passenger: platform.waiting ?? platform.active.in,
+    passenger,
   }
   if (platform.active?.in.hidden)
     sim.ride.bus = sim.cars.find((v) => v.stops?.[0] === platform.active)

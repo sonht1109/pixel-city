@@ -634,10 +634,16 @@ stopToggle.onclick = () => {
 }
 
 const busButtons = new Map()
-let nearestStop, markersClosed
+let servedStops, markersClosed
 $('bus').onclick = () => {
-  if (simulation.ride) view.stopFollowing()
-  else joinBus(nearestStop)
+  if (simulation.ride) return view.stopFollowing()
+  const distance = (stop) => Math.hypot(stop.x - view.focus.x, stop.z - view.focus.z)
+  servedStops.sort((a, b) => distance(a) - distance(b))
+  for (const stop of servedStops) {
+    const ride = waitAt(simulation, stop)
+    if (ride) return view.follow(ride)
+  }
+  notice('No walkers near a reachable bus stop', false, 4000)
 }
 
 function setupBusStops() {
@@ -647,7 +653,7 @@ function setupBusStops() {
   )
   view.update()
   busButtons.clear()
-  nearestStop = null
+  servedStops = simulation.busStops.filter((stop) => stop.route)
   markersClosed = undefined
   for (const stop of simulation.busStops) {
     const button = document.createElement('button')
@@ -670,6 +676,7 @@ function joinBus(stop) {
   }
   const ride = waitAt(simulation, stop)
   if (ride) view.follow(ride)
+  else notice((stop.name || 'Bus stop') + ' · No nearby walker can reach this stop', false, 4000)
 }
 
 function syncBus() {
@@ -678,7 +685,7 @@ function syncBus() {
   const available = !view.following
   if (view.dirty) $('marker').style.visibility = ride ? 'hidden' : ''
   stopToggle.hidden = !available || !busButtons.size
-  button.hidden = !ride && !(available && busOpen && busButtons.size)
+  button.hidden = !ride && !(available && busOpen && servedStops.length)
   const markers = $('bus-stops')
   markers.hidden = !showStops || !available
   if (!busButtons.size) return
@@ -697,16 +704,9 @@ function syncBus() {
       marker.setAttribute('aria-label', marker.title)
     }
   }
-  if (available && view.dirty) {
+  if (available && showStops && view.dirty) {
     const pinAt = view.project({ x: region.x, y: view.pinY, z: region.z }, 1)
-    let distance = Infinity
     for (const [stop, marker] of busButtons) {
-      const d = Math.hypot(stop.x - view.focus.x, stop.z - view.focus.z)
-      if (stop.route && d < distance) {
-        distance = d
-        nearestStop = stop
-      }
-      if (!showStops) continue
       const { x, y, visible } = view.project(stop, 5)
       marker.hidden = !visible
       if (!visible) continue
@@ -725,14 +725,12 @@ function syncBus() {
       marker.style.transform = `translate(${center - 14}px, ${y - 28}px)`
     }
   }
-  if (!ride && !nearestStop) button.hidden = true
   if (button.hidden) return
-  const name = (ride?.platform ?? nearestStop)?.name || 'bus stop'
   const label = !ride
-    ? 'Wait for bus · ' + name
+    ? 'Wait for bus'
     : ride.bus
       ? 'Riding bus · Stop following'
-      : 'Cancel wait · ' + name
+      : 'Cancel wait · ' + (ride.platform.name || 'bus stop')
   if (button.getAttribute('aria-label') !== label) {
     button.setAttribute('aria-label', label)
     button.setAttribute('aria-pressed', String(!!ride))
@@ -755,7 +753,7 @@ function syncActivities() {
   if (view.following) {
     const { run } = view.following
     if (run === simulation.ride)
-      view.trackVehicle(run.bus ? simulation.position(run.bus) : run.platform)
+      view.trackVehicle(run.bus ? simulation.position(run.bus) : run.passenger)
     else if (run !== collection && run !== race && run !== taxi) view.stopFollowing()
     else {
       const target = run === taxi ? taxi : (run.truck ?? run.focus)

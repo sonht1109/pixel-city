@@ -924,7 +924,7 @@ export class View {
     }
     for (const w of walkers?.people ?? []) {
       if (!beginModel(walkers.position(w), 4)) continue
-      pedestrian(parts, w, this.look.clothing)
+      pedestrian(parts, w, w.platform && w.wait ? this.shelteredClothing : this.look.clothing)
       if (w.dog) {
         // The leash spans two headings when the owner has rounded a corner.
         const handX = x - 0.1 * cos + 0.36 * sin
@@ -951,7 +951,7 @@ export class View {
     for (const stop of sim.busStops) {
       if (!beginModel(stop, 10)) continue
       busShelter(parts, sim.side, this.look.streetlights || this.look.glow > 0)
-      for (const person of [stop.waiting, stop.active?.in, stop.active?.out])
+      for (const person of [stop.active?.in, stop.active?.out])
         if (person && !person.hidden && beginModel(person, 4))
           pedestrian(parts, person, this.shelteredClothing)
     }

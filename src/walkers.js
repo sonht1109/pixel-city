@@ -76,6 +76,17 @@ export class Ground {
     const bits = this.cells[j * columns + i]
     return bits & CLOSED ? 2 : Number(!!(bits & mask))
   }
+
+  // Sample more often than the grid spacing, including the walker's
+  // actual position after stepping aside to pass someone.
+  clearWalk(a, b, distance) {
+    const steps = Math.max(1, Math.ceil(distance / (cell / 2)))
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps
+      if (this.at(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false
+    }
+    return true
+  }
 }
 
 // Station stairs and decks are connected separately, above the ground grid.
@@ -97,8 +108,18 @@ function besideMainRoad(path, mains) {
   })
 }
 
-// Footpaths follow the map. Pavements run beside quiet streets and meet at corners.
-function pathways(roads) {
+// Include main-road pavements only around served stops, so people can
+// approach the shelter from adjoining streets and nearby entrances.
+function nearStop({ a, b, length }, stops) {
+  return stops.some((p) => {
+    const dx = b.x - a.x,
+      dz = b.z - a.z
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / length ** 2))
+    return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz) < 80
+  })
+}
+
+function pathways(roads, stops) {
   const lines = []
   const line = (a, b) => lines.push([a, b])
   const at = (p) => ({ key: String(p.id), x: p.x, z: p.z })
@@ -164,7 +185,7 @@ function pathways(roads) {
     })
   }
   for (const [r, ends] of corners) {
-    if (!r.walk) continue
+    if (!r.walk && !(r.busSidewalk && nearStop(r, stops))) continue
     const [a, b] = [ends[r.a.id], ends[r.b.id]]
     line(a[0], b[1])
     line(a[1], b[0])
@@ -355,9 +376,9 @@ function connectStations(roads, paved, doors, ground) {
   }
 }
 
-function network(roads, edges, buildings, ground, metro) {
+function network(roads, edges, buildings, ground, metro, stops) {
   const signals = edges.filter((e) => e.signal)
-  const paved = pavement(pathways(roads), ground)
+  const paved = pavement(pathways(roads, stops), ground)
   const doors = attachDoors(paved, buildings, ground)
   const access = roads.filter((r) => r.stationAccess)
   if (access.length) connectStations(access, paved, doors, ground)
@@ -532,7 +553,8 @@ export class Walkers {
           }
         }
     for (const box of metro?.footprints() ?? []) ground.sweep(box, RAIL)
-    Object.assign(this, network(roads, edges, buildings, ground, metro))
+    const stops = sim.busStops?.filter((stop) => stop.route) ?? []
+    Object.assign(this, network(roads, edges, buildings, ground, metro, stops))
     sim.taxiStops = this.doors.length
       ? taxiStops(
           this.doors.filter((door) => !door.node.y),
@@ -553,6 +575,7 @@ export class Walkers {
     this.ways = new Map()
     this.paved = this.links.reduce((sum, l) => sum + (!l.rects && l.length > 1 ? l.length : 0), 0)
     this.reset()
+    sim.walkers = this
   }
 
   // Start at doors even during the initial warm-up. Traffic resets first,
@@ -750,6 +773,59 @@ export class Walkers {
     this.requests.delete(gate)
   }
 
+  // Pick a solo walker with a short, clear walk to the shelter. Never
+  // start an unreserved crossing or take someone out of a group.
+  toBus(platform, seconds = Infinity) {
+    if (!this.density || this.ground.at(platform.x, platform.z)) return
+    let nearest = 24,
+      selected
+    for (const w of this.people) {
+      const { party } = w
+      if (
+        w.platform ||
+        w.dog ||
+        party.members.length > 1 ||
+        party.claims.length ||
+        party.link.rects ||
+        party.link.stairs
+      )
+        continue
+      const p = this.position(w)
+      const distance = Math.hypot(platform.x - p.x, platform.z - p.z)
+      if (p.y || distance >= nearest || distance > w.speed * seconds) continue
+      if (!this.ground.clearWalk(p, platform, distance)) continue
+      nearest = distance
+      selected = w
+    }
+    if (!selected) return
+    Object.assign(selected, this.position(selected), { platform, wait: false })
+    platform.waiting = selected
+    return selected
+  }
+
+  // Keep the original trip paused. If the pickup is cancelled, retrace
+  // the same clear path and resume the walk where it left off.
+  walkToBus(w, dt) {
+    const approaching = w.platform.waiting === w
+    const target = approaching ? w.platform : this.locate(w)
+    const dx = target.x - w.x,
+      dz = target.z - w.z
+    const distance = Math.hypot(dx, dz)
+    const step = Math.min(distance, dt * w.speed)
+    w.party.walked += step
+    w.walked = w.party.walked
+    w.wait = step === distance
+    if (!w.wait) {
+      w.x += (dx * step) / distance
+      w.z += (dz * step) / distance
+      w.angle = Math.atan2(dz, dx)
+    } else if (approaching) {
+      w.x = target.x
+      w.z = target.z
+      w.angle = target.angle - (this.sim.side * Math.PI) / 2
+    } else w.platform = null
+  }
+
   step(dt) {
     if (!this.density) return
     for (const [gate, { until }] of this.requests)
@@ -770,6 +846,7 @@ export class Walkers {
     const exits = new Set()
     for (const party of this.parties) {
       party.yieldTo = null
+      if (party.members[0].platform) continue
       party.step = dt * party.speed * (party.link.stairs ? 0.65 : 1)
       // Stagger departures when several trips start behind the same door.
       if (!party.link.from && party.d < party.tail + gap) {
@@ -812,6 +889,7 @@ export class Walkers {
   }
 
   move(party, dt) {
+    if (party.members[0].platform) return this.walkToBus(party.members[0], dt)
     const tail = party.tail
     const pace = party.step
     let closing = false
@@ -917,6 +995,7 @@ export class Walkers {
   }
 
   position(w) {
+    if (w.platform) return w
     const { x, y, z, dx, dz } = this.locate(w)
     return { x, y, z, angle: Math.atan2(dz, dx) }
   }

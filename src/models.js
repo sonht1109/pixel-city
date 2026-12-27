@@ -20,15 +20,15 @@ export function busShelter({ box, pane, lamp, pool }, side, dark) {
   const center = -1.25
   box(center, -0.045, 6.4, 0.16, 2.6, 0xb6c8d2, side * 0.12)
   box(center, 0.045, 6.38, 0.025, 0.17, yellow, -side * 1.03)
-  // Framed glass back and two short windbreaks.
+  // Keep the middle of the pavement open through both ends.
   for (const end of sides) {
     const x = center + end * 2.98
     for (const z of [-0.83, 1.25]) {
       box(x, 1.49, 0.14, 2.98, 0.14, trim, side * z)
       box(x, 0.22, 0.22, 0.42, 0.22, blue, side * z)
     }
-    pane(x, 1.55, 0.07, 2.69, 2, 0x60c8e8, side * 0.21)
-    box(x, 1.08, 0.1, 0.09, 2, blue, side * 0.21)
+    pane(x, 1.55, 0.07, 2.69, 0.56, 0x60c8e8, side * 0.94)
+    box(x, 1.08, 0.1, 0.09, 0.56, blue, side * 0.94)
     pane(center + end * 1.49, 1.54, 2.9, 2.7, 0.07, 0x77c7df, side * 1.25)
   }
   box(center, 1.45, 0.1, 2.9, 0.14, trim, side * 1.25)

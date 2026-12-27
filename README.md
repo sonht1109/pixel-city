@@ -121,7 +121,7 @@ Open **Map settings → Performance**. New browsers start on **Balanced**. Exist
 
 **Performance** also simplifies regular vehicles and switches off pets, speech bubbles, weather effects and lighting effects. Balanced and Quality enable these features. You can set a 15 FPS limit separately. Lower frame limits keep traffic moving at its usual speed.
 
-- Low and Medium traffic use 50% and 75% of the usual arrival rate and road capacity. Low pedestrian density targets half the usual crowd. Switching pedestrians off keeps bus and taxi passengers.
+- Low and Medium traffic use 50% and 75% of the usual arrival rate and road capacity. Low pedestrian density targets half the usual crowd. With pedestrians off, buses pass every stop. Taxi passengers still appear at buildings.
 - Changing density, pets or trains restarts traffic and ends active rides. Trains are a separate preference that presets leave alone.
 - Weather effects control rain, snow, fog and wet surfaces. Weather still affects the sky, clothing and races. Lighting effects control halos and pools of light on the ground. Lamps and traffic signals remain visible.
 
@@ -159,7 +159,7 @@ The worker builds a 500 m neighborhood with extra scenery and routing space in a
 
 The [daily schedule](src/day.js) sets the traffic for each hour of a workday or a weekend. A workday is busiest from 8 to 10 AM and from 4 to 6 PM. These levels are illustrative and use no live traffic data.
 
-People walk from [door to door](src/doors.js). Each trip starts inside a building and ends once everyone in the group is inside the destination. People out for a stroll return to the building they left. Areas without reachable entrances have no walkers. Doorways are estimated on walls facing a reachable pavement.
+People walk from [door to door](src/doors.js). Each trip starts inside a building. Walkers finish their trip by going inside their destination or boarding a bus. People out for a stroll return to the building they left. Areas without reachable entrances have no walkers. Doorways are estimated on walls facing a reachable pavement.
 
 At elevated stations, walkers can climb [mapped stairs](src/station-access.js), cross a level footbridge and enter the station, or make the reverse trip. The map needs a connected station outline, raised footway, straight stairs and a reachable path at street level. The stairs shift to clear traffic where needed. Trips end at the station door. Train boarding is not simulated.
 
@@ -185,9 +185,9 @@ The hour starts at the local time of the selected place. The app looks up the ti
 
 Try [34 Văn Cao in Hanoi](https://pixel-city.sonht.top/?lat=21.0390429&lon=105.8153893&hour=9&zoom=4) or the Hoàn Kiếm Lake sample. Passengers stand under a glass roof with an open entrance facing the street. The shelter stays visible even when map icons are hidden.
 
-Hover over a button in the bottom toolbar or focus it with the keyboard to read its label. The **signpost** button shows or hides all mapped bus stops. The icons start off and the browser remembers your choice. Select a blue icon to wait at a specific stop. The **bus** button requests a pickup at the nearest served stop even with the icons off. The camera follows your passenger onto the bus and stays with the ride until it leaves the neighborhood. Choose **Cancel wait** or **Stop following** to restore your view, or pan to take control.
+Hover over a button in the bottom toolbar or focus it with the keyboard to read its label. The **signpost** button shows or hides all mapped bus stops. The icons start off and the browser remembers your choice. Select a blue icon to follow a walker to that stop. If nobody nearby can reach it, the icon explains why the pickup was skipped. The **bus** button finds the nearest served stop with an available passenger, even with the icons off. The camera follows the walker to the shelter, onto the bus and along the route until the bus leaves the neighborhood. Choose **Cancel wait** or **Stop following** to restore your view, or pan to take control.
 
-[Buses](src/buses.js) run from **5 AM until 10 PM** in the pin’s local time. They occasionally stop for passengers to board at the front and get off at the rear. Waiting requests a pickup from an approaching bus or sends one from upstream. A blocked curb can delay pickup until the next bus. Outside service hours, the wait control disappears. Select a gray icon to see service hours or find out whether the stop has a simulated route.
+[Buses](src/buses.js) run from **5 AM until 10 PM** in the pin’s local time. An approaching bus looks for a solo walker within 24 metres who can reach the shelter in time without crossing traffic, tracks or buildings. Groups and people walking dogs stay together. If nobody qualifies, the bus passes the stop. Passengers board at the front and get off at the rear. For a requested ride, the walker reaches the shelter before flagging down a bus or calling one from upstream. A blocked curb can delay pickup until the next bus. Outside service hours, the wait control disappears. Select a gray icon to see service hours or find out whether the stop has a simulated route.
 
 Stops come from OpenStreetMap nodes tagged `highway=bus_stop` or both `public_transport=platform` and `bus=yes`. Blue buttons appear only where a simulated major-road route has a safe place to stop beside the curb. The simulation aligns platforms with the rendered street and uses its own routes and service hours. For older Hanoi and Bangkok packs and the hosted export format that omitted stops, the browser loads a compressed OpenStreetMap stop file for the country. Current map exports supply stops directly. To regenerate the fallback files, run `python scripts/bus_stops.py vn /path/to/vietnam-261224.osm.pbf` and `python scripts/bus_stops.py th /path/to/thailand-261224.osm.pbf`.
 

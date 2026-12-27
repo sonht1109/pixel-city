@@ -18,7 +18,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24-bus'
-export const generator = 33
+export const generator = 34
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -417,8 +417,7 @@ export function roadInfo(tags) {
     base && tags.area !== 'yes'
       ? Number(allowed(tags.motorcar ?? access)) + 2 * Number(allowed(tags.motorcycle ?? access))
       : 0
-  // Walkers use footpaths and quiet streets, not the edge of a main road.
-  const walk = tags.area !== 'yes' && allowed(tags.foot ?? tags.access) && walkable.includes(type)
+  const foot = tags.area !== 'yes' && allowed(tags.foot ?? tags.access)
   const highway = /^(motorway|trunk)/.test(type)
   const lanes = Math.min(6, Math.max(1, parseInt(tags.lanes) || (one || base < 5 ? 1 : 2)))
   const width = base
@@ -440,7 +439,8 @@ export function roadInfo(tags) {
     one,
     reverse,
     modes,
-    walk,
+    walk: foot && walkable.includes(type),
+    busSidewalk: foot && base >= 8 && !highway && tags.sidewalk !== 'no',
     highway,
     width: base ? Math.max(width, one ? 3.2 : 5.8) : width,
     lanes,

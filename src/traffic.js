@@ -6,7 +6,7 @@ import { makeTrack, interpolate, laneChange, lanePlan } from './trajectory.js'
 import { Occupancy, swept } from './occupancy.js'
 import { moveRider, startRace } from './race.js'
 import { exchange, hail, taxiTrip } from './taxis.js'
-import { board, busNetwork, queuePassenger, requestBus } from './buses.js'
+import { board, busNetwork, nextBusStop, requestBus } from './buses.js'
 import { collect, collectionRun } from './collection.js'
 import { mixFor, pickBrand, skinTone, skinWeightsFor, weighted } from './regions.js'
 import { BIKE, BUS, CAR, CYCLO, TUKTUK, kinds, roomyModels, slowModels } from './vehicles.js'
@@ -495,17 +495,14 @@ export class Traffic {
 
   advance(v, dt) {
     const { points, starts } = v.track
-    const stop = v.stops?.[0]
+    const stop = v.stops?.[0]?.platform ? nextBusStop(this, v) : v.stops?.[0]
     if (stop?.pickup && !stop.person && stop.d - v.d <= 36) hail(v, stop, dt)
-    if (stop?.platform && stop.d - v.d < 55) {
-      queuePassenger(this, stop.platform)
-      if (v.d === stop.d) {
-        board(this.space, v, stop, dt)
+    if (stop && v.d === stop.d) {
+      if (stop.platform) {
+        board(this, v, stop, dt)
         if (stop.in?.hidden && this.ride?.passenger === stop.in) this.ride.bus = v
         return
       }
-    }
-    if (stop && v.d === stop.d) {
       const serve = stop.bin ? collect : exchange
       return serve(this.space, v, stop, dt)
     }

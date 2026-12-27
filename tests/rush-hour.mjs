@@ -169,7 +169,13 @@ for (const pin of selected) {
   }
   const remove = walkers.remove.bind(walkers)
   walkers.remove = (party) => {
-    checkDoor(party, party.goal)
+    const [person] = party.members
+    if (person.platform) {
+      assert.equal(person.platform.waiting, person)
+      assert.ok(person.wait)
+      assert.equal(person.x, person.platform.x)
+      assert.equal(person.z, person.platform.z)
+    } else checkDoor(party, party.goal)
     remove(party)
   }
   let started = 0,
