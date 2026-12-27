@@ -17,8 +17,9 @@ function street({
   rail,
   one = false,
   buildings = [],
+  blockLength = 120,
 } = {}) {
-  const points = [-120, 0, 120].map((x, id) => ({
+  const points = [-blockLength, 0, blockLength].map((x, id) => ({
     x,
     z: 0,
     id,
@@ -27,7 +28,7 @@ function street({
   const roads = [0, 1].map((i) => ({
     a: points[i],
     b: points[i + 1],
-    length: 120,
+    length: blockLength,
     base: 6,
     width: 7,
     modes,
@@ -46,9 +47,9 @@ function street({
 test('both taxi fleets greet at the curb, carry one passenger and say goodbye at a different door', () => {
   for (const left of [false, true])
     for (const modes of [1, 2]) {
-      const { sim, route, roads, edges } = street({ left, modes })
+      const { sim, route, roads, edges } = street({ left, modes, blockLength: 320 })
       sim.mix = { ...sim.mix, cars: { taxi: 1 }, frames: { biketaxi: 1 } }
-      const buildings = [-60, 60].map((x) => ({
+      const buildings = [-260, 260].map((x) => ({
         uses: ['home'],
         size: 1,
         h: 24,
@@ -62,6 +63,7 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
       const { doors } = new Walkers({ sim, roads, edges, buildings })
       assert.equal(doors.length, 2)
       const taxi = sim.spawn(route)
+      assert.ok(taxi.stops[1].d - taxi.stops[0].d >= 500)
       assert.deepEqual(
         taxi.stops?.map((s) => doors.indexOf(s.door)),
         [0, 1],
@@ -70,7 +72,7 @@ test('both taxi fleets greet at the curb, carry one passenger and say goodbye at
       let aboard = false
       let waving
       const visited = new Set()
-      for (let i = 0; i < 1500 && sim.cars.length; i++) {
+      for (let i = 0; i < 2000 && sim.cars.length; i++) {
         sim.step(0.05, 0)
         assert.equal(taxiToFollow(sim.cars, taxi), taxi.stops.length ? taxi : null)
         if (taxi.pillion) {
@@ -114,7 +116,7 @@ test('follow a pickup through drop-off without switching rides or following a st
     d: 0,
     stops: [
       { door: {}, d: 80, pickup: true },
-      { door: {}, d: 140 },
+      { door: {}, d: 580 },
     ],
   })
   const first = booking()
@@ -133,10 +135,19 @@ test('follow a pickup through drop-off without switching rides or following a st
   assert.ok(!taxiToFollow(cars))
 })
 
+test('taxi fares require at least 500 metres of driving after pickup', () => {
+  const stops = [80, 579.9, 580].map((d) => ({ d, door: {}, weight: 1 }))
+  assert.equal(taxiTrip(stops.slice(0, 2), 0, rng(1)), undefined)
+  assert.deepEqual(
+    taxiTrip(stops, 0, rng(1)).map((stop) => stop.d),
+    [80, 580],
+  )
+})
+
 test('a tall entrance gets more rides and a taxi needs two reachable stops ahead', () => {
-  const stops = [20, 60, 100].map((d, i) => ({ d, door: {}, weight: i === 1 ? 5 : 1 }))
+  const stops = [20, 520, 1020].map((d, i) => ({ d, door: {}, weight: i === 1 ? 5 : 1 }))
   assert.equal(
-    taxiTrip(stops, 55, () => 0),
+    taxiTrip(stops, 515, () => 0),
     undefined,
   )
   const random = rng(125)
@@ -328,8 +339,8 @@ test('a race stays on its side when the oncoming lane is occupied', () => {
 })
 
 test('a blocked pickup cancels the trip without leaving a passenger or a parked taxi', () => {
-  const { sim, route, roads, edges } = street({ modes: 1 })
-  const buildings = [-60, 60].map((x) => ({
+  const { sim, route, roads, edges } = street({ modes: 1, blockLength: 320 })
+  const buildings = [-260, 260].map((x) => ({
     uses: ['home'],
     size: 1,
     h: 10,
@@ -349,7 +360,7 @@ test('a blocked pickup cancels the trip without leaving a passenger or a parked 
     { x, z, y: 0, h: 0.35, w: 0.35, c: 1, s: 0, cell: cellAt(x, z) },
     Infinity,
   )
-  for (let i = 0; i < 800 && sim.cars.length; i++) {
+  for (let i = 0; i < 1600 && sim.cars.length; i++) {
     sim.step(0.05, 0)
     assert.ok(!taxi.pillion && !taxi.stops[0]?.person)
   }

@@ -69,7 +69,7 @@ export function taxiTrip(stops, from, random) {
     if (start.d < from + 8) continue
     for (let j = i + 1; j < stops.length; j++) {
       const end = stops[j]
-      if (end.d - start.d < 35 || start.door === end.door) continue
+      if (end.d - start.d < 500 || start.door === end.door) continue
       const weight = start.weight * end.weight
       total += weight
       if (random() * total < weight) trip = [{ ...start, pickup: true }, { ...end }]
