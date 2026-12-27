@@ -63,11 +63,16 @@ float cityLuma = sqrt(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(cityShade, cityLight, cityLuma), cityGrade);
 float cityFlat = smoothstep(0.7, 0.95, vCityUp);
 vec2 cityPixel = floor(vCityPosition.xz * 2.0) * 0.5;
-float cityPuddle = cityWet * cityFlat * step(vCityPosition.y, 0.6) * step(cityChroma, 0.16)
-  * step(0.63, cityNoise(cityPixel * 0.17) * 0.75 + cityNoise(cityPixel * 0.6) * 0.25);
-diffuseColor.rgb *= 1.0 - cityWet * (0.1 + 0.2 * cityFlat) - 0.18 * cityPuddle;
-float cityDrift = 0.8 + 0.2 * step(0.45, cityNoise(cityPixel * 0.3));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), citySnow * cityFlat * cityDrift);
+float cityPuddle = 0.0;
+if (cityWet > 0.0) {
+  cityPuddle = cityWet * cityFlat * step(vCityPosition.y, 0.6) * step(cityChroma, 0.16)
+    * step(0.63, cityNoise(cityPixel * 0.17) * 0.75 + cityNoise(cityPixel * 0.6) * 0.25);
+  diffuseColor.rgb *= 1.0 - cityWet * (0.1 + 0.2 * cityFlat) - 0.18 * cityPuddle;
+}
+if (citySnow > 0.0) {
+  float cityDrift = 0.8 + 0.2 * step(0.45, cityNoise(cityPixel * 0.3));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 1.0), citySnow * cityFlat * cityDrift);
+}
 `
 const fragmentRough = `
 roughnessFactor = mix(roughnessFactor, mix(0.34, 0.1, cityPuddle), cityWet * (0.35 + 0.65 * cityFlat));

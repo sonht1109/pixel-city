@@ -101,6 +101,29 @@ test('dogs accompany some casual morning strolls, never students or commuters', 
   }
 })
 
+test('pedestrian settings preserve taxi stops and apply to new trips after resets', () => {
+  const walkers = sidewalk(false, [building(0, 'home')], {
+    crowd: 1,
+    trips: { stroll: 1 },
+    hour: 7,
+  })
+  const full = walkers.target()
+  const stops = walkers.sim.taxiStops
+  assert.equal(typeof stops, 'function')
+  walkers.density = 0
+  walkers.reset()
+  walkers.step(1)
+  assert.equal(walkers.people.length, 0)
+  assert.equal(walkers.sim.taxiStops, stops)
+  walkers.density = 0.5
+  walkers.pets = false
+  walkers.reset()
+  assert.ok(walkers.people.length > 0)
+  assert.equal(walkers.people.length, Math.round(full / 2))
+  for (let i = 0; i < 40; i++) assert.ok(walkers.start())
+  assert.ok(walkers.people.every((person) => !person.dog))
+})
+
 test('a dog follows the route around a corner and returns indoors with its owner', () => {
   const walkers = sidewalk(false, [building(0, 'home')], {
     crowd: 0,

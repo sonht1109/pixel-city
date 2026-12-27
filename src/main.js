@@ -48,6 +48,14 @@ import {
   supported,
 } from './locations.js'
 import { checkedPreference, preference, remember } from './preferences.js'
+import {
+  frameLimiter,
+  loadPerformance,
+  pedestrianScale,
+  presetName,
+  presets,
+  trafficScale,
+} from './performance.js'
 import { pinHeight } from './geometry.js'
 import { Traffic, graph } from './traffic.js'
 import { waitAt } from './buses.js'
@@ -131,6 +139,7 @@ let hintToken = 0
 const stats = (window.pixelCityStats = {})
 const bubbles = new Bubbles($('bubbles'))
 const horns = new Horns()
+let settings = loadPerformance()
 function notice(message, retry = false, timeout = 0) {
   clearTimeout(timer)
   $('notice').hidden = !message
@@ -434,13 +443,15 @@ function startTraffic() {
   view.base.material.color.setHex(ground)
   // Trains are decoration. Without them, the level crossings stay open.
   try {
-    metro = new Metro({
-      roads,
-      stations: data.flatMap((t) => t.stations),
-      cx: region.cx,
-      cz: region.cz,
-      left: $('left').checked,
-    })
+    metro = $('trains').checked
+      ? new Metro({
+          roads,
+          stations: data.flatMap((t) => t.stations),
+          cx: region.cx,
+          cz: region.cz,
+          left: $('left').checked,
+        })
+      : null
   } catch (error) {
     metro = null
     console.warn('Trains are unavailable here.', error)
@@ -466,6 +477,7 @@ function startTraffic() {
     },
   )
   stats.busStops = simulation.busStops.length
+  simulation.density = trafficScale[settings.traffic]
   setupBusStops()
   view.signals = edges.filter((e) => e.signal).map((e) => signalPosition(e, simulation.side))
   // One barrier before a group of tracks is enough.
@@ -484,6 +496,8 @@ function startTraffic() {
       cx: region.cx,
       cz: region.cz,
       plan: now,
+      density: pedestrianScale[settings.pedestrians],
+      pets: settings.pets,
     })
   } catch (error) {
     walkers = null
@@ -755,11 +769,13 @@ function syncActivities() {
 }
 
 let last = 0
+const due = frameLimiter()
 function frame(timestamp) {
   requestAnimationFrame(frame)
+  const running = simulation && !paused
+  if (!due(timestamp, running ? Number(settings.fps) : 0)) return
   let elapsed = Math.min(0.25, (timestamp - last) / 1000)
   last = timestamp
-  const running = simulation && !paused
   if (running) {
     while (elapsed > 0) {
       const dt = Math.min(0.05, elapsed)
@@ -772,7 +788,7 @@ function frame(timestamp) {
     if (simulation) {
       syncActivities()
       view.traffic(simulation, walkers, metro)
-      bubbles.update(view, simulation, walkers)
+      if (settings['show-bubbles']) bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
     }
     view.draw()
@@ -985,10 +1001,6 @@ $('show-pin').onchange = () => {
   $('marker').hidden = !$('show-pin').checked || !tiles.size
   view.dirty = true
 }
-$('show-bubbles').onchange = () => {
-  remember('show-bubbles', $('show-bubbles').checked)
-  $('bubbles').hidden = !$('show-bubbles').checked
-}
 $('sounds').onchange = () => {
   remember('sounds', $('sounds').checked)
   horns.set($('sounds').checked)
@@ -997,14 +1009,52 @@ $('left').onchange = () => {
   if (activeCountryCode) remember('left-' + activeCountryCode, $('left').checked)
   if (simulation) startTraffic()
 }
-$('shadows').onchange = () => {
-  remember('shadows', $('shadows').checked)
-  view.render.shadowMap.enabled = $('shadows').checked
-  view.render.shadowMap.needsUpdate = view.dirty = true
+$('trains').onchange = () => {
+  remember('trains', $('trains').checked)
+  if (simulation) startTraffic()
 }
-$('quality').onchange = () => {
-  view.setQuality($('quality').value)
-  remember('quality', $('quality').value)
+
+function applyPerformance(next) {
+  const previous = settings
+  settings = next
+  $('preset').value = presetName(next)
+  for (const [key, value] of Object.entries(next)) {
+    if (typeof value === 'boolean') $(key).checked = value
+    else $(key).value = value
+    if (previous[key] !== value) remember(key, value)
+  }
+  $('pets').disabled = next.pedestrians === 'off'
+  $('bubbles').hidden = !next['show-bubbles']
+  if ($('bubbles').hidden) bubbles.clear()
+  if (view.quality !== next.quality) view.setQuality(next.quality)
+  if (view.render.shadowMap.enabled !== next.shadows) {
+    view.render.shadowMap.enabled = next.shadows
+    view.render.shadowMap.needsUpdate = true
+  }
+  view.detailedVehicles = next['detailed-vehicles']
+  if (
+    previous['weather-effects'] !== next['weather-effects'] ||
+    previous['lighting-effects'] !== next['lighting-effects']
+  )
+    displayWeather()
+  view.dirty = true
+  if (simulation && ['traffic', 'pedestrians', 'pets'].some((key) => previous[key] !== next[key])) {
+    simulation.density = trafficScale[next.traffic]
+    if (walkers) {
+      walkers.density = pedestrianScale[next.pedestrians]
+      walkers.pets = next.pets
+    }
+    restart()
+  }
+}
+$('preset').onchange = () => applyPerformance(presets[$('preset').value])
+for (const key of Object.keys(settings)) {
+  const control = $(key)
+  control.onchange = () =>
+    applyPerformance({
+      ...settings,
+      [key]: control.type === 'checkbox' ? control.checked : control.value,
+    })
 }
 let weatherPin, stopWeather, current, weatherFailed
 function usesLiveData() {
@@ -1031,7 +1081,7 @@ function syncWeather() {
 
 function displayWeather() {
   // Keep the chosen modes in storage and share links, even as conditions change.
-  view.setLook(look, { ...current, time: now.light, hour: now.hour })
+  view.setLook(look, { ...current, time: now.light, hour: now.hour }, settings)
   $('weather-info').hidden = !usesLiveData()
   const status = $('weather-status')
   status.hidden = !weatherPin
@@ -1216,10 +1266,9 @@ icons()
 renderRecent()
 try {
   view = new View($('city'))
-  for (const key of ['show-pin', 'show-bubbles', 'shadows', 'sounds'])
+  for (const key of ['show-pin', 'sounds', 'trains'])
     $(key).checked = checkedPreference(key, $(key).checked)
-  $('bubbles').hidden = !$('show-bubbles').checked
-  view.render.shadowMap.enabled = $('shadows').checked
+  applyPerformance(settings)
   // A saved audio preference still needs a gesture in the new tab.
   if ($('sounds').checked) {
     const enable = () => {
@@ -1230,9 +1279,6 @@ try {
     window.addEventListener('click', enable)
     window.addEventListener('keydown', enable)
   }
-  const saved = preference('quality')
-  if (saved === 'high' || saved === 'standard') $('quality').value = saved
-  view.setQuality($('quality').value)
 } catch (error) {
   notice('WebGL 2 is unavailable. Enable hardware acceleration and reload Pixel City.')
   throw error

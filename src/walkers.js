@@ -494,12 +494,16 @@ export class Walkers {
     seed = 721,
     regionCodes,
     plan = activity(9, false),
+    density = 1,
+    pets = true,
   }) {
     this.random = rng(seed)
     this.skinWeights = skinWeightsFor(regionCodes)
     this.mix = mixFor(regionCodes)
     this.sim = sim
     this.plan = plan
+    this.density = density
+    this.pets = pets
     const ground = new Ground(cx, cz)
     this.ground = ground
     for (const b of buildings) {
@@ -566,7 +570,7 @@ export class Walkers {
   target() {
     const { paved, doors, plan } = this
     const largest = Math.min(maxPeople, Math.round(paved / 60), doors.length * 8)
-    return Math.round(largest * plan.crowd)
+    return Math.round(largest * plan.crowd * this.density)
   }
 
   add(link, { d = 0, role, size = 1 } = {}) {
@@ -636,7 +640,7 @@ export class Walkers {
         // a dog use the owner's style, leaving the trip random stream alone.
         const [owner] = party.members
         const { hour } = this.plan
-        if (hour >= 6 && hour < 12 && owner.style % 3 === 0) {
+        if (this.pets && hour >= 6 && hour < 12 && owner.style % 3 === 0) {
           party.tail = 1.25
           party.spread = 1
           owner.dog = { party, drift: -0.2, style: owner.style }
@@ -747,6 +751,7 @@ export class Walkers {
   }
 
   step(dt) {
+    if (!this.density) return
     for (const [gate, { until }] of this.requests)
       if (this.sim.time >= until) this.releaseRequest(gate)
     this.due -= dt

@@ -372,6 +372,7 @@ function signGeometry(signs, layout) {
 export class View {
   constructor(canvas) {
     this.canvas = canvas
+    this.detailedVehicles = true
     this.quality = 'high'
     this.orbitMode = false
     this.signGroups = new Map()
@@ -574,8 +575,17 @@ export class View {
   }
 
   // Change lights and uniforms only. Loaded tiles keep their buffers.
-  setLook(look, current) {
+  setLook(
+    look,
+    current,
+    { 'weather-effects': weather = true, 'lighting-effects': lighting = true } = {},
+  ) {
     const a = (this.look = atmosphere(look, current))
+    // Weather still determines clothing, activities and the sky.
+    if (!weather) {
+      a.fog = a.fall = null
+      a.wet = a.snow = 0
+    }
     this.sky.color.setHex(a.sky.color)
     this.sky.groundColor.setHex(a.sky.ground)
     this.sky.intensity = a.sky.power
@@ -600,12 +610,12 @@ export class View {
     s.citySky.value.setHex(a.sky.color).multiplyScalar(a.sky.power)
     this.shelteredClothing = { ...a.clothing, rain: false }
     this.paint.roughness = 0.58 - 0.36 * a.wet
-    this.pools.visible = a.glow > 0
+    this.pools.visible = lighting && a.glow > 0
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
     this.streetLens.emissive.setHex(a.windows.color)
     this.streetLens.emissiveIntensity = a.streetlights ? 3 : 0
     this.streetGlow.color.setHex(a.windows.color)
-    this.streetGlow.visible = a.streetlights
+    this.streetGlow.visible = lighting && a.streetlights
     this.streetGlow.opacity = 0.72 + 0.12 * a.wet
     this.precipitation.set(a.fall)
     if (!this.region) return
@@ -624,10 +634,10 @@ export class View {
   }
 
   setQuality(level) {
-    this.quality = level === 'standard' ? 'standard' : 'high'
+    this.quality = level
     const high = this.quality === 'high'
     this.canvas.classList.toggle('pixelated', !high)
-    const size = high ? 4096 : 2048
+    const size = high ? 4096 : level === 'low' ? 1024 : 2048
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size)
       this.sun.shadow.map?.dispose()
@@ -674,7 +684,12 @@ export class View {
     const w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
     if (!w || !h) return
-    const dpr = this.quality === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1
+    const dpr =
+      this.quality === 'high'
+        ? Math.min(window.devicePixelRatio || 1, 2)
+        : this.quality === 'low'
+          ? 0.75
+          : 1
     this.render.setPixelRatio(dpr)
     const maxW = this.quality === 'high' ? 2400 : 1650
     const maxH = this.quality === 'high' ? 1600 : 1100
@@ -888,7 +903,8 @@ export class View {
       cabin: place(this.cabins),
       lamp: place(this.lamps),
       lens: place(this.lenses),
-      pool: place(this.pools),
+      pool: this.pools.visible ? place(this.pools) : () => {},
+      detailed: this.detailedVehicles,
       shadow: (w, d) => put(this.shadows, x, y + 0.06, z, w, 1, d, angle, 0xffffff),
     }
     for (const v of sim.cars) {
@@ -969,7 +985,7 @@ export class View {
 
   draw() {
     const { clientWidth: w, clientHeight: h } = this.canvas
-    if (this.region && w && h)
+    if (this.precipitation.fall && this.region && w && h)
       this.precipitation.update(this.camera, this.focus, w, h, this.scale, this.clock)
     this.render.render(this.scene, this.camera)
     this.dirty = false

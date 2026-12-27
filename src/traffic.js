@@ -113,7 +113,15 @@ export class Traffic {
     this.busRandom = rng(seed ^ 0x73b59a)
     this.reset()
     this.busHours(hour)
-    this.capacity = Math.min(350, Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20))
+    this.baseCapacity = Math.min(
+      350,
+      Math.max(60, new Set(this.paths.map((r) => r.path[0])).size * 20),
+    )
+    this.density = 1
+  }
+
+  get capacity() {
+    return this.baseCapacity * this.density
   }
 
   // Empty the streets, but keep the routes and the signal clock.
@@ -561,7 +569,7 @@ export class Traffic {
   fill(demand) {
     if (!this.paths.length || !(demand > 0)) return
     const trip = 160
-    const count = Math.min(arrivalRate(demand) * trip, this.capacity * 0.55)
+    const count = Math.min(arrivalRate(demand) * this.density * trip, this.capacity * 0.55)
     for (let tries = 0; tries < count * 5 && this.cars.length < count; tries++)
       this.spawn(this.paths[Math.floor(this.random() * this.paths.length)], this.random())
   }
@@ -597,7 +605,7 @@ export class Traffic {
     const pressure = (this.cars.length + 1.6 * this.queued) / this.capacity
     const flow = Math.min(1, Math.max(0, (1 - pressure) * 3))
     if (this.paths.length && demand > 0 && flow > 0) {
-      this.arrivals += dt * flow * arrivalRate(demand)
+      this.arrivals += dt * flow * arrivalRate(demand) * this.density
       while (this.arrivals >= 1) {
         this.spawn(this.paths[Math.floor(this.random() * this.paths.length)])
         this.arrivals--

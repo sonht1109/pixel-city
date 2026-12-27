@@ -97,7 +97,7 @@ Select **Search** next to the city name or tap the magnifying glass on mobile. E
 
 Returning to the homepage opens the last successfully loaded pin with its manually chosen hour, day type and pause state. Clearing recent searches also forgets that pin and its playback settings. A new location starts at its own local time.
 
-This browser remembers your pin visibility, speech bubbles, horn sounds, shadows, graphics quality, theme, time of day and weather. Driving-side overrides are saved separately for each country. Saved horn sounds start after a click or key press. Explicit settings in a shared link take priority for that visit and leave your saved choices intact.
+This browser remembers your performance settings, pin visibility, horn sounds, theme, time of day and weather. Driving-side overrides are saved separately for each country. Saved horn sounds start after a click or key press. Explicit settings in a shared link take priority for that visit and leave your saved choices intact.
 
 You can also paste decimal coordinates such as `21.0285, 105.8542` or a full Google Maps, Apple Maps, OpenStreetMap or Pixel City link containing coordinates. The browser reads these locally. Expand short links first.
 
@@ -108,6 +108,22 @@ The form shows whether the pin is covered locally. During a new search the previ
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
 - Press the clock beside Pause to show or hide the time controls. The slider picks the **hour of the day**. **Now** follows the local time of the place, and **Workday** and **Weekend** override its weekday. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
+
+### Performance settings
+
+Open **Map settings → Performance**. New browsers start on **Balanced**. Existing graphics, shadow and speech bubble choices carry over. Adjust individual controls to customize a preset. The menu shows **Custom** whenever the combination differs from all three presets. These choices stay on this browser when you share a view.
+
+| Preset | Graphics | Frame rate limit | Traffic | Pedestrians | Shadows |
+| --- | --- | --- | --- | --- | --- |
+| Performance | Low | 30 FPS | Low | Off | Off |
+| Balanced | Standard | 60 FPS | Medium | Low | Off |
+| Quality | High | Unlimited | Full | Full | On |
+
+**Performance** also simplifies regular vehicles and switches off pets, speech bubbles, weather effects and lighting effects. Balanced and Quality enable these features. You can set a 15 FPS limit separately. Lower frame limits keep traffic moving at its usual speed.
+
+- Low and Medium traffic use 50% and 75% of the usual arrival rate and road capacity. Low pedestrian density targets half the usual crowd. Switching pedestrians off keeps bus and taxi passengers.
+- Changing density, pets or trains restarts traffic and ends active rides. Trains are a separate preference that presets leave alone.
+- Weather effects control rain, snow, fog and wet surfaces. Weather still affects the sky, clothing and races. Lighting effects control halos and pools of light on the ground. Lamps and traffic signals remain visible.
 
 ### Build and map coverage
 

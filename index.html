@@ -131,16 +131,54 @@
       <section id="settings" class="card menu" hidden>
         <h2>Map settings</h2>
         <label>Show map pin<input type="checkbox" id="show-pin" checked /></label>
-        <label>Speech bubbles<input type="checkbox" id="show-bubbles" checked /></label>
         <label>Horn sounds<input type="checkbox" id="sounds" /></label>
-        <label>Shadows<input type="checkbox" id="shadows" checked /></label>
+        <label>Drive on the left<input type="checkbox" id="left" /></label>
+        <h3>Performance</h3>
         <label
-          >Graphics quality<select id="quality">
-            <option value="high" selected>High (HiDPI)</option>
-            <option value="standard">Standard (Pixel)</option>
+          >Preset<select id="preset">
+            <option value="performance">Performance</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="quality">Quality</option>
+            <option value="custom" disabled>Custom</option>
           </select></label
         >
-        <label>Drive on the left<input type="checkbox" id="left" /></label>
+        <label
+          >Graphics quality<select id="quality">
+            <option value="low">Low</option>
+            <option value="standard" selected>Standard</option>
+            <option value="high">High (HiDPI)</option>
+          </select></label
+        >
+        <label
+          >Frame rate limit<select id="fps">
+            <option value="15">15 FPS</option>
+            <option value="30">30 FPS</option>
+            <option value="60" selected>60 FPS</option>
+            <option value="0">Unlimited</option>
+          </select></label
+        >
+        <label
+          >Traffic density<select id="traffic">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="full">Full</option>
+          </select></label
+        >
+        <label
+          >Pedestrians<select id="pedestrians">
+            <option value="off">Off</option>
+            <option value="low" selected>Low</option>
+            <option value="full">Full</option>
+          </select></label
+        >
+        <label>Pets<input type="checkbox" id="pets" checked /></label>
+        <label>Trains<input type="checkbox" id="trains" checked /></label>
+        <p>Changing traffic, pedestrians, pets or trains restarts traffic and ends active rides.</p>
+        <label>Shadows<input type="checkbox" id="shadows" /></label>
+        <label>Detailed vehicles<input type="checkbox" id="detailed-vehicles" checked /></label>
+        <label>Weather effects<input type="checkbox" id="weather-effects" checked /></label>
+        <label>Lighting effects<input type="checkbox" id="lighting-effects" checked /></label>
+        <label>Speech bubbles<input type="checkbox" id="show-bubbles" checked /></label>
         <h3>Atmosphere</h3>
         <label
           >Time of day<select id="time">

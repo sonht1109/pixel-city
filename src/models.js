@@ -2,7 +2,7 @@ import { cyclo, motorbike, tuktuk } from './bikes.js'
 import { axle, cars, responseCar, taxi } from './cars.js'
 import { garbageTruck } from './sanitation.js'
 import { green, phaseTime } from './network.js'
-import { cream, glass, headlight, ink, paint, sides, silver } from './palette.js'
+import { cream, glass, headlight, ink, paint, sides, silver, skins, tire } from './palette.js'
 import { barrierLift, carLength } from './metro.js'
 import { BIKE, BUS, CYCLO, TUKTUK, kinds } from './vehicles.js'
 export { dog, pedestrian } from './figures.js'
@@ -105,10 +105,41 @@ function turnSignal({ lamp, pool }, kind, side) {
   pool(half * 0.6, 0.13, 3.4, 1, 3, amber, side * width)
 }
 
+// A few solid shapes retain the footprint, fleet colors and lights of street
+// traffic. Keep special vehicles recognizable during events and collections.
+function simpleVehicle({ box, wheel, lamp, shadow, pool }, v, brake) {
+  const { half, width } = kinds[v.kind]
+  const color = v.brand?.color ?? paint[v.color]
+  const bike = v.kind === BIKE || v.kind === CYCLO
+  const bus = v.kind === BUS
+  const length = half * 2
+  const depth = width * 1.8
+  shadow(length, depth)
+  for (const s of sides) wheel(s * half * 0.65, 0.36, 0.76, 0.76, bike ? 0.24 : depth, tire)
+  if (bike) {
+    box(0, 0.7, length * 0.8, 0.51, depth, color)
+    box(0, 1.23, 0.53, 0.69, 0.55, v.brand?.color ?? ink)
+    box(0.06, 1.76, 0.43, 0.43, 0.43, skins[v.skin])
+    box(0.06, 1.94, 0.5, 0.23, 0.5, color)
+  } else {
+    box(0, 0.78, length, bus ? 1.32 : 0.78, depth, color)
+    const long = bus ? length : length * 0.62
+    box(0, bus ? 2 : 1.43, long, bus ? 1.2 : 0.56, depth * 0.9, glass)
+    box(0, bus ? 2.7 : 1.78, long, 0.2, depth * 0.94, bus ? cream : color)
+    if (v.model === 'taxi') lamp(0, 2, 0.4, 0.24, 0.8, headlight)
+  }
+  const front = bike ? half * 0.8 : half
+  lamp(front, 0.85, 0.14, 0.21, depth * 0.6, headlight)
+  lamp(-front, 0.85, 0.14, 0.21, depth * 0.6, brake)
+  pool(half + 3, 0.12, 7, 1, 3, headlight)
+}
+
 export function vehicle(parts, v, clothing, turning = 0, flash = false) {
   const brake = v.speed < 1.2 ? 0xff3b30 : 0xb32937
   const color = paint[v.color]
-  if (v.kind === BUS) bus(parts, v.brand, brake, v.stops?.[0]?.group)
+  if (parts.detailed === false && !v.emergency && !v.racer && v.model !== 'garbage')
+    simpleVehicle(parts, v, brake)
+  else if (v.kind === BUS) bus(parts, v.brand, brake, v.stops?.[0]?.group)
   else if (v.kind === BIKE) motorbike(parts, v, color, brake, clothing, flash)
   else if (v.kind === CYCLO) cyclo(parts, v, color, clothing)
   else if (v.kind === TUKTUK) tuktuk(parts, v, color, brake, clothing)

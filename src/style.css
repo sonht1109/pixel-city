@@ -670,6 +670,17 @@ dialog {
   right: var(--pad);
   top: calc(var(--pad) + 73px);
 }
+#settings h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#settings select {
+  max-width: 58%;
+}
+#preset {
+  background: var(--gold-soft);
+  font-weight: 650;
+}
 h2 {
   font-size: 21px;
   font-weight: 750;
