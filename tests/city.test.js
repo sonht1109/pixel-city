@@ -180,6 +180,23 @@ test('four simultaneous arrivals can drain a ring with one-car blocks', () => {
   for (const car of cars) assert.equal(car.d, car.track.total)
 })
 
+test('a residential street with layer=1 stays level with its junctions without a bridge tag', () => {
+  // Phố Đại An joins Trần Phú and has side streets along the same way.
+  const data = {
+    nodes: { 1: [0, 0], 2: [0, 0.001], 3: [0, 0.002], 4: [0.001, 0], 5: [0.001, 0.001] },
+    ways: [
+      [10, [1, 2, 3], { highway: 'residential', layer: '1' }],
+      [11, [4, 1], { highway: 'primary' }],
+      [12, [2, 5], { highway: 'service' }],
+    ],
+    turns: [],
+  }
+  const region = area({ lat: 0, lon: 0 })
+  const roads = [...splitMap(data, region, region.tiles).values()].flatMap((t) => t.roads)
+  assert.ok(roads.some((r) => r.way === 10))
+  assert.ok(roads.every((r) => !r.bridge && r.level === 0 && r.yA === 0 && r.yB === 0))
+})
+
 test('bridges, viaducts, layers, ramps, waterway widths and 3D bridge geometry work globally', () => {
   assert.deepEqual(bridgeLevel({ highway: 'trunk', bridge: 'yes', layer: '1' }), {
     bridge: true,
@@ -190,7 +207,10 @@ test('bridges, viaducts, layers, ramps, waterway widths and 3D bridge geometry w
     level: 2,
   })
   assert.deepEqual(bridgeLevel({ highway: 'cycleway', layer: '1' }), { bridge: false, level: 1 })
-  assert.deepEqual(bridgeLevel({ highway: 'primary', bridge: 'no' }), { bridge: false, level: 0 })
+  assert.deepEqual(bridgeLevel({ highway: 'primary', bridge: 'no', layer: '1' }), {
+    bridge: false,
+    level: 0,
+  })
   assert.deepEqual(bridgeLevel({ railway: 'subway', bridge: 'viaduct', layer: '2' }), {
     bridge: true,
     level: 2,

@@ -18,7 +18,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24-bus'
-export const generator = 36
+export const generator = 37
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -315,6 +315,8 @@ const waterwayWidths = {
 export function bridgeLevel(tags) {
   if (!tags?.highway && !tags?.railway) return { bridge: false, level: 0 }
   const bridge = !!(tags.bridge && tags.bridge !== 'no')
+  // A layer orders crossings. Only an explicit bridge raises a drivable road.
+  if (!bridge && roadWidth(tags.highway)) return { bridge: false, level: 0 }
   const parsedLayer = Math.round(parseFloat(tags.layer) || 0)
   const level = Math.min(3, Math.max(bridge ? 1 : 0, parsedLayer))
   return { bridge, level }
