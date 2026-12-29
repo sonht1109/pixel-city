@@ -57,7 +57,7 @@ Both nights follow the same programme. Use **Local date** to switch nights. The 
 
 ### Songkran
 
-Choose **Songkran water fight** to visit Khao San Road in Bangkok at **15:00** on April 13. Watch for a pedestrian raising a water gun. The person they splash will jump and often turn to spray them back. Pan along the street to follow other encounters or pause to see the water in midair.
+Choose **Songkran water fight** to visit Khao San Road in Bangkok at **15:00** on April 13. Pan along the street or follow people into the nearby footpaths. They keep walking as they trade splashes and turn to spray new people they meet. When a gun runs dry, its owner steps out to one of the blue tanks on either side of the road, pumps more water into the gun and rejoins the fight.
 
 The simulation closes Khao San Road to vehicles during the water fight. It uses **April 13–15, 12:00–22:00** each year, based on the [2026 water play hours](https://www.thestar.com.my/aseanplus/aseanplus-news/2026/04/13/bangkok-steps-up-safety-measures-for-songkran-festival-2026). **Settings → Pedestrians** controls the crowd. Low brings 384 people, Full brings 768 and Off leaves the stalls empty.
 

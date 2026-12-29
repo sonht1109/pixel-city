@@ -40,31 +40,98 @@ test('players turn to face nearby people, return fire, then move on to new encou
     initial,
   )
   let replies = 0
-  for (let i = 1; i <= 200; i++) {
+  const outside = new Set(fight.walkers.filter((w) => Math.abs(w.z) > 6))
+  const entering = new Set(),
+    leaving = new Set()
+  for (let i = 1; i <= 600; i++) {
     fight.update(30 + i / 20)
     for (const w of fight.walkers) {
-      assert.ok(Math.abs(w.z) < 4 && Math.abs(w.x) < 158)
+      assert.ok(Math.abs(w.z) < 27 && Math.abs(w.x) < 190)
+      if (Math.abs(w.z) > 6) {
+        assert.ok(w.lane)
+        assert.ok(Math.abs(w.x - w.lane.x - w.lane.slope * w.z) <= 0.851)
+        if (!outside.has(w)) leaving.add(w)
+      }
+      if (outside.has(w) && !w.lane) entering.add(w)
       if (w.hit) sprayed.add(w)
       if (w.shot == null) continue
+      assert.ok(!w.wait)
       shooting.add(w)
       assert.ok(players.has(w.target) && w.target !== w)
       const dx = w.target.x - w.x,
         dz = w.target.z - w.z
-      assert.ok(Math.hypot(dx, dz) < 9)
+      assert.ok(Math.hypot(dx, dz) <= 7.5)
       assert.ok(dx * Math.cos(w.angle) + dz * Math.sin(w.angle) > 0)
       if (w.target.recent[0] === w) replies++
     }
   }
+  assert.ok(entering.size && leaving.size)
+  assert.ok(fight.walkers.filter((w) => !w.lane).length > players.size * 0.75)
+  assert.ok(fight.walkers.some((w) => Math.abs(w.x) > 160))
   assert.ok(replies > 0)
   assert.ok(sprayed.size > players.size * 0.95)
   assert.equal(shooting.size, players.size)
   assert.ok(fight.walkers.every((w) => w.recent.length > 1))
-  assert.ok(fight.walkers.some((w) => w.walked > 5))
+  assert.ok(fight.walkers.every((w) => w.walked > 5))
   fight.seek(15)
   assert.deepEqual(
     fight.walkers.map((w) => w.walked),
     initial,
   )
+  fight.dispose()
+})
+
+test('two walkers trade repeated bursts on the move until they separate', () => {
+  const fight = new WaterFight(at(15), 2 / 768)
+  const [a, b] = fight.walkers
+  for (const [w, z] of [
+    [a, -2],
+    [b, 2],
+  ]) {
+    Object.assign(w, { x: 0, z, dir: 1, speed: 1.5, water: 20, cooldown: 0, walked: 0 })
+  }
+  for (let i = 0; i < 80; i++) fight.step(0.05)
+  for (const w of [a, b]) {
+    assert.ok(w.water <= 17)
+    assert.ok(w.x > 5)
+    assert.ok(w.recent.includes(w === a ? b : a))
+  }
+  b.dir = -1
+  for (let i = 0; i < 80; i++) fight.step(0.05)
+  assert.equal(fight.jets, 0)
+  assert.ok(!a.target && !b.target)
+  fight.dispose()
+})
+
+test('empty guns refill at the nearest rim on either side before returning to play', () => {
+  const fight = new WaterFight(at(15), 2 / 768)
+  const [a, b] = fight.walkers
+  for (const [w, z] of [
+    [a, -2],
+    [b, 2],
+  ]) {
+    Object.assign(w, { x: 3.5, z, dir: 1, speed: 1.5, water: 1, cooldown: 0, walked: 0 })
+  }
+  const pumped = new Set(),
+    returned = new Set()
+  for (let i = 0; i < 200; i++) {
+    fight.step(0.05)
+    for (const w of [a, b]) {
+      assert.ok(w.water >= 0)
+      if (w.pump) {
+        pumped.add(w)
+        assert.equal(w.water, 0)
+        assert.equal(w.shot, null)
+        assert.equal(w.refill.side, w === a ? -1 : 1)
+        assert.ok(Math.abs(w.z) > 3.5)
+        assert.ok(Math.hypot(w.x - w.refill.x, w.z - w.refill.z) <= 0.23)
+      }
+      if (pumped.has(w) && Math.abs(w.z) < 3 && w.water > 1 && w.shot != null) returned.add(w)
+    }
+  }
+  assert.equal(pumped.size, 2)
+  assert.equal(returned.size, 2)
+  assert.ok(fight.spots.every((spot) => !spot.busy))
   fight.dispose()
 })
 

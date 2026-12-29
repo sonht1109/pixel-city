@@ -132,7 +132,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     visit(
       khaoSan,
       { date: songkranDates(festivalYear())[0], hour: splashHour },
-      { zoom: innerWidth < innerHeight ? 10 : 13, pitch: 0.67, rotation: 1.18, x: 68, z: 33.6 },
+      { zoom: innerWidth < innerHeight ? 6.5 : 8, pitch: 0.85, rotation: 1.18, x: 72, z: 35.5 },
     )
   $('dragon-show').onclick = () =>
     visit(

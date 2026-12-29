@@ -334,7 +334,12 @@ export function pedestrian(parts, w, clothing, hold) {
   const { box, shadow, umbrella } = w.role === 'student' ? resize(parts, studentSize) : parts
   const o = w.outfit ?? worn(w, clothing, dress)
   const phase = w.walked * 4.4 + w.speed * 40
-  const stride = w.wait ? 0 : Math.sin(phase)
+  // Aiming walkers can sidestep or walk backwards while tracking a target.
+  const turn = w.walkAngle == null ? 0 : w.walkAngle - w.angle
+  const backwards = Math.cos(turn) < 0
+  const feet = backwards ? turn + Math.PI : turn
+  if (feet) parts.turn?.(feet)
+  const stride = w.wait ? 0 : Math.sin(phase) * (backwards ? -1 : 1)
   const lift = w.wait ? 0 : Math.cos(phase)
   const hip = 0.72 - 0.035 * stride ** 2
   const limb = (pivot, side, angle, down, l, h, d, color) =>
@@ -365,6 +370,7 @@ export function pedestrian(parts, w, clothing, hold) {
     )
   }
   bottoms[o.bottom](at, o.legs)
+  if (feet) parts.turn?.(-feet)
   const [sleeve, thick, short] = cuts[o.cut](at, o.top, o.trim)
   const hand = o.gloves ?? skin
   for (const s of sides) {

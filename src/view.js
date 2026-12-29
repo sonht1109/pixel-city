@@ -699,7 +699,11 @@ export class View {
     this.fireworks.reset()
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
-    this.maxZoom = khaoSanLocation(region) ? 16 : 4
+    const nearKhaoSan = khaoSanLocation(region)
+    this.maxZoom = nearKhaoSan ? 16 : 4
+    // Allow both ends of the festival street to come into view even
+    // when the pin is off-centre in the loaded tiles.
+    this.panLimit = nearKhaoSan ? 320 : panLimit
     this.following = null
     for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
@@ -800,7 +804,7 @@ export class View {
     this.scale = Math.max(w / 450, h / 265) * cam.zoom
     // Constrain the whole rotated ground footprint, including the tallest vehicle.
     // Follow beyond the normal pan limit while keeping road entrances offscreen.
-    const range = this.following ? boundary : panLimit
+    const range = this.following ? boundary : this.panLimit
     // A stationary show can use the full loaded tile extent, including
     // the margin where vehicles normally enter and leave the scene.
     const edge =
@@ -974,8 +978,7 @@ export class View {
     const put = (mesh, ...args) => {
       if (mesh.count < mesh.instanceMatrix.count) transform(mesh, mesh.count++, ...args)
     }
-    // All parts of an actor share a heading. Cull the whole model at once,
-    // leaving room for headlight pools outside the vehicle footprint.
+    // Cull the whole model at once, leaving room for headlight pools.
     let x, y, z, angle, cos, sin, slope, pitch
     const beginModel = (position, margin) => {
       vector.set(position.x, position.y, position.z).applyMatrix4(camera.matrixWorldInverse)
@@ -1008,6 +1011,11 @@ export class View {
         )
     const parts = {
       box: place(this.movers),
+      turn(radians) {
+        angle += radians
+        cos = Math.cos(angle)
+        sin = Math.sin(angle)
+      },
       pane: place(this.panes),
       umbrella: place(this.umbrellas),
       wheel: place(this.wheels),
