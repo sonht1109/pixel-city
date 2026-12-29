@@ -57,6 +57,95 @@ test('crowds respect pedestrian settings and lanterns rise with simulation time'
   empty.dispose()
 })
 
+test('most Yi Peng guests stand and cheer while a few watch from their mats', () => {
+  const event = new LanternFestival(at(20), 0.5, null)
+  const poses = event.field.instanceMatrix.array
+  const height = (part) => poses[part * 16 + 13]
+  const seated = poses.slice()
+  const lift = (part) => height(part) - seated[part * 16 + 13]
+  const guests = event.trips.guests.filter((g) => g.standing)
+  event.seek(20.25)
+  const camera = new OrthographicCamera()
+  event.update(10, camera, true)
+  const opening = poses.slice()
+  event.update(12, camera, true)
+  const crowd = guests.filter((g) => g.standing)
+  const cheering = crowd.filter(
+    ({ seat }) => lift(seat.head) > 0.2 && seat.limbs.some(({ arm }) => lift(arm) > 1),
+  )
+  assert.ok(cheering.length > crowd.length * 0.8)
+  assert.ok(crowd.filter(({ seat }) => lift(seat.head) === 0).length > crowd.length * 0.05)
+  assert.ok(cheering.some(({ seat }) => lift(seat.head) > 0.5))
+  assert.ok(cheering.some(({ seat }) => height(seat.head) - opening[seat.head * 16 + 13] > 0.3))
+  const waving = poses.slice()
+  event.update(12, camera, false)
+  assert.deepEqual(poses, waving)
+  event.update(12.25, camera, false)
+  assert.ok(
+    cheering.every(({ seat }) =>
+      seat.limbs.some(({ arm }) => height(arm) !== waving[arm * 16 + 13]),
+    ),
+  )
+  event.seek(20)
+  assert.deepEqual(poses, seated)
+  assert.ok(!event.lanterns.visible && !event.glow.visible)
+  event.seek(20.25)
+  assert.deepEqual(poses, opening)
+  event.dispose()
+})
+
+test('lanterns lift on both hands, clear the fingertips and drift independently', () => {
+  const event = new LanternFestival(at(20.25), 1, null)
+  const i = event.flights.findIndex(
+    ({ guest, offset }) => guest.standing && offset > 56 && offset < 57,
+  )
+  const { guest, offset } = event.flights[i]
+  const launch = 20.25 * 3600 + 60 - offset
+  const poses = event.field.instanceMatrix.array
+  const paper = event.lanterns.instanceMatrix.array
+  const base = () => paper[i * 16 + 13] - paper[i * 16 + 5] / 2
+  const hand = (arm, axis) => poses[arm * 16 + 12 + axis] - poses[arm * 16 + 4 + axis] / 2
+  function held() {
+    for (const { arm, side } of guest.seat.limbs) {
+      assert.ok(Math.abs(hand(arm, 0) - paper[i * 16 + 12] - side * 0.43) < 0.001)
+      assert.ok(Math.abs(hand(arm, 1) - base()) < 0.001)
+      assert.ok(Math.abs(hand(arm, 2) - paper[i * 16 + 14]) < 0.001)
+    }
+  }
+  held()
+  const low = base()
+  event.play(launch)
+  held()
+  const high = base()
+  assert.ok(high - low > 0.65)
+  event.play(launch + 0.001)
+  assert.ok(base() > high && base() - high < 0.005)
+  event.play(launch + 1)
+  assert.ok(base() > high + 1)
+  assert.ok(paper.every(Number.isFinite))
+  event.dispose()
+})
+
+test('departing guests leave their last lantern in flight without launching another', () => {
+  const event = new LanternFestival(at(20.25), 0.5, null)
+  const i = event.flights.findIndex(({ departure, offset }) => {
+    const age = (departure + offset) % 60
+    return departure > 60 && departure < 1600 && age > 5 && age < 40
+  })
+  const { guest, departure } = event.flights[i]
+  const leave = 20.25 * 3600 + departure
+  const poses = event.lanterns.instanceMatrix.array
+  event.play(leave - 1)
+  const high = poses[i * 16 + 13]
+  event.play(leave + 1)
+  assert.ok(event.walkers.includes(guest))
+  assert.equal(event.field.instanceMatrix.array[guest.seat.head * 16 + 13], 0)
+  assert.ok(poses[i * 16 + 13] > high)
+  event.play(leave + 60)
+  assert.equal(poses[i * 16], 0)
+  event.dispose()
+})
+
 test('guests arrive in stages, walk from a stopped ride to their spot and board again', () => {
   const event = new LanternFestival(at(14.5), 0.5, null)
   const { trips } = event

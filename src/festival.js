@@ -34,7 +34,7 @@ export const shirts = [0xffdba2, 0xf26651, 0x65bdb2, 0xf0a12a, 0x6787bf, 0xc3649
 
 // Keep a guest's models and travel record together so stepping through time
 // swaps the walker for the same person at their place in the crowd.
-export function audienceBuilder(boxes, random, candles = false) {
+export function audienceBuilder(boxes, random) {
   const pick = (a) => a[Math.floor(random() * a.length)]
   const guests = []
   function add(x, z, present, lift = 0) {
@@ -53,7 +53,6 @@ export function audienceBuilder(boxes, random, candles = false) {
     box(x, 0.83 + 0.37 * h, z, 0.7, 0.79 * h, 0.51, shirt)
     box(x, 0.83 + 1.02 * h, z, 0.63, 0.61, 0.63, skin)
     box(x, 0.83 + 1.29 * h, z, 0.7, 0.29, 0.7, 0x2d1d2a)
-    if (candles && raised) box(x + 0.42, 2.14, z, 0.19, 0.33, 0.19, 0xfff5a0)
     guests.push({ x, z, skin: skins.indexOf(skin), first, limit: boxes.length })
   }
   return { guests, add }

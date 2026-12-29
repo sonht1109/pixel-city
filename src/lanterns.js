@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { rng } from './map.js'
-import { dropOffLane } from './festival-trips.js'
-import { festivalPhase } from './yi-peng.js'
-import { Festival, audienceBuilder, solid, voxel } from './festival.js'
+import { dropOffLane, leaveSeatAt } from './festival-trips.js'
+import { festivalPhase, releaseHour } from './yi-peng.js'
+import { Festival, solid, voxel } from './festival.js'
+import { arm, seatedAudience, poseBody, poseArm, standingShoulder } from './spectators.js'
 
 const gold = 0xffae38
 const flame = 0xfff5a0
@@ -59,7 +60,7 @@ function grounds(box, candle) {
 
 function audience(boxes, fraction, candles) {
   const random = rng(426)
-  const { guests, add } = audienceBuilder(boxes, random, candles)
+  const { guests, add } = seatedAudience(boxes, random, candles)
   const sites = []
   for (let row = -17; row <= 17; row++) {
     if (!row) continue
@@ -69,11 +70,46 @@ function audience(boxes, fraction, candles) {
       const z = row * 2.05 + (random() - 0.5) * 0.94 + Math.sign(row)
       if (Math.abs(x) < 13 && z < -12) continue
       const present = random() < fraction
-      if (present || !fraction) sites.push({ x, z })
+      sites.push({ x, z })
       add(x, z, present)
     }
   }
   return { guests, sites }
+}
+
+const { smoothstep, lerp } = T.MathUtils
+const overhead = 2.95
+const cycle = 60
+const liftTime = 5
+const flightTime = cycle - liftTime
+
+// Bring both hands forward to collect the lantern. After it leaves the
+// fingertips, ease into individual waves, fist pumps and occasional jumps.
+function celebrate(show, flight, elapsed, age, reach) {
+  const { guest, offset, arrival, departure } = flight
+  const { seat, style } = guest
+  const { energy, limbs } = seat
+  // The first group already has a grip when the preview opens.
+  const standAt = offset >= flightTime ? -1 : energy * 1.8 - 1.6
+  const rise = smoothstep(elapsed - Math.max(arrival, standAt), 0, 0.6)
+  const hands = rise * smoothstep(departure - elapsed, 0, 1)
+  const cheer = hands * smoothstep(age, 0, 0.6) * (1 - smoothstep(age, flightTime - 1, flightTime))
+  const beat = 2.2 + energy * 2
+  const t = ((age + beat / 2 - 0.6) % beat) - beat / 2
+  const half = 0.16 + energy * 0.09
+  const hop = cheer * 4.905 * Math.max(0, half * half - t * t)
+  const contact = (Math.abs(t) - half) / 0.12
+  const bend = contact > 0 && contact < 1 ? 0.54 * cheer * Math.sin(Math.PI * contact) : 0
+  const shoulder = poseBody(show, seat, rise, hop, bend)
+  for (const limb of limbs) {
+    const phase = elapsed * (4 + energy * 3) + offset + limb.side
+    const pump = limb.side === (style & 4 ? 1 : -1)
+    const swing = (pump ? 0.92 : 0.33) * (1 + Math.sin(phase))
+    const angle = reach * hands + cheer * (Math.PI - swing - reach)
+    const spread = limb.side * cheer * (0.24 + 0.21 * Math.cos(phase))
+    poseArm(show, seat, limb, shoulder, angle, spread)
+  }
+  return shoulder
 }
 
 export class LanternFestival extends Festival {
@@ -84,6 +120,7 @@ export class LanternFestival extends Festival {
     dropOffLane(box)
     const { guests, sites } = audience(boxes, density, state.candles)
     super(boxes, guests, density, traffic)
+    this.field.instanceMatrix.setUsage(T.DynamicDrawUsage)
     this.glowMap = glowMap
     this.sites = sites
     // Set the field back from the approach road south of the arrival pin.
@@ -93,12 +130,18 @@ export class LanternFestival extends Festival {
   }
 
   play(seconds) {
+    const releasing = this.phase?.release
     super.play(seconds)
-    if (this.phase.release && !this.lanterns) this.createLanterns()
-    if (this.lanterns) {
-      this.lanterns.visible = this.phase.release
-      this.glow.visible = this.phase.release
+    if (!this.phase.release) {
+      if (releasing) {
+        this.lanterns.visible = this.glow.visible = false
+        for (const guest of this.trips.guests) if (guest.standing) this.setStanding(guest, true)
+      }
+      return
     }
+    if (!this.lanterns) this.createLanterns()
+    this.lanterns.visible = true
+    this.release(seconds - releaseHour * 3600)
   }
 
   createLanterns() {
@@ -106,7 +149,10 @@ export class LanternFestival extends Festival {
     const tint = new T.Color()
 
     const random = rng(197)
-    const total = 960
+    // Leave about one in ten watching from the mat. Keep the sky show
+    // available even when the pedestrian setting hides the whole audience.
+    const participants = this.trips.guests.filter((guest) => guest.style % 10 !== 0)
+    const total = participants.length || 960
     const lanterns = (this.lanterns = solid(voxel(true), total))
     const glow = (this.glow = new T.InstancedMesh(
       new T.PlaneGeometry(),
@@ -114,7 +160,7 @@ export class LanternFestival extends Festival {
         map: glowMap,
         color: 0xff6817,
         transparent: true,
-        opacity: 0.37,
+        opacity: total > 1000 ? 0.26 : 0.37,
         blending: T.AdditiveBlending,
         depthWrite: false,
         fog: false,
@@ -128,38 +174,75 @@ export class LanternFestival extends Festival {
     }
     this.flights = Array.from({ length: total }, (_, i) => {
       lanterns.setColorAt(i, tint.setRGB(1, 0.54 + random() * 0.46, 0.55 + random() * 0.45))
+      const guest = participants[i]
+      const { x, z } = guest?.seat ?? sites[Math.floor(random() * sites.length)]
       return {
-        ...sites[Math.floor(random() * sites.length)],
-        offset: random() * 60,
+        guest,
+        x,
+        z,
+        arrival: guest
+          ? guest.start + guest.route.length / guest.speed - releaseHour * 3600
+          : -Infinity,
+        departure: guest ? leaveSeatAt(guest) - releaseHour * 3600 : Infinity,
+        // A larger wave at the top of each minute, with smaller launches in between.
+        offset: random() < 0.19 ? cycle - 1 - random() * 3 : random() * cycle,
         speed: 1.12 + random() * 0.55,
         wind: random() * 0.55,
-        size: 0.99 + random() * 0.61,
+        size: 0.99 + random() * (total > 1000 ? 0.34 : 0.61),
       }
     })
+  }
+
+  release(elapsed) {
+    const { lanterns, matrix } = this
+    this.flights.forEach((flight, i) => {
+      const { guest, arrival, departure, offset } = flight
+      // Negative ages are the lift. The same paper and glow continue into flight.
+      const age = ((elapsed + offset + liftTime) % cycle) - liftTime
+      const lift =
+        smoothstep(age, -liftTime + 1, 0) * (1 - smoothstep(age, flightTime - 1, flightTime))
+      const reach = lerp(1.44, overhead, lift)
+      let shoulder = guest ? standingShoulder(guest.seat) : 1.56
+      if (guest?.standing) {
+        const height = celebrate(this, flight, elapsed, age, reach)
+        if (age < 0) shoulder = height
+      }
+
+      // A departing guest's last lantern keeps flying, even on a time jump.
+      const launch = elapsed - age
+      if (launch < arrival + liftTime || launch > departure - 1 || elapsed < arrival) {
+        lanterns.setMatrixAt(i, matrix.makeScale(0, 0, 0))
+        return
+      }
+      const air = Math.max(0, age)
+      const drift = (Math.sin(i + air * 0.45) - Math.sin(i)) * 0.5
+      const x = flight.x + air * flight.wind + drift * 0.6
+      const angle = age < 0 ? reach : overhead
+      const z = flight.z - arm * Math.sin(angle) - air * 0.21 + drift * 0.34
+      const size =
+        lerp(0.99, flight.size, smoothstep(air, 0, 2)) *
+        smoothstep(age, -liftTime, -liftTime + 1) *
+        (1 - smoothstep(age, flightTime - 6, flightTime))
+      const y = shoulder - arm * Math.cos(angle) + size * 0.69 + air * flight.speed
+      matrix.makeScale(size, size * 1.38, size).setPosition(x, y, z)
+      lanterns.setMatrixAt(i, matrix)
+    })
+    this.field.instanceMatrix.needsUpdate = true
+    lanterns.instanceMatrix.needsUpdate = true
   }
 
   update(time, camera, lighting) {
     super.update(time)
     if (!this.phase.release) return
     this.glow.visible = lighting
-    const m = this.matrix
-    this.flights.forEach((site, i) => {
-      const age = (time + site.offset) % 60
-      const drift = Math.sin(i + age * 0.45)
-      const x = site.x + age * site.wind + drift * 0.6
-      const z = site.z - age * 0.21 + drift * 0.34
-      const y = 2.8 + age * site.speed
-      const size = site.size * Math.min(1, age + 0.3, (60 - age) / 6)
-      m.makeScale(size, size * 1.38, size).setPosition(x, y, z)
-      this.lanterns.setMatrixAt(i, m)
-      if (lighting) {
-        m.makeRotationFromQuaternion(camera.quaternion).scale(
-          this.scale.setScalar(size * (5 + drift * 0.3)),
-        )
-        this.glow.setMatrixAt(i, m.setPosition(x, y, z))
-      }
-    })
-    this.lanterns.instanceMatrix.needsUpdate = true
-    if (lighting) this.glow.instanceMatrix.needsUpdate = true
+    if (!lighting) return
+    const { matrix, scale, glow, lanterns } = this
+    const poses = lanterns.instanceMatrix.array
+    for (let i = 0; i < lanterns.count; i++) {
+      const k = i * 16
+      matrix.makeRotationFromQuaternion(camera.quaternion).scale(scale.setScalar(poses[k] * 4.3))
+      glow.setMatrixAt(i, matrix.setPosition(poses[k + 12], poses[k + 13], poses[k + 14]))
+    }
+    glow.instanceMatrix.needsUpdate = true
   }
 }
