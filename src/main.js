@@ -476,9 +476,9 @@ function startTraffic(roads) {
     metro = null
     console.warn('Trains are unavailable here.', error)
   }
-  const closed = view.events.selection?.state.kind === 'songkran'
+  const festival = view.events.selection?.state
   const edges = graph(
-    closed ? roads.filter(openToTraffic) : roads,
+    festival?.kind === 'songkran' ? roads.filter(openToTraffic) : roads,
     data.flatMap((t) => t.turns),
     metro?.crossings,
   )
@@ -510,6 +510,7 @@ function startTraffic(roads) {
     walkers = new Walkers({
       roads,
       edges,
+      pedestrianClosure: festival?.pedestrianClosure,
       sim: simulation,
       metro,
       regionCodes: region.regionCodes,

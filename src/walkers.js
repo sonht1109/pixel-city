@@ -509,6 +509,7 @@ export class Walkers {
     edges,
     sim,
     metro,
+    pedestrianClosure,
     buildings = [],
     cx = 0,
     cz = 0,
@@ -553,6 +554,7 @@ export class Walkers {
           }
         }
     for (const box of metro?.footprints() ?? []) ground.sweep(box, RAIL)
+    if (pedestrianClosure) ground.sweep(pedestrianClosure, CLOSED)
     const stops = sim.busStops?.filter((stop) => stop.route) ?? []
     Object.assign(this, network(roads, edges, buildings, ground, metro, stops))
     sim.taxiStops = this.doors.length

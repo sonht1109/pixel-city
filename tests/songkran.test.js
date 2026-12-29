@@ -3,7 +3,8 @@ import test from 'node:test'
 import { Scene } from 'three'
 import { area } from '../src/map.js'
 import { SceneEvents } from '../src/scene-events.js'
-import { khaoSan, openToTraffic, songkran } from '../src/songkran.js'
+import { khaoSan, openToTraffic, songkran, streetAngle } from '../src/songkran.js'
+import { Walkers } from '../src/walkers.js'
 import { WaterFight } from '../src/water-fight.js'
 
 const region = area(khaoSan)
@@ -23,6 +24,38 @@ test('Songkran follows local dates on Khao San Road and leaves adjacent roads op
   assert.equal(at(15).z, region.z)
   assert.equal(openToTraffic({ way: 23610119 }), false)
   assert.equal(openToTraffic({ way: 648231368 }), true)
+})
+
+test('regular walkers cannot enter Khao San from the pavements or side paths during Songkran', () => {
+  const c = Math.cos(streetAngle),
+    s = Math.sin(streetAngle)
+  const point = (id, x, z) => ({ id, x: region.x + c * x - s * z, z: region.z + s * x + c * z })
+  const roads = [
+    { a: point(1, -180, 4), b: point(2, 180, 4), walk: true },
+    { a: point(3, 0, -100), b: point(4, 0, 100), walk: true },
+    { a: point(5, -180, -15), b: point(6, 180, -15), walk: true },
+  ]
+  function routes(hour) {
+    return new Walkers({
+      roads,
+      edges: [],
+      sim: { paths: [] },
+      cx: region.cx,
+      cz: region.cz,
+      pedestrianClosure: at(hour)?.pedestrianClosure,
+      plan: { crowd: 0 },
+    })
+  }
+  const during = routes(15)
+  assert.ok(during.nodes.some((n) => n.key === '5'))
+  const across = (p) => (p.z - region.z) * c - (p.x - region.x) * s
+  assert.ok(during.nodes.every((p) => Math.abs(across(p)) > 7))
+  assert.ok(during.links.every((link) => across(link.from) * across(link.to) > 0))
+  for (const hour of [11, 22]) {
+    const open = routes(hour)
+    assert.ok(open.links.some((link) => link.from.key === '1' && link.to.key === '2'))
+    assert.ok(open.links.some((link) => link.from.key === '3' && link.to.key === '4'))
+  }
 })
 
 test('players turn to face nearby people, return fire, then move on to new encounters', () => {

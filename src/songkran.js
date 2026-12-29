@@ -18,7 +18,21 @@ export function songkran(region, { date, hour }) {
     return null
   const location = khaoSanLocation(region)
   if (!location) return null
-  return { kind: 'songkran', ...location, date, hour, label: 'Songkran water fight' }
+  return {
+    kind: 'songkran',
+    ...location,
+    date,
+    hour,
+    label: 'Songkran water fight',
+    // Reserve the road and both refill pavements up to the cross streets.
+    pedestrianClosure: {
+      ...location,
+      c: Math.cos(streetAngle),
+      s: Math.sin(streetAngle),
+      h: 195,
+      w: 7,
+    },
+  }
 }
 
 // Keep the cached street and its pavements intact when closing the vehicle graph.
