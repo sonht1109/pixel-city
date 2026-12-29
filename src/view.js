@@ -965,24 +965,32 @@ export class View {
     this.scene.add(this.dragon.mesh)
   }
 
-  setFestival(state, density) {
-    const key =
-      state && [state.x, state.z, state.crowd, density, state.candles, state.release].join()
-    if (this.festivalKey === key) return
+  setFestival(state, density, traffic) {
+    const key = state && [state.x, state.z, state.date, density, traffic, state.candles].join()
+    if (this.festivalKey === key) {
+      if (state && this.festival.hour !== state.hour) {
+        this.festival.seek(state.hour)
+        this.dirty = true
+      }
+      return
+    }
     this.festivalKey = key
     this.festival?.dispose()
-    this.festival = state && new LanternFestival(state, density, this.pools.material.map)
-    if (this.festival) this.scene.add(this.festival.group)
+    this.festival = state && new LanternFestival(state, density, this.pools.material.map, traffic)
+    if (this.festival) this.scene.add(this.festival.group, this.festival.people)
     this.dirty = true
   }
 
   traffic(sim, walkers, metro) {
     this.clock = sim.time
     this.festival?.update(this.clock, this.camera, this.lighting)
-    const fireworks = this.festival?.lanterns ? 'yi-peng' : this.look.fireworks
+    const fireworks = this.festival?.phase.release ? 'yi-peng' : this.look.fireworks
     this.fireworks.update(this.lighting ? fireworks : null, this.clock, this.camera)
     const { camera, vector } = this
-    for (const mesh of this.trafficMeshes) mesh.count = 0
+    const meshes = this.festival
+      ? [...this.trafficMeshes, this.festival.people]
+      : this.trafficMeshes
+    for (const mesh of meshes) mesh.count = 0
     const put = (mesh, ...args) => {
       if (mesh.count < mesh.instanceMatrix.count) transform(mesh, mesh.count++, ...args)
     }
@@ -1071,6 +1079,22 @@ export class View {
         )
       }
     }
+    if (this.festival?.group.visible) {
+      const { group, trips } = this.festival
+      const local = (actor, margin) =>
+        beginModel(
+          {
+            x: group.position.x + actor.x,
+            z: group.position.z + actor.z,
+            y: actor.y,
+            angle: actor.angle,
+          },
+          margin,
+        )
+      for (const v of trips.vehicles) if (local(v, 12)) vehicle(parts, v, this.look.clothing)
+      const guestParts = { ...parts, box: place(this.festival.people) }
+      for (const w of trips.walkers) if (local(w, 4)) pedestrian(guestParts, w, this.look.clothing)
+    }
     for (const stop of sim.busStops) {
       if (!beginModel(stop, 10)) continue
       busShelter(parts, sim.side, this.look.streetlights || this.look.glow > 0)
@@ -1085,7 +1109,7 @@ export class View {
       if (beginModel(car, 15)) train(parts, car, this.look.glow > 0)
     for (const p of this.barriers) if (beginModel(p, 12)) barrier(parts, p, sim.time)
     for (const bin of sim.bins) if (beginModel(bin, 2)) trashBin(parts, bin)
-    for (const mesh of this.trafficMeshes) {
+    for (const mesh of meshes) {
       if (!mesh.count) continue
       for (const buffer of [mesh.instanceMatrix, mesh.instanceColor]) {
         buffer.clearUpdateRanges()

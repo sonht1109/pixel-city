@@ -1,4 +1,5 @@
 import { metres } from './map.js'
+import { endHour } from './festival-trips.js'
 
 // CAD Cultural Center Lanna, Mae On. Use the festival guide's on-site pin.
 export const venue = { lat: 18.766364, lon: 99.242175, name: 'Yi Peng, Chiang Mai' }
@@ -16,7 +17,7 @@ export function openingDate(year) {
 }
 
 export function yiPeng(region, { date, hour }) {
-  if (!region || hour < 14.5 || hour >= 21) return null
+  if (!region || hour < 14.5 || hour > endHour) return null
   const x = (venue.lon - region.lon) * region.dx
   const z = (region.lat - venue.lat) * metres
   if (Math.max(Math.abs(x - region.cx), Math.abs(z - region.cz)) > 400) return null
@@ -26,8 +27,16 @@ export function yiPeng(region, { date, hour }) {
   return {
     x,
     z,
-    crowd: Math.min(1, 0.15 + (hour - 14.5) / 5, (21 - hour) * 4),
+    date,
+    hour,
+    ...festivalPhase(hour),
+  }
+}
+
+export function festivalPhase(hour) {
+  return {
     candles: hour >= 19 + 40 / 60,
     release: hour >= releaseHour && hour < 20.75,
+    leaving: hour >= 20.75,
   }
 }

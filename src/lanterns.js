@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { rng } from './map.js'
 import { skins } from './palette.js'
+import { FestivalTrips, dropOffLane } from './festival-trips.js'
+import { festivalPhase } from './yi-peng.js'
+import { maxBoxes } from './models.js'
 
 // Self-lit voxel faces keep their relief after sunset.
 function voxel(paper = false) {
@@ -58,7 +61,8 @@ function grounds(box, candle) {
     }
     for (let z = -40; z <= 40; z += 2) {
       const h = 6 - 1.3 * Math.abs(Math.sin((z * Math.PI) / 20))
-      if (z % 20 === 0) box(s * 65, 3, z, 0.35, 6, 0.35, 0x894634)
+      // Keep the center of each side gate open to walkers.
+      if (z && z % 20 === 0) box(s * 65, 3, z, 0.35, 6, 0.35, 0x894634)
       box(s * 65, h, z, 0.12, 0.12, 2.1, 0x391e35)
       box(s * 65, h - 0.6, z, 0.95, 1.1, 0.95, z % 4 ? 0xff5640 : candle)
     }
@@ -82,10 +86,11 @@ function grounds(box, candle) {
   tier(0.72, 0.72, flame)
 }
 
-function audience(box, fraction, candles) {
+function audience(boxes, fraction, candles) {
+  const box = (...args) => boxes.push(args)
   const random = rng(426)
   const pick = (a) => a[Math.floor(random() * a.length)]
-  let count = 0
+  const guests = []
   const sites = []
   for (let row = -17; row <= 17; row++) {
     if (!row) continue
@@ -101,7 +106,7 @@ function audience(box, fraction, candles) {
       const h = 0.88 + random() * 0.25
       const raised = random() < 0.35
       if (!present) continue
-      count++
+      const first = boxes.length
       box(x, 0.24, z, 1.12, 0.05, 0.89, 0x342331)
       for (const s of [-1, 1]) {
         box(x + 0.17 * s, 0.55, z, 0.25, 0.68, 0.3, 0x28253e)
@@ -111,13 +116,15 @@ function audience(box, fraction, candles) {
       box(x, 0.83 + 1.02 * h, z, 0.63, 0.61, 0.63, skin)
       box(x, 0.83 + 1.29 * h, z, 0.7, 0.29, 0.7, 0x2d1d2a)
       if (candles && raised) box(x + 0.42, 2.14, z, 0.19, 0.33, 0.19, flame)
+      guests.push({ x, z, skin: skins.indexOf(skin), first, limit: boxes.length })
     }
   }
-  return { count, sites }
+  return { guests, sites }
 }
 
 export class LanternFestival {
-  constructor(state, density, glowMap) {
+  constructor(state, density, glowMap, traffic = 0.75) {
+    this.glowMap = glowMap
     this.scale = new T.Vector3()
     this.group = new T.Group()
     // Set the field back from the approach road south of the arrival pin.
@@ -125,17 +132,62 @@ export class LanternFestival {
     const boxes = []
     const box = (...args) => boxes.push(args)
     grounds(box, state.candles ? flame : gold)
-    const { count, sites } = audience(box, state.crowd * density, state.candles)
-    this.guests = count
+    dropOffLane(box)
+    const { guests, sites } = audience(boxes, density, state.candles)
+    this.sites = sites
+    this.trips = new FestivalTrips(guests, density, traffic)
+    // The walking models share the audience's warm, self-lit shading.
+    this.people = solid(voxel(), maxBoxes.walker * 320)
+    this.people.frustumCulled = false
+    this.people.count = 0
     const field = solid(voxel(), boxes.length)
     const m = (this.matrix = new T.Matrix4())
     const tint = new T.Color()
-    boxes.forEach(([x, y, z, w, h, d, color], i) => {
-      field.setMatrixAt(i, m.makeScale(w, h, d).setPosition(x, y, z))
+    boxes.forEach(([x, y, z, w, h, d, color, angle = 0], i) => {
+      field.setMatrixAt(
+        i,
+        m
+          .makeRotationY(-angle)
+          .scale(this.scale.set(w, h, d))
+          .setPosition(x, y, z),
+      )
       field.setColorAt(i, tint.setHex(color))
     })
     this.group.add(field)
-    if (!state.release) return
+    // Only touch the boxes whose occupants just arrived or left. Walking
+    // guests use the city's animated pedestrian models until they settle.
+    const poses = field.instanceMatrix.array.slice()
+    const hidden = new T.Matrix4().makeScale(0, 0, 0)
+    this.setStanding = ({ first, limit }, visible) => {
+      const buffer = field.instanceMatrix
+      if (visible) buffer.array.set(poses.subarray(first * 16, limit * 16), first * 16)
+      else for (let i = first; i < limit; i++) field.setMatrixAt(i, hidden)
+      buffer.needsUpdate = true
+    }
+    this.seek(state.hour)
+  }
+
+  seek(hour) {
+    this.hour = hour
+    this.start = null
+    this.play(hour * 3600)
+  }
+
+  play(seconds) {
+    this.trips.update(seconds, this.setStanding)
+    this.guests = this.trips.present
+    this.group.visible = !this.trips.finished
+    this.phase = festivalPhase(seconds / 3600)
+    if (this.phase.release && !this.lanterns) this.createLanterns()
+    if (this.lanterns) {
+      this.lanterns.visible = this.phase.release
+      this.glow.visible = this.phase.release
+    }
+  }
+
+  createLanterns() {
+    const { glowMap, sites } = this
+    const tint = new T.Color()
 
     const random = rng(197)
     const total = 960
@@ -171,7 +223,10 @@ export class LanternFestival {
   }
 
   update(time, camera, lighting) {
-    if (!this.flights) return
+    if (this.trips.finished) return
+    this.start ??= time
+    this.play(this.hour * 3600 + (time - this.start))
+    if (!this.phase.release) return
     this.glow.visible = lighting
     const m = this.matrix
     this.flights.forEach((site, i) => {
@@ -196,7 +251,8 @@ export class LanternFestival {
 
   dispose() {
     this.group.removeFromParent()
-    for (const mesh of this.group.children) {
+    this.people.removeFromParent()
+    for (const mesh of [...this.group.children, this.people]) {
       mesh.geometry.dispose()
       mesh.material.dispose()
       mesh.dispose()

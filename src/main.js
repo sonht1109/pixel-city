@@ -531,9 +531,11 @@ function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
   if (view.dragon) view.dragon.day = null
+  if (view.festival) view.festival.start = null
   if (now.hour === 0) simulation.midnight(true)
   syncActivities()
   view.traffic(simulation, walkers, metro)
+  syncFestival()
   view.dirty = true
   Object.assign(stats, {
     vehicles: simulation.cars.length,
@@ -805,6 +807,7 @@ function frame(timestamp) {
     if (simulation) {
       syncActivities()
       view.traffic(simulation, walkers, metro)
+      if (view.festival) syncFestival()
       if (settings['show-bubbles']) bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
     }
@@ -1054,7 +1057,7 @@ function applyPerformance(next) {
     previous['lighting-effects'] !== next['lighting-effects']
   )
     displayWeather()
-  if (previous.pedestrians !== next.pedestrians) syncDay()
+  if (previous.pedestrians !== next.pedestrians || previous.traffic !== next.traffic) syncDay()
   view.dirty = true
   if (simulation && ['traffic', 'pedestrians', 'pets'].some((key) => previous[key] !== next[key])) {
     simulation.density = trafficScale[next.traffic]
@@ -1170,6 +1173,22 @@ function currentOpening() {
   // Chiang Mai may already be in a different year from the current pin.
   return openingDate(new Date(Date.now() + 7 * 3600000).getUTCFullYear())
 }
+function syncFestival() {
+  const event = view.festival
+  stats.festivalGuests = event?.guests ?? 0
+  stats.festivalWalkers = event?.trips.walkers.length ?? 0
+  stats.festivalVehicles = event?.trips.vehicles.length ?? 0
+  stats.festivalStage = !!event?.group.visible
+  stats.lanterns = event?.phase.release ? event.lanterns.count : 0
+  let label = now.name
+  if (stats.festivalStage)
+    label = event.phase.release
+      ? 'Lantern release'
+      : event.phase.leaving
+        ? 'Leaving Yi Peng'
+        : 'Yi Peng festival'
+  if ($('activity').textContent !== label) $('activity').textContent = label
+}
 function syncDay() {
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
   const date = $('date')
@@ -1185,11 +1204,9 @@ function syncDay() {
   }).formatRange(new Date(festivalDate), new Date(Date.parse(festivalDate) + 86400000))
   $('release-time').textContent = 'Yi Peng · ' + label + ' · ' + clockText(releaseHour)
   const festival = yiPeng(region, now)
-  view.setFestival(festival, pedestrianScale[settings.pedestrians])
-  stats.festivalGuests = view.festival?.guests ?? 0
-  stats.lanterns = festival?.release ? view.festival.lanterns.count : 0
+  view.setFestival(festival, pedestrianScale[settings.pedestrians], trafficScale[settings.traffic])
+  syncFestival()
   if (festival) {
-    now.name = festival.release ? 'Lantern release' : 'Yi Peng festival'
     if ([noRoutes, sparseMap].includes($('notice').querySelector('span').textContent)) notice('')
   }
   if (walkers) walkers.plan = now
@@ -1199,7 +1216,6 @@ function syncDay() {
   slider.setAttribute('aria-valuetext', now.clock)
   slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
   $('clock').textContent = now.clock
-  $('activity').textContent = now.name
   $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
   for (const button of document.querySelectorAll('[data-day]'))
     button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
@@ -1243,7 +1259,7 @@ $('yi-peng').onclick = () => {
   timeToggle.click()
   load(
     { ...venue, day: preview },
-    { zoom: innerWidth < innerHeight ? 1.7 : 2.05, pitch: 0.48, rotation: -0.28, z: -66, x: 13 },
+    { zoom: innerWidth < innerHeight ? 1.7 : 2, pitch: 0.48, rotation: -0.28, z: -51, x: 9 },
     true,
   )
 }

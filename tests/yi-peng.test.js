@@ -14,13 +14,14 @@ test('the two Yi Peng shows follow the local schedule and stay at the CAD ground
   assert.match(openingDate(2030), /^2030-11-/)
   for (const date of ['2026-11-24', '2026-11-25', '2027-11-13', '2027-11-14']) {
     assert.equal(at(14, date), null)
-    assert.ok(at(14.5, date).crowd < at(19, date).crowd)
+    assert.ok(at(14.5, date))
     assert.equal(at(19.75, date).candles, true)
     assert.equal(at(20, date).release, false)
     assert.equal(at(20.25, date).release, true)
     assert.equal(at(20.74, date).release, true)
     assert.equal(at(20.75, date).release, false)
-    assert.equal(at(21, date), null)
+    assert.equal(at(21, date).leaving, true)
+    assert.equal(at(21.25, date), null)
   }
   assert.equal(at(20.25, '2026-11-23'), null)
   assert.equal(at(20.25, '2026-11-26'), null)
@@ -54,4 +55,64 @@ test('crowds respect pedestrian settings and lanterns rise with simulation time'
   assert.equal(empty.guests, 0)
   assert.equal(empty.lanterns, undefined)
   empty.dispose()
+})
+
+test('guests arrive in stages, walk from a stopped ride to their spot and board again', () => {
+  const event = new LanternFestival(at(14.5), 0.5, null)
+  const { trips } = event
+  const counts = [14.5, 16, 18, 20.25].map((hour) => {
+    event.seek(hour)
+    return event.guests
+  })
+  assert.equal(counts[0], 0)
+  assert.ok(counts[1] > 0 && counts[1] < counts[2] && counts[2] < counts[3])
+  for (const guest of trips.guests) {
+    assert.ok(guest.end - guest.start > (2 * guest.route.length) / guest.speed)
+  }
+  const rider = trips.guests.find((g) => g.ride)
+  const stopped = () => trips.vehicles.some((v) => v.speed === 0 && Math.abs(v.x) <= 4.1)
+  event.play(rider.start)
+  assert.ok(stopped() && trips.walkers.includes(rider))
+  assert.equal(rider.z, 55.8)
+  event.play(rider.start + 1)
+  assert.ok(rider.z < 55.8)
+  event.play((rider.start + rider.end) / 2)
+  assert.ok(rider.standing && !trips.walkers.includes(rider))
+  event.play(rider.end - 0.1)
+  assert.ok(stopped() && trips.walkers.includes(rider) && rider.z > 55)
+  event.play(rider.end)
+  assert.ok(!trips.walkers.includes(rider) && !rider.standing)
+  event.dispose()
+})
+
+test('the last walkers and vehicles clear the grounds before the stage disappears', () => {
+  const camera = new OrthographicCamera()
+  for (const [density, traffic] of [
+    [0, 0.5],
+    [0.5, 0.75],
+    [1, 1],
+  ]) {
+    const event = new LanternFestival(at(20.75), density, null, traffic)
+    const { trips, group } = event
+    const positions = () => [...trips.walkers, ...trips.vehicles].map(({ x, z }) => [x, z])
+    event.update(30, camera, true)
+    const initial = positions()
+    const peak = event.guests
+    event.update(30, camera, true)
+    assert.deepEqual(positions(), initial)
+    event.update(31, camera, true)
+    assert.notDeepEqual(positions(), initial)
+    event.update(930, camera, true)
+    assert.ok(group.visible && trips.vehicles.length)
+    if (density) assert.ok(event.guests < peak && trips.walkers.length)
+    else assert.equal(trips.walkers.length, 0)
+    event.update(1000, camera, true)
+    assert.equal(event.guests, 0)
+    assert.ok(group.visible && trips.vehicles.length && !trips.walkers.length)
+    event.update(1110, camera, true)
+    assert.ok(!group.visible && !trips.vehicles.length && !trips.walkers.length)
+    event.seek(20.25)
+    assert.ok(group.visible && event.phase.release)
+    event.dispose()
+  }
 })
