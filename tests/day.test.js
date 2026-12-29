@@ -16,6 +16,25 @@ import {
 const hanoi = { lat: 21.028, lon: 105.852 }
 const noon = Date.UTC(2026, 11, 25, 5)
 
+test('a picked local date controls the weekday, holiday and seasonal light within this year', () => {
+  const context = { zone: 'Asia/Ho_Chi_Minh', pin: hanoi, codes: ['VN'] }
+  const at = (date, now = noon) => resolveDay({ ...liveDay, date }, context, now)
+  const selected = at('2026-06-21')
+  assert.equal(selected.clock, 'Sun 12:00')
+  assert.equal(selected.weekend, true)
+  assert.equal(selected.holiday, 'classic')
+  assert.equal(selected.sunHeight, sunHeight(hanoi, Date.UTC(2026, 5, 21, 5)))
+  assert.equal(at('2026-02-17').holiday, 'tet')
+  for (const bad of ['2025-11-24', '2027-01-01', '2026-02-29', '2026-13-01', 'junk']) {
+    assert.deepEqual(at(bad), at(undefined))
+  }
+  assert.ok(at('2024-02-29', Date.UTC(2023, 11, 31, 17)).picked)
+  assert.equal(at('2026-06-21', Date.UTC(2026, 11, 31, 17)).date, '2027-01-01')
+  const ny = { zone: 'America/New_York', pin: { lat: 40.71, lon: -74 } }
+  const day = resolveDay({ ...liveDay, date: '2026-07-02', hour: 12 }, ny, noon)
+  assert.equal(day.sunHeight, sunHeight(ny.pin, Date.UTC(2026, 6, 2, 16)))
+})
+
 test('the clock follows the time zone and the weekend of the pin', async () => {
   for (const [lat, lon, codes, zone] of [
     [21.028, 105.852, ['VN', '035'], 'Asia/Ho_Chi_Minh'],

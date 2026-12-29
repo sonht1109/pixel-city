@@ -1,6 +1,7 @@
 import * as T from 'three'
 
 const palettes = {
+  'yi-peng': [0xffc451, 0xff6633, 0xffecac],
   'new-year': [0x12dfff, 0x9940ff, 0xffbd21],
   tet: [0xff1b0d, 0xffaa0d, 0xff3276],
 }

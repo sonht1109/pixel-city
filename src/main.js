@@ -22,6 +22,7 @@ import {
   Flag,
   Flame,
   Copy,
+  ArrowRight,
   Clock,
   Pencil,
   Check,
@@ -65,7 +66,8 @@ import { Metro } from './metro.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
-import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
+import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
+import { clockText, liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
 import { Horns } from './horns.js'
@@ -102,6 +104,7 @@ const icons = () =>
       Flag,
       Flame,
       Copy,
+      ArrowRight,
       Clock,
       Pencil,
       Check,
@@ -139,6 +142,8 @@ let activeEndpoint = buildEndpoint || defaultMapUrl
 let endpointRequest = null
 let hintToken = 0
 const stats = (window.pixelCityStats = {})
+const noRoutes = 'No drivable through-routes here. Showing mapped scenery.'
+const sparseMap = 'Few buildings are mapped here. Showing available detail.'
 const bubbles = new Bubbles($('bubbles'))
 const horns = new Horns()
 let settings = loadPerformance()
@@ -388,7 +393,8 @@ function showLocation() {
   region = target
   zone = pending.zone
   // A new place starts at its own local time.
-  if (push) day = liveDay
+  if (push) day = next.day ?? liveDay
+  if (next.day) pause(false)
   activeCountry = country
   activeCountryCode =
     countryCode || (target.sample || target.pack ? target.regionCodes?.[0] || '' : '')
@@ -515,8 +521,9 @@ function startTraffic() {
     segments: roads.length,
     routes: simulation.paths.length,
   })
-  if (!simulation.paths.length) warning = 'No drivable through-routes here. Showing mapped scenery.'
-  else if (buildings.length < 8) warning = 'Few buildings are mapped here. Showing available detail.'
+  if (view.festival) return
+  if (!simulation.paths.length) warning = noRoutes
+  else if (buildings.length < 8) warning = sparseMap
 }
 
 // Start with the usual traffic of the hour, and give queues some time to form.
@@ -564,6 +571,7 @@ worker.onmessage = ({ data }) => {
   if (data.type === 'ready') {
     startTraffic()
     saveLastPin(pin)
+    if (pin.day) savePlayback(pin, { date: day.date, day: day.type, hour: day.hour, paused })
     view.render.shadowMap.needsUpdate = true
     view.draw()
     if (data.placeName && pin && !pin.name && !region.sample) {
@@ -749,7 +757,7 @@ function syncActivities() {
   if (look.weather !== 'auto' || current || weatherFailed)
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
-  view.dragon?.play(day, simulation.time, paused)
+  view.dragon?.play(day, simulation.time, paused, Date.now() + now.dateShift)
   const dragon = view.dragon?.active && view.dragon.mouth ? view.dragon : null
   if (simulation.ride && view.following?.run !== simulation.ride) {
     if (simulation.ride.platform.waiting === simulation.ride.passenger)
@@ -1046,6 +1054,7 @@ function applyPerformance(next) {
     previous['lighting-effects'] !== next['lighting-effects']
   )
     displayWeather()
+  if (previous.pedestrians !== next.pedestrians) syncDay()
   view.dirty = true
   if (simulation && ['traffic', 'pedestrians', 'pets'].some((key) => previous[key] !== next[key])) {
     simulation.density = trafficScale[next.traffic]
@@ -1157,8 +1166,32 @@ document.addEventListener('keydown', (event) => {
   if (timeControls.contains(document.activeElement)) timeToggle.focus()
   timeToggle.click()
 })
+function currentOpening() {
+  // Chiang Mai may already be in a different year from the current pin.
+  return openingDate(new Date(Date.now() + 7 * 3600000).getUTCFullYear())
+}
 function syncDay() {
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
+  const date = $('date')
+  const year = now.date.slice(0, 4)
+  date.min = year + '-01-01'
+  date.max = year + '-12-31'
+  date.value = now.date
+  const festivalDate = currentOpening()
+  const label = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).formatRange(new Date(festivalDate), new Date(Date.parse(festivalDate) + 86400000))
+  $('release-time').textContent = 'Yi Peng · ' + label + ' · ' + clockText(releaseHour)
+  const festival = yiPeng(region, now)
+  view.setFestival(festival, pedestrianScale[settings.pedestrians])
+  stats.festivalGuests = view.festival?.guests ?? 0
+  stats.lanterns = festival?.release ? view.festival.lanterns.count : 0
+  if (festival) {
+    now.name = festival.release ? 'Lantern release' : 'Yi Peng festival'
+    if ([noRoutes, sparseMap].includes($('notice').querySelector('span').textContent)) notice('')
+  }
   if (walkers) walkers.plan = now
   simulation?.busHours(now.hour)
   const slider = $('hour')
@@ -1167,7 +1200,7 @@ function syncDay() {
   slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
   $('clock').textContent = now.clock
   $('activity').textContent = now.name
-  $('now').setAttribute('aria-pressed', day.hour === 'auto' && day.type === 'auto')
+  $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
   for (const button of document.querySelectorAll('[data-day]'))
     button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
   displayWeather()
@@ -1181,7 +1214,11 @@ function restart() {
 }
 function changeDay(change) {
   day = { ...day, ...change }
-  savePlayback(pin, { day: day.type, ...(change.hour != null ? { hour: day.hour } : {}) })
+  savePlayback(pin, {
+    date: day.date,
+    day: day.type,
+    ...(change.hour != null ? { hour: day.hour } : {}),
+  })
   syncDay()
   restart()
 }
@@ -1193,12 +1230,29 @@ $('hour').onchange = () => {
   savePlayback(pin, { hour: day.hour })
   restart()
 }
-$('now').onclick = () => changeDay(liveDay)
+$('date').onchange = () => {
+  const input = $('date')
+  if (input.validity.valid) changeDay({ date: input.value, type: 'auto' })
+}
+$('date').onblur = () => {
+  $('date').value = now.date
+}
+$('yi-peng').onclick = () => {
+  const preview = { date: currentOpening(), hour: releaseHour, type: 'auto' }
+  if ($('yi-peng').matches(':focus-visible')) timeToggle.focus()
+  timeToggle.click()
+  load(
+    { ...venue, day: preview },
+    { zoom: innerWidth < innerHeight ? 1.7 : 2.05, pitch: 0.48, rotation: -0.28, z: -66, x: 13 },
+    true,
+  )
+}
+$('now').onclick = () => changeDay({ ...liveDay, date: undefined })
 for (const button of document.querySelectorAll('[data-day]'))
   button.onclick = () => changeDay({ type: button.dataset.day })
 // Align clock updates to the minute so a live run leaves at local midnight.
 function tick() {
-  if (day.hour === 'auto' || look.theme === 'auto') {
+  if (day.hour === 'auto' || look.theme === 'auto' || day.date) {
     const previous = now.hour
     syncDay()
     if (previous >= 23 && now.hour < 1) simulation?.midnight()
@@ -1220,6 +1274,7 @@ $('share').onclick = () => {
   url.searchParams.set('hour', day.hour)
   url.searchParams.set('day', day.type)
   for (const [k, v] of Object.entries(look)) url.searchParams.set(k, v)
+  url.searchParams.set('date', now.picked ? now.date : 'auto')
   $('link').value = url.href
   $('copy').querySelector('span').textContent = 'Copy link'
   dialog.showModal()

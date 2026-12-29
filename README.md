@@ -69,6 +69,7 @@
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+- [x] Visit the annual Yi Peng lantern release in Chiang Mai with a crowd, candle ceremony and fireworks.
 - [x] Watch Cầu Rồng breathe fire and spray water in Đà Nẵng. Search for `16.0611, 108.227`, set **Weekend** and **21:00**, press Play if paused, then select the flame button. The simulation runs two rounds of nine fire bursts, three water rounds and changing lights until 21:15. Live mode schedules the show on Friday through Sunday, January 1, April 30, May 1, September 2 and the app’s Tết dates. Special event changes are not synced.
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
@@ -96,7 +97,7 @@ Open the URL printed by Vite. To share a built preview on your network, use `npm
 
 Select **Search** next to the city name or tap the magnifying glass on mobile. Enter an address or place name, press **Go** or Enter, then choose a match. Try `Hồ Hoàn Kiếm`, `วัดพระแก้ว กรุงเทพมหานคร` or `天安门 北京`. If the right result is missing, try separating the place and city with a space. House numbers and local names depend on OpenStreetMap coverage.
 
-Returning to the homepage opens the last successfully loaded pin with its manually chosen hour, day type and pause state. Clearing recent searches also forgets that pin and its playback settings. A new location starts at its own local time.
+Returning to the homepage opens the last successfully loaded pin with its manually chosen date, hour, day type and pause state. Clearing recent searches also forgets that pin and its playback settings. A new location starts at its own local time.
 
 This browser remembers your performance settings, pin visibility, horn sounds, theme, time of day and weather. Driving-side overrides are saved separately for each country. Saved horn sounds start after a click or key press. Explicit settings in a shared link take priority for that visit and leave your saved choices intact.
 
@@ -108,7 +109,7 @@ The form shows whether the pin is covered locally. During a new search the previ
 
 - Drag to pan, scroll to zoom and right-drag or Shift-drag to rotate. On touchscreens, use two fingers to pinch and twist. Arrow keys pan, Q and E rotate, and + and − zoom.
 - The compass points north and resets rotation when pressed. The target button recenters the pin and resets zoom. Settings control shadows, the pin, driving side, time of day, weather, theme and saved maps.
-- Press the clock beside Pause to show or hide the time controls. The slider picks the **hour of the day**. **Now** follows the local time of the place, and **Workday** and **Weekend** override its weekday. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
+- Press the clock beside Pause to show or hide the time controls. Pick a **Local date** in the current year at the pin and adjust the hour with the slider. The selected date sets the weekday, daylight, automatic holiday theme and scheduled shows. **Workday** and **Weekend** override the weekday. **Now** restores the live local date and time. Picking an hour starts the streets again with the usual traffic of that hour. Pause freezes traffic, walkers and falling rain or snow. **Share view** copies the location, camera, date, hour, day type, driving side, pause state, time of day, weather and theme into a URL. Each browser runs its own simulation.
 
 ### Performance settings
 
@@ -182,6 +183,10 @@ Office workers wear suits, waistcoats or blouses and carry a work bag. Students 
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
 
+Open the clock and choose **Chiang Mai lantern festival** to jump to the first release at **20:15** in Thailand. The pin is the [CAD Cultural Center Lanna arrival point](https://ticket.chiangmainightsafari.com/en/manual/guide-for-fit-cad-khomloy-sky-lantern-festival-24-25-november-2026/) in Mae On, Chiang Mai (`18.766364, 99.242175`). The layout and crowd are illustrative. Visitors gather from 14:30, candles light at 19:40 and lanterns rise from 20:15 until 20:45. The grounds clear at 21:00. **Pedestrians** controls the audience size. **Lighting effects** controls the halos and fireworks.
+
+Both nights follow the same programme. Use **Local date** to switch nights. The [2026 dates are November 24–25](https://yipenglanternfestival.in.th/event/chiang-mai-cad-yi-peng-khomloy-sky-lantern-festival-2026/) and the [2027 dates are November 13–14](https://yipenglanternfestival.in.th/event/chiang-mai-cad-yi-peng-khomloy-sky-lantern-festival-2027/). For later years the simulation estimates the November full moon until published dates are added to `src/yi-peng.js`. Dates outside the pin’s current year revert to today, including in saved and shared views. Live weather still uses current conditions.
+
 ### Bus stops
 
 Try [34 Văn Cao in Hanoi](https://pixel-city.sonht.top/?lat=21.0390429&lon=105.8153893&hour=9&zoom=4) or the Hoàn Kiếm Lake sample. Passengers stand under a glass roof with an open entrance facing the street. The shelter stays visible even when map icons are hidden.
@@ -236,7 +241,7 @@ If a check fails, the browser retries after five minutes. It keeps the last cond
 
 [Time, weather and theme settings](src/atmosphere.js) change lights, fog and shader uniforms. Loaded tiles stay as built. At night, some windows light up and lamps, signals and headlights glow. Rain darkens surfaces and adds puddles to paved ground. Snow settles on flat surfaces. Rain and snow are instanced particles.
 
-**Settings → Atmosphere → Holiday theme** defaults to **Auto**. The pin’s local date determines the theme, even when you set the simulation hour manually. Choose **Classic** to keep the original trees all year, or pick any holiday to preview it. A shared link preserves the selected mode for that visit.
+**Settings → Atmosphere → Holiday theme** defaults to **Auto**. The selected date determines the theme, defaulting to today at the pin. Choose **Classic** to keep the original trees all year, or pick any holiday to preview it. A shared link preserves the selected mode for that visit.
 
 | Theme | Automatic dates | Decorations |
 | --- | --- | --- |

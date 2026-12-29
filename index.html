@@ -267,6 +267,7 @@
           </button>
         </div>
         <div class="card day" id="time-controls" hidden>
+          <label for="date">Local date<input type="date" id="date" required /></label>
           <label for="hour"
             ><span id="status"></span><span id="activity"></span
             ><output for="hour" id="clock"></output
@@ -287,6 +288,22 @@
             <button data-day="workday" aria-pressed="false">Workday</button>
             <button data-day="weekend" aria-pressed="false">Weekend</button>
           </div>
+          <button id="yi-peng" title="Visit the Yi Peng lantern festival in Chiang Mai">
+            <svg
+              width="24"
+              height="30"
+              viewBox="0 0 24 30"
+              aria-hidden="true"
+              shape-rendering="crispEdges"
+            >
+              <path fill="#9c381f" d="M3 2h18v3h2v15h-2v3h-3v2h-4v3h-4v-3H6v-2H3v-3H1V5h2z" />
+              <path fill="#ff7925" d="M5 4h14v2h2v13h-2v2H5v-2H3V6h2z" />
+              <path fill="#ffba32" d="M6 6h12v13H6z" />
+              <path fill="#fff4a2" d="M10 10h4v3h2v6H8v-6h2z" />
+            </svg>
+            <span>Chiang Mai lantern festival<small id="release-time"></small></span>
+            <i data-lucide="arrow-right"></i>
+          </button>
         </div>
       </div>
       <nav aria-label="Map controls">

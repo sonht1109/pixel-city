@@ -51,25 +51,37 @@ export function holiday(year, month, day) {
 }
 
 /** Local time at the pin. The hour has a fraction, so 8.25 is 08:15. */
-export function localTime(zone, now, codes = []) {
+function civilTime(zone, now) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
     hourCycle: 'h23',
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
-    weekday: 'short',
     hour: 'numeric',
     minute: 'numeric',
   }).formatToParts(now)
   const read = (type) => parts.find((part) => part.type === type).value
-  const weekday = read('weekday')
+  const date = Date.UTC(+read('year'), +read('month') - 1, +read('day'))
   return {
-    weekday,
-    holiday: holiday(+read('year'), +read('month'), +read('day')),
+    date,
     hour: Number(read('hour')) + Number(read('minute')) / 60,
-    weekend: weekendDays(codes).includes(names.indexOf(weekday) + 1),
   }
+}
+
+function calendar(date, codes) {
+  const d = new Date(date)
+  const index = (d.getUTCDay() + 6) % 7
+  return {
+    weekday: names[index],
+    holiday: holiday(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()),
+    weekend: weekendDays(codes).includes(index + 1),
+  }
+}
+
+export function localTime(zone, now, codes = []) {
+  const { date, hour } = civilTime(zone, now)
+  return { ...calendar(date, codes), hour }
 }
 
 export function clockText(hour) {
@@ -242,24 +254,44 @@ export const liveDay = { hour: 'auto', type: 'auto' }
 export function pickDay(read) {
   const hour = Number(read('hour') || NaN)
   const type = read('day')
+  const date = read('date')
   return {
     hour: hour >= 0 && hour < 24 ? hour : 'auto',
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}),
     type: ['workday', 'weekend'].includes(type) ? type : 'auto',
   }
 }
 
 /** Resolve the picked day at one moment, with the light of its hour. */
-export function resolveDay({ hour, type }, { zone, pin, codes }, now) {
-  const local = localTime(zone, now, codes)
+export function resolveDay({ hour, type, date }, { zone, pin, codes }, now) {
+  const local = civilTime(zone, now)
+  const year = new Date(local.date).getUTCFullYear()
+  // Reject impossible dates (including rolled-over February 29) and stale links.
+  const picked =
+    typeof date === 'string' &&
+    Number.isFinite(Date.parse(date)) &&
+    date.startsWith(year + '-') &&
+    new Date(date).toISOString().slice(0, 10) === date
+  const selected = picked ? Date.parse(date) : local.date
+  const civil = calendar(selected, codes)
   const at = hour === 'auto' ? local.hour : hour
-  const weekend = type === 'auto' ? local.weekend : type === 'weekend'
-  const today = hour === 'auto' && type === 'auto'
-  const height = sunHeight(pin, now + (at - local.hour) * hourMs)
+  const weekend = type === 'auto' ? civil.weekend : type === 'weekend'
+  let instant = +now + (selected - local.date) + (at - local.hour) * hourMs
+  if (selected !== local.date) {
+    // The UTC offset may differ on the chosen day due to daylight saving.
+    const actual = civilTime(zone, instant)
+    instant += selected - actual.date + (at - actual.hour) * hourMs
+  }
+  const height = sunHeight(pin, instant)
   return {
     ...activity(at, weekend),
-    holiday: local.holiday,
+    date: new Date(selected).toISOString().slice(0, 10),
+    picked,
+    dateShift: selected - local.date,
+    holiday: civil.holiday,
     weekend,
-    clock: (today ? local.weekday + ' ' : '') + clockText(at),
+    clock:
+      (type === 'auto' && (picked || hour === 'auto') ? civil.weekday + ' ' : '') + clockText(at),
     light: lightLabel(height),
     sunHeight: height,
   }

@@ -5,6 +5,7 @@ import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { Fireworks } from './fireworks.js'
 import { DragonShow } from './dragon-show.js'
+import { LanternFestival } from './lanterns.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -693,6 +694,7 @@ export class View {
   }
 
   reset(region, camera = {}) {
+    this.setFestival(null)
     this.fireworks.reset()
     this.dragon?.dispose()
     this.dragon = null
@@ -963,9 +965,22 @@ export class View {
     this.scene.add(this.dragon.mesh)
   }
 
+  setFestival(state, density) {
+    const key =
+      state && [state.x, state.z, state.crowd, density, state.candles, state.release].join()
+    if (this.festivalKey === key) return
+    this.festivalKey = key
+    this.festival?.dispose()
+    this.festival = state && new LanternFestival(state, density, this.pools.material.map)
+    if (this.festival) this.scene.add(this.festival.group)
+    this.dirty = true
+  }
+
   traffic(sim, walkers, metro) {
     this.clock = sim.time
-    this.fireworks.update(this.lighting ? this.look.fireworks : null, this.clock, this.camera)
+    this.festival?.update(this.clock, this.camera, this.lighting)
+    const fireworks = this.festival?.lanterns ? 'yi-peng' : this.look.fireworks
+    this.fireworks.update(this.lighting ? fireworks : null, this.clock, this.camera)
     const { camera, vector } = this
     for (const mesh of this.trafficMeshes) mesh.count = 0
     const put = (mesh, ...args) => {

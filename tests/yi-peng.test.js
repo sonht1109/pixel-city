@@ -1,0 +1,57 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { OrthographicCamera } from 'three'
+import { area } from '../src/map.js'
+import { yiPeng, openingDate, venue } from '../src/yi-peng.js'
+import { LanternFestival } from '../src/lanterns.js'
+
+const region = area(venue)
+const at = (hour, date = '2026-11-24') => yiPeng(region, { hour, date })
+
+test('the two Yi Peng shows follow the local schedule and stay at the CAD grounds', () => {
+  assert.equal(openingDate(2025), '2025-11-05')
+  assert.equal(openingDate(2027), '2027-11-13')
+  assert.match(openingDate(2030), /^2030-11-/)
+  for (const date of ['2026-11-24', '2026-11-25', '2027-11-13', '2027-11-14']) {
+    assert.equal(at(14, date), null)
+    assert.ok(at(14.5, date).crowd < at(19, date).crowd)
+    assert.equal(at(19.75, date).candles, true)
+    assert.equal(at(20, date).release, false)
+    assert.equal(at(20.25, date).release, true)
+    assert.equal(at(20.74, date).release, true)
+    assert.equal(at(20.75, date).release, false)
+    assert.equal(at(21, date), null)
+  }
+  assert.equal(at(20.25, '2026-11-23'), null)
+  assert.equal(at(20.25, '2026-11-26'), null)
+  assert.equal(
+    yiPeng(area({ lat: 18.7883, lon: 98.9853 }), { date: '2026-11-24', hour: 20.25 }),
+    null,
+  )
+  assert.equal(at(20.25).x, region.x)
+  assert.equal(at(20.25).z, region.z)
+})
+
+test('crowds respect pedestrian settings and lanterns rise with simulation time', () => {
+  const camera = new OrthographicCamera()
+  const event = new LanternFestival(at(20.25), 0.5, null)
+  assert.ok(event.guests > 700)
+  assert.ok(event.lanterns.count > 500)
+  const positions = () => event.lanterns.instanceMatrix.array.slice()
+  event.update(30, camera, true)
+  const start = positions()
+  event.update(30, camera, true)
+  assert.deepEqual(positions(), start)
+  event.update(31, camera, false)
+  assert.equal(event.glow.visible, false)
+  const end = positions()
+  assert.ok(end.every(Number.isFinite))
+  let rising = 0
+  for (let i = 13; i < end.length; i += 16) if (end[i] > start[i]) rising++
+  assert.ok(rising > event.lanterns.count * 0.9)
+  event.dispose()
+  const empty = new LanternFestival(at(18), 0, null)
+  assert.equal(empty.guests, 0)
+  assert.equal(empty.lanterns, undefined)
+  empty.dispose()
+})
