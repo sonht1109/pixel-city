@@ -835,6 +835,7 @@ export class View {
     const marker = document.querySelector('#marker')
     marker.style.setProperty('--lift', this.pinLift + 'px')
     marker.style.transform = `translate(${((pin.x + 1) * w) / 2 - 22}px,${((1 - pin.y) * h) / 2 - 54 - this.pinLift}px)`
+    document.querySelector('#countdown').classList.toggle('close-up', cam.zoom >= 2.4)
     document.querySelector('#compass svg').style.transform = `rotate(${a}rad)`
     const bar = document.querySelector('#scale'),
       metres = this.scale > 20 ? 2 : this.scale > 7 ? 10 : this.scale < 2.5 ? 50 : 20

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { area, samples } from '../src/map.js'
 import {
   countdownHour,
+  crowdHour,
   hanoi,
   hanoiPhase,
   lake,
@@ -165,4 +166,69 @@ test('the audience stays through the fireworks and the last shuttle clears befor
     assert.ok(show.group.visible && show.guests === peak && show.phase.countdown === 10)
     show.dispose()
   }
+})
+
+test('spectators stand in a wave, bounce on the count and jump highest together at midnight', () => {
+  const show = new LakeShow(hanoi(region, eve), 1)
+  const seats = show.trips.guests.map((g) => g.seat)
+  const poses = show.field.instanceMatrix.array
+  const height = (part) => poses[part * 16 + 13]
+  show.seek(crowdHour)
+  assert.equal(show.seconds, -11)
+  const resting = poses.slice()
+  const lift = (part) => height(part) - resting[part * 16 + 13]
+
+  show.play(-9.6, true)
+  assert.ok(seats.some(({ head }) => lift(head) > 0.25))
+  assert.ok(seats.some(({ head }) => lift(head) === 0))
+  show.play(-5.5, true)
+  assert.ok(seats.every(({ head }) => lift(head) > 0.3))
+  assert.ok(seats.every(({ limbs }) => limbs.some(({ arm }) => lift(arm) > 1)))
+  const hands = poses.slice()
+  show.play(-5, true)
+  assert.ok(
+    seats.some(({ limbs }) =>
+      limbs.some(({ arm }) => hands[arm * 16 + 12] !== poses[arm * 16 + 12]),
+    ),
+  )
+  const hops = seats.map(({ head }) => lift(head))
+  assert.ok(Math.min(...hops) > 0.4 && Math.max(...hops) - Math.min(...hops) > 0.1)
+  const highest = Math.max(...hops)
+  show.play(0, true)
+  assert.ok(
+    seats.every(
+      ({ head, limbs }) => lift(head) > highest && limbs.every(({ arm }) => lift(arm) > 1.5),
+    ),
+  )
+  assert.ok(poses.every(Number.isFinite))
+  assert.ok(show.sticks.visible && show.sticks.count === seats.length)
+  assert.ok(show.sticks.instanceMatrix.array.every(Number.isFinite))
+  show.play(14, true)
+  assert.deepEqual(poses, resting)
+  assert.ok(!show.sticks.visible)
+  show.dispose()
+})
+
+test('cheers follow pause and replay without changing the attendance or boarding poses', () => {
+  const show = new LakeShow(hanoi(region, eve), 0.5)
+  const poses = show.field.instanceMatrix.array
+  show.update(30, null, true)
+  show.update(35, null, true)
+  const cheering = poses.slice()
+  const lights = show.sticks.instanceMatrix.array.slice()
+  show.update(35, null, false, true)
+  assert.deepEqual(poses, cheering)
+  assert.ok(!show.sticks.visible)
+  show.update(35, null, true, true)
+  assert.deepEqual(show.sticks.instanceMatrix.array, lights)
+  show.seek(24.25)
+  const leaving = new LakeShow(hanoi(region, { date: '2027-01-01', hour: 0.25 }), 0.5)
+  assert.deepEqual(poses, leaving.field.instanceMatrix.array)
+  assert.ok(!show.sticks.visible)
+  show.play(-5, true)
+  assert.deepEqual(poses, cheering)
+  const empty = new LakeShow(hanoi(region, eve), 0)
+  empty.play(0, true)
+  assert.equal(empty.sticks.visible, false)
+  for (const event of [show, leaving, empty]) event.dispose()
 })

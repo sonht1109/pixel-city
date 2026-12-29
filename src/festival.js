@@ -30,7 +30,7 @@ export function solid(geometry, count) {
   )
 }
 
-const shirts = [0xffdba2, 0xf26651, 0x65bdb2, 0xf0a12a, 0x6787bf, 0xc36491, 0xfff2d1]
+export const shirts = [0xffdba2, 0xf26651, 0x65bdb2, 0xf0a12a, 0x6787bf, 0xc36491, 0xfff2d1]
 
 // Keep a guest's models and travel record together so stepping through time
 // swaps the walker for the same person at their place in the crowd.

@@ -1,7 +1,8 @@
 import { AdditiveBlending, Color } from 'three'
 import { rng } from './map.js'
-import { Festival, audienceBuilder, solid, voxel } from './festival.js'
+import { Festival, solid, voxel } from './festival.js'
 import { Fireworks, rise } from './fireworks.js'
+import { seatGuests, cheerLights, cheer } from './lake-crowd.js'
 import { path } from './festival-trips.js'
 import {
   hanoiPhase,
@@ -82,7 +83,6 @@ function promenade(box) {
 
 // A floating stage facing the east promenade. Local +z points towards the crowd.
 function stage(boxes, density) {
-  const random = rng(3112)
   const box = (...parts) => boxes.push(parts)
   promenade(box)
   box(0, 0, 9, 72, 0.44, 24, 0x473869)
@@ -103,13 +103,7 @@ function stage(boxes, density) {
       box(side * 35, 0.7, i * 2 - 2, 0.5, 1, 0.5, i % 2 ? gold : pink)
     }
   }
-  const { guests, add } = audienceBuilder(boxes, random)
-  for (let row = 0; row < 14; row++)
-    for (let col = -23; col <= 23; col++) {
-      if (col % 12 === 0) continue
-      add(col * column + random() * 0.4, row * 1.4 + random() * 0.4, random() < density)
-    }
-  return guests
+  return seatGuests(boxes, density, column)
 }
 
 // Seven-segment display on the stage, readable even with the tools hidden.
@@ -148,6 +142,8 @@ export class LakeShow extends Festival {
     this.group.rotation.y = lakeAngle
     this.year = state.year
     this.midnight = state.midnight
+    this.sticks = cheerLights(guests)
+    this.group.add(this.sticks)
     this.screen = solid(voxel(), 28)
     this.screen.frustumCulled = false
     this.group.add(this.screen)
@@ -218,6 +214,7 @@ export class LakeShow extends Festival {
   play(seconds, lighting) {
     this.seconds = Math.min(seconds, clearBy)
     this.updateAttendance(this.seconds)
+    cheer(this, this.seconds, lighting)
     this.phase = hanoiPhase(this.seconds, this.year)
     this.display(this.phase.countdown ?? this.year)
     this.reflections.visible = lighting && !!this.phase.set

@@ -6,6 +6,7 @@ import { exitTime } from './shuttle-times.js'
 export const lake = { lat: 21.02744, lon: 105.85314, name: 'Hoàn Kiếm Lake, Hanoi' }
 export const lakeAngle = 1.44
 export const countdownHour = 24 - 10 / 3600
+export const crowdHour = countdownHour - 1 / 3600
 export const showEnd = 10 * 60
 // All attendance times are seconds relative to midnight, including Dec 31.
 export const gates = -6 * 3600
@@ -19,6 +20,7 @@ export function hanoiMoments(year) {
   return [
     { label: 'Arrivals · 19:00', date: eve, hour: 19 },
     { label: 'Stage show · 20:00', date: eve, hour: 20 },
+    { label: 'Crowd view · 23:59:49', date: eve, hour: crowdHour },
     { label: 'Countdown · 23:59:50', date: eve, hour: countdownHour },
     { label: 'Fireworks · 00:00', date: morning, hour: 0 },
     { label: 'Departures · 00:15', date: morning, hour: 0.25 },

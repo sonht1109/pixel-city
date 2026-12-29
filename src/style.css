@@ -205,6 +205,13 @@ a {
 #countdown.greeting strong {
   font-size: clamp(56px, 11vmin, 102px);
 }
+/* Leave the stage digits clear in the close-up from the side. */
+@media (orientation: landscape) {
+  #countdown.close-up {
+    left: 77%;
+    top: max(99px, 22%);
+  }
+}
 main:has(#countdown:not([hidden])) #marker,
 #marker.on-stage {
   display: none;
