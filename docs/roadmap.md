@@ -67,6 +67,7 @@ See the [original concept](design.md) for the project goals and the [Windows wal
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+- [x] Count down to midnight on New Year’s Eve and watch fireworks over Hoàn Kiếm Lake in Hanoi.
 - [x] Jump to the Đà Nẵng International Fireworks Festival and watch spectators fill the riverside grandstands.
 - [x] Visit the annual Yi Peng lantern release in Chiang Mai with a crowd, candle ceremony and fireworks.
 - [x] Watch crowds trade splashes on Bangkok’s Khao San Road during [Songkran](guide.md#songkran).

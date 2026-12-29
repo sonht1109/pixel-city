@@ -546,7 +546,7 @@ function settle() {
   if (view.events.festival) view.events.festival.start = null
   if (now.hour === 0) simulation.midnight(true)
   syncActivities()
-  view.traffic(simulation, walkers, metro)
+  view.traffic(simulation, walkers, metro, paused)
   syncFestival()
   view.dirty = true
   Object.assign(stats, {
@@ -823,7 +823,7 @@ function frame(timestamp) {
   if (view.dirty || running) {
     if (simulation) {
       syncActivities()
-      view.traffic(simulation, walkers, metro)
+      view.traffic(simulation, walkers, metro, paused)
       if (view.events.festival) syncFestival()
       if (settings['show-bubbles']) bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
@@ -1197,6 +1197,7 @@ const playback = playbackControls({
 
 function syncFestival() {
   const event = view.events.festival
+  playback.countdown(view.events.selection?.state.kind === 'hanoi' ? event?.phase : null)
   stats.festivalGuests = event?.guests ?? 0
   stats.festivalWalkers = event?.walkers.length ?? 0
   stats.festivalVehicles = event?.vehicles.length ?? 0

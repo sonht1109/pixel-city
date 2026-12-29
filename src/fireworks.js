@@ -13,7 +13,7 @@ const palettes = {
   'new-year': [0x12dfff, 0x9940ff, 0xffbd21],
   tet: [0xff1b0d, 0xffaa0d, 0xff3276],
 }
-const rise = 0.9
+export const rise = 0.9
 const lifetime = 1.85
 const sparks = 72
 const trail = 5
@@ -70,7 +70,16 @@ export class Fireworks {
   // Stagger five launch points along Hàn River Port. Reconstruct each
   // shell from its cue so pausing or toggling lighting keeps it in place.
   volley(time, index, night, set) {
-    const elapsed = time + index * 0.55
+    const x = (index - 2) * 22
+    this.shell(time + index * 0.55, index, night, set, {
+      x,
+      z: -423 - x * 0.1,
+      height: index % 2 ? 132 : 72,
+      radius: index % 2 ? 35 : 24,
+    })
+  }
+
+  shell(elapsed, index, night, set, { x, height, z, radius }) {
     const cue = Math.floor(elapsed / 2.8)
     const age = elapsed - cue * 2.8
     this.flash = age < rise ? 0 : Math.max(0, 1 - (age - rise) / lifetime)
@@ -84,9 +93,8 @@ export class Fireworks {
       const random = rng(seed)
       const colors = riverColors[(night + set + cue) % riverColors.length]
       this.flare = colors[index % colors.length]
-      this.radius = (index % 2 ? 35 : 24) + random() * 12
-      const x = (index - 2) * 22
-      this.center.set(x, (index % 2 ? 132 : 72) + random() * 30, -423 - x * 0.1)
+      this.radius = radius + random() * 12
+      this.center.set(x, height + random() * 30, z)
       this.burst(random, colors, index % colors.length, random() * Math.PI * 2)
     }
     this.draw(age, true)

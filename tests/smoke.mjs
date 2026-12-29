@@ -20,7 +20,9 @@ try {
     downloads = []
   const renderers = new Set()
   context.on('request', (req) => {
-    const renderer = req.url().match(/assets\/(grandstand|lanterns|dragon-show|water-fight)-/)
+    const renderer = req
+      .url()
+      .match(/assets\/(grandstand|lanterns|dragon-show|water-fight|lake-show)-/)
     if (renderer) renderers.add(renderer[1])
     if (req.url().includes('/data/')) downloads.push(req.url())
   })
@@ -862,6 +864,28 @@ try {
     assert.deepEqual(providers, [])
     await context.unroute('**/api/interpreter?*')
   }
+  // Visit the preview, then join the live show on the last second in Hanoi.
+  await page.click('#events-toggle')
+  await page.click('#hanoi')
+  const countdown = await ready()
+  assert.equal(countdown.source, 'sample')
+  assert.ok(renderers.has('lake-show'))
+  assert.equal(countdown.fireworksSet, 0)
+  assert.ok(await page.isVisible('#countdown'))
+  assert.equal(await page.inputValue('#date'), '2026-12-31')
+  assert.ok(await page.isHidden('#night-picker'))
+  await page.click('#time-toggle')
+  await context.clock.setFixedTime(new Date('2026-12-31T16:59:59Z'))
+  await page.click('#now')
+  await page.waitForFunction(() => document.querySelector('#countdown strong').textContent === '1')
+  await context.clock.setFixedTime(new Date('2026-12-31T17:00:00Z'))
+  await page.waitForFunction(() => pixelCityStats.fireworksSet === 1)
+  assert.equal(await page.innerText('#countdown span'), 'Happy New Year!')
+  assert.equal(await page.innerText('#countdown strong'), '2027')
+  assert.equal(await page.inputValue('#date'), '2027-01-01')
+  await page.fill('#hour', '12')
+  assert.ok(await page.isHidden('#countdown'))
+  assert.equal(await page.evaluate(() => pixelCityStats.fireworksSet), 0)
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

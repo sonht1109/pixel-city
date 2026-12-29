@@ -29,7 +29,17 @@ export class SceneEvents {
 
   setFestival(state, density, traffic) {
     const key =
-      state && [state.kind, state.x, state.z, state.date, density, traffic, state.candles].join()
+      state &&
+      [
+        state.kind,
+        state.x,
+        state.z,
+        state.date,
+        state.midnight,
+        density,
+        traffic,
+        state.candles,
+      ].join()
     if (key === this.festivalKey) {
       if (state) {
         this.selection.state = state
@@ -53,18 +63,24 @@ export class SceneEvents {
     try {
       const { kind } = selection.state
       const renderer = await {
+        hanoi: () => import('./lake-show.js'),
         diff: () => import('./grandstand.js'),
         'yi-peng': () => import('./lanterns.js'),
         songkran: () => import('./water-fight.js'),
       }[kind]()
       if (this.selection !== selection) return
       const { state } = selection
-      this.festival =
-        kind === 'songkran'
-          ? new renderer.WaterFight(state, density)
-          : kind === 'diff'
-            ? new renderer.FireworksFestival(state, density, traffic)
-            : new renderer.LanternFestival(state, density, this.view.pools.material.map, traffic)
+      if (kind === 'hanoi') this.festival = new renderer.LakeShow(state, density)
+      else if (kind === 'songkran') this.festival = new renderer.WaterFight(state, density)
+      else if (kind === 'diff')
+        this.festival = new renderer.FireworksFestival(state, density, traffic)
+      else
+        this.festival = new renderer.LanternFestival(
+          state,
+          density,
+          this.view.pools.material.map,
+          traffic,
+        )
       this.view.scene.add(this.festival.group, this.festival.people)
       this.view.dirty = true
     } catch (error) {

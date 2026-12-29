@@ -173,6 +173,41 @@ a {
   width: 17px;
   height: 17px;
 }
+#countdown {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
+  color: #fff9de;
+  font-size: clamp(17px, 3.4vmin, 30px);
+  font-weight: 800;
+  text-shadow:
+    0 2px 2px #150e32,
+    0 0 8px #150e32;
+}
+#countdown strong {
+  display: block;
+  font:
+    clamp(74px, 16vmin, 148px) / 0.78 'VT323',
+    monospace;
+  color: #ffda65;
+  text-shadow:
+    0 0.045em #b14948,
+    0 0.08em #311740,
+    0 0 0.18em #38175e;
+}
+#countdown.greeting {
+  top: max(82px, 17%);
+}
+#countdown.greeting strong {
+  font-size: clamp(56px, 11vmin, 102px);
+}
+main:has(#countdown:not([hidden])) #marker {
+  display: none;
+}
 #bubbles {
   position: absolute;
   isolation: isolate;
@@ -545,7 +580,7 @@ nav {
   bottom: calc(100% + 256px);
 }
 .traffic:has(.events:not([hidden])) .playback button::after {
-  bottom: calc(100% + 320px);
+  bottom: calc(100% + 384px);
 }
 .playback button[aria-expanded='true']::after {
   display: none;
@@ -1112,7 +1147,7 @@ dialog::backdrop {
     bottom: 374px;
   }
   .traffic:has(.events:not([hidden])) + nav {
-    bottom: 434px;
+    bottom: 498px;
   }
 }
 
@@ -1132,7 +1167,7 @@ dialog::backdrop {
   }
 }
 
-@media (max-width: 460px) and (max-height: 590px) {
+@media (max-width: 460px) and (max-height: 654px) {
   .traffic:has(.events:not([hidden])) + nav {
     display: none;
   }

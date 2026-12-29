@@ -2,6 +2,7 @@ import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
 import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
 import { khaoSan, songkran, songkranDates, splashHour } from './songkran.js'
 import { clockText, liveDay } from './day.js'
+import { hanoi, lake, countdownHour } from './hanoi.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -23,7 +24,8 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       if (!panel.hidden) return close(panel)
       panel.hidden = false
       toggle.setAttribute('aria-expanded', 'true')
-      if (panel === events && toggle.matches(':focus-visible')) $('diff').focus()
+      if (panel === events && toggle.matches(':focus-visible'))
+        events.querySelector('button').focus()
     }
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || panel.hidden || document.querySelector('dialog').open) return
@@ -68,8 +70,8 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       monthDay.formatRange(new Date(days[0]), new Date(days[2])) +
       ' · ' +
       clockText(splashHour)
-    $('night-picker').hidden = !festival
-    if (!festival) return
+    $('night-picker').hidden = !festival || festival.kind === 'hanoi'
+    if ($('night-picker').hidden) return
     const daytime = festival.kind === 'songkran'
     $('festival-label').textContent = daytime ? 'Festival day' : 'Festival night'
     const options = {
@@ -110,6 +112,12 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     close(events)
     load({ ...place, day: { type: 'auto', ...preview } }, camera, true)
   }
+  $('hanoi').onclick = () =>
+    visit(
+      lake,
+      { date: festivalYear() + '-12-31', hour: countdownHour },
+      { zoom: innerWidth < innerHeight ? 0.82 : 1.24, pitch: 0.7, rotation: 1.44, x: -73, z: -10 },
+    )
   $('yi-peng').onclick = () =>
     visit(
       venue,
@@ -143,25 +151,57 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
   for (const button of document.querySelectorAll('[data-day]'))
     button.onclick = () => changeDay({ type: button.dataset.day })
 
-  function update(day, now, region) {
+  function displayTime(now) {
     selectedDate = now.date
     const date = $('date')
     const year = now.date.slice(0, 4)
     date.min = year + '-01-01'
     date.max = year + '-12-31'
     date.value = now.date
-    const festival = daNang(region, now) ?? yiPeng(region, now) ?? songkran(region, now)
-    syncEvents(festival)
     const slider = $('hour')
     slider.value = now.hour
     slider.setAttribute('aria-valuetext', now.clock)
     slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
     $('clock').textContent = now.clock
+  }
+
+  const banner = $('countdown')
+  let lastSecond
+  function countdown(phase) {
+    if (lastSecond === phase?.seconds) return
+    lastSecond = phase?.seconds
+    banner.hidden = !phase?.countdown && !phase?.greeting
+    if (!banner.hidden) {
+      banner.classList.toggle('greeting', phase.greeting)
+      banner.querySelector('span').textContent = phase.greeting
+        ? 'Happy New Year!'
+        : 'Hanoi · ' + phase.year
+      banner.querySelector('strong').textContent = phase.countdown ?? phase.year
+    }
+    if (lastSecond == null) return
+    // The preview runs into January even though its starting point stays in December.
+    const instant = new Date(Date.UTC(phase.year, 0, 1) + lastSecond * 1000)
+    const date = instant.toISOString().slice(0, 10)
+    const hour = instant.getUTCHours() + instant.getUTCMinutes() / 60
+    const clock = instant.toUTCString().slice(0, 3) + ' ' + clockText(hour)
+    if (selectedDate !== date || $('clock').textContent !== clock)
+      displayTime({ date, hour, clock })
+  }
+
+  function update(day, now, region) {
+    displayTime(now)
+    lastSecond = null
+    const festival =
+      hanoi(region, now, day.hour === 'auto') ??
+      daNang(region, now) ??
+      yiPeng(region, now) ??
+      songkran(region, now)
+    syncEvents(festival)
     $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
     for (const button of document.querySelectorAll('[data-day]'))
       button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
 
     return festival
   }
-  return { pause, update }
+  return { pause, update, countdown }
 }

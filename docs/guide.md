@@ -37,7 +37,13 @@ This browser remembers your performance settings, pin visibility, horn sounds, t
 
 ## Special events
 
-Use the party popper beside the clock to open **Special events**. Choose an event to jump to its location and start playback. During a festival, open the clock and choose **Festival day** or **Festival night** to switch dates at the same local hour.
+Use the party popper beside the clock to open **Special events**. Choose an event to jump to its location and start playback. For a multi-day festival, open the clock and choose **Festival day** or **Festival night** to switch dates at the same local hour.
+
+### Hanoi New Year countdown
+
+Choose **Hanoi New Year countdown** to jump to **23:59:50 on December 31** at Hoàn Kiếm Lake. The numbers count down from 10 both on screen and on the stage. At midnight, **Happy New Year!** and the new year appear as fireworks open over the lake. Pause freezes the preview. Select the event again to replay it, or choose **Now** to follow Hanoi time (UTC+7). **Lighting effects** controls the fireworks and their reflections.
+
+[Hanoi’s 2027 programme](https://thanglong.baochinhphu.vn/ha-noi-to-chuc-chuoi-hoat-dong-chao-don-nam-moi-2027-103261228154431072.htm) runs from **20:00 on December 31, 2026** to **00:10 on January 1, 2027** on the east side of the lake. Fireworks start at **00:00**. The simulation uses the programme’s end as the fireworks cutoff and repeats the schedule annually. The floating stage, crowd, ten-second countdown and fireworks choreography are illustrative.
 
 ### Đà Nẵng International Fireworks Festival
 

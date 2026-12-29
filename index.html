@@ -35,6 +35,10 @@
         </svg>
       </div>
       <div id="bubbles" aria-hidden="true"></div>
+      <div id="countdown" hidden>
+        <span></span>
+        <strong role="timer"></strong>
+      </div>
       <header>
         <div class="card brand">
           <h1><img src="/logo.svg" alt="" />Pixel City</h1>
@@ -312,6 +316,22 @@
           hidden
         >
           <h2 id="events-title">Special events</h2>
+          <button id="hanoi" title="Count down to midnight at Hoàn Kiếm Lake">
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 30 30"
+              aria-hidden="true"
+              shape-rendering="crispEdges"
+            >
+              <path fill="#6444c9" d="M8 4h12v3h4v4h3v12h-3v4h-4v3H8v-3H4v-4H1V11h3V7h4z" />
+              <path fill="#fff2bd" d="M9 7h10v3h3v3h2v8h-2v3h-3v3H9v-3H6v-3H4v-8h2v-3h3z" />
+              <path fill="#2e2159" d="M13 9h3v10h-6v-3h3zM7 13h3v3H7z" />
+              <path fill="#ff9924" d="M25 0h2v3h3v2h-3v3h-2V5h-3V3h3zM1 2h3v3H1z" />
+            </svg>
+            <span>Hanoi New Year countdown<small>Hoàn Kiếm Lake · Dec 31 · 23:59:50</small></span>
+            <i data-lucide="arrow-right"></i>
+          </button>
           <button id="diff" title="Visit the Đà Nẵng International Fireworks Festival">
             <svg
               width="30"

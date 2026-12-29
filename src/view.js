@@ -965,11 +965,12 @@ export class View {
     this.dirty = true
   }
 
-  traffic(sim, walkers, metro) {
+  traffic(sim, walkers, metro, paused) {
     this.clock = sim.time
-    this.events.festival?.update(this.clock, this.camera, this.lighting)
+    this.events.festival?.update(this.clock, this.camera, this.lighting, paused)
     const fireworks = this.events.festival?.phase.release ? 'yi-peng' : this.look.fireworks
-    this.fireworks.update(this.lighting ? fireworks : null, this.clock, this.camera)
+    const lakeShow = this.events.selection?.state.kind === 'hanoi'
+    this.fireworks.update(this.lighting && !lakeShow ? fireworks : null, this.clock, this.camera)
     const { camera, vector } = this
     const meshes = this.events.festival
       ? [...this.trafficMeshes, this.events.festival.people]
