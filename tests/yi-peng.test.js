@@ -94,6 +94,48 @@ test('most Yi Peng guests stand and cheer while a few watch from their mats', ()
   event.dispose()
 })
 
+test('guests take turns sitting, lifting their next lantern and sitting again', () => {
+  const event = new LanternFestival(at(20.25), 0.5, null)
+  const poses = event.field.instanceMatrix.array
+  const height = (part) => poses[part * 16 + 13]
+  const start = 20.25 * 3600
+  assert.equal(event.flights.length, event.trips.guests.length)
+  event.play(start - 1)
+  const before = poses.slice()
+  const seated = ({ guest: { seat } }) =>
+    height(seat.head) === before[seat.head * 16 + 13] &&
+    seat.limbs.every(({ arm }) => height(arm) === before[arm * 16 + 13])
+  // Track the same guests throughout, excluding arrivals and departures.
+  const crowd = event.flights.filter(({ arrival, departure }) => arrival < -1 && departure > 120)
+  const resting = new Set()
+  for (let t = 2; t < 100; t += 3) {
+    event.play(start + t)
+    const sitting = crowd.filter(seated)
+    assert.ok(sitting.length > crowd.length * 0.04 && sitting.length < crowd.length * 0.2)
+    for (const flight of sitting) resting.add(flight)
+  }
+  assert.equal(resting.size, crowd.length)
+
+  event.play(start + 2)
+  const first = crowd.find(seated)
+  const { seat } = first.guest
+  const launch = start + 60 - first.offset
+  event.play(launch)
+  assert.ok(seat.limbs.every(({ arm }) => height(arm) > 1.8))
+  const standing = height(seat.head)
+  event.play(launch + 0.6)
+  assert.ok(height(seat.head) > standing + 0.1)
+  let satAgain = false
+  for (let t = 3; t < 55; t += 3) {
+    event.play(launch + t)
+    if (seated(first)) satAgain = true
+  }
+  assert.ok(satAgain)
+  event.play(launch + 60)
+  assert.ok(seat.limbs.every(({ arm }) => height(arm) > 1.8))
+  event.dispose()
+})
+
 test('lanterns lift on both hands, clear the fingertips and drift independently', () => {
   const event = new LanternFestival(at(20.25), 1, null)
   const i = event.flights.findIndex(

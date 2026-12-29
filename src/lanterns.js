@@ -86,13 +86,23 @@ const flightTime = cycle - liftTime
 // Bring both hands forward to collect the lantern. After it leaves the
 // fingertips, ease into individual waves, fist pumps and occasional jumps.
 function celebrate(show, flight, elapsed, age, reach) {
-  const { guest, offset, arrival, departure } = flight
+  const { guest, offset, arrival, departure, wave } = flight
   const { seat, style } = guest
   const { energy, limbs } = seat
   // The first group already has a grip when the preview opens.
   const standAt = offset >= flightTime ? -1 : energy * 1.8 - 1.6
-  const rise = smoothstep(elapsed - Math.max(arrival, standAt), 0, 0.6)
-  const hands = rise * smoothstep(departure - elapsed, 0, 1)
+  const ready = smoothstep(elapsed - Math.max(arrival, standAt), 0, 0.6)
+
+  // Rest between launches. Spread breaks across a wider window for guests
+  // who release together, so they don't all sit down at the same time.
+  const turn = Math.floor((elapsed + offset + liftTime) / cycle)
+  const restAt = flightTime - 9 - ((style + turn * 7) % (wave ? 36 : 10))
+  const rest = age - restAt
+  const seated = smoothstep(rest, 0, 0.8) - smoothstep(rest, 6.8, 7.6)
+  const armsDown = smoothstep(rest, -0.6, 0) - smoothstep(rest, 7.6, 8.2)
+  // Stand in time to walk out even if the shuttle comes during a break.
+  const rise = ready * (1 - seated * smoothstep(departure - elapsed, 0, 0.8))
+  const hands = ready * (1 - armsDown) * smoothstep(departure - elapsed, 0, 1)
   const cheer = hands * smoothstep(age, 0, 0.6) * (1 - smoothstep(age, flightTime - 1, flightTime))
   const beat = 2.2 + energy * 2
   const t = ((age + beat / 2 - 0.6) % beat) - beat / 2
@@ -149,9 +159,8 @@ export class LanternFestival extends Festival {
     const tint = new T.Color()
 
     const random = rng(197)
-    // Leave about one in ten watching from the mat. Keep the sky show
-    // available even when the pedestrian setting hides the whole audience.
-    const participants = this.trips.guests.filter((guest) => guest.style % 10 !== 0)
+    // Keep the sky show available even when pedestrians are hidden.
+    const participants = this.trips.guests
     const total = participants.length || 960
     const lanterns = (this.lanterns = solid(voxel(true), total))
     const glow = (this.glow = new T.InstancedMesh(
@@ -176,6 +185,7 @@ export class LanternFestival extends Festival {
       lanterns.setColorAt(i, tint.setRGB(1, 0.54 + random() * 0.46, 0.55 + random() * 0.45))
       const guest = participants[i]
       const { x, z } = guest?.seat ?? sites[Math.floor(random() * sites.length)]
+      const wave = random() < 0.19
       return {
         guest,
         x,
@@ -185,7 +195,8 @@ export class LanternFestival extends Festival {
           : -Infinity,
         departure: guest ? leaveSeatAt(guest) - releaseHour * 3600 : Infinity,
         // A larger wave at the top of each minute, with smaller launches in between.
-        offset: random() < 0.19 ? cycle - 1 - random() * 3 : random() * cycle,
+        wave,
+        offset: wave ? cycle - 1 - random() * 3 : random() * cycle,
         speed: 1.12 + random() * 0.55,
         wind: random() * 0.55,
         size: 0.99 + random() * (total > 1000 ? 0.34 : 0.61),
