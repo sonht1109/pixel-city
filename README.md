@@ -69,6 +69,7 @@
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+- [x] Watch Cầu Rồng breathe fire and spray water in Đà Nẵng. Search for `16.0611, 108.227`, set **Weekend** and **21:00**, press Play if paused, then select the flame button. The simulation runs two rounds of nine fire bursts, three water rounds and changing lights until 21:15. Live mode schedules the show on Friday through Sunday, January 1, April 30, May 1, September 2 and the app’s Tết dates. Special event changes are not synced.
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.

@@ -1,129 +1,164 @@
-// Tower Bridge's OSM model includes a second copy of the deck as building
-// parts. Keep the simulated road and its ramps as the single driving surface.
-// The gate outlines overlap the individual walls and roofs listed below.
-const duplicateDeck = new Set([934056842, 934056843, 934056844, 934056845])
-const gateOutlines = new Set([367654296, 367654912, 934173812, 934173814])
-const towerWalls = new Set([934056830, 934056831])
-const foundations = new Set([367652787, 367652791])
-const highWalks = new Set([153173986, 153173987])
-
-export function bridgeBuilding(id, tags, levelHeight) {
-  if (duplicateDeck.has(id) || gateOutlines.has(id)) return null
-  // Render the river piers independently of the overlapping tower parts.
-  if (foundations.has(id))
-    return {
-      ...tags,
-      height: String(levelHeight - 0.4),
-      'building:part': 'roof',
-      'roof:colour': '#d1cbc4',
-      'building:colour': '#ada79e',
-    }
-  if (id === 367657974 || id === 367657979)
-    return { ...tags, min_height: String(levelHeight - 0.4) }
-  if (towerWalls.has(id) || id === 934173815)
-    return { ...tags, min_height: String(levelHeight + 10) }
-  // The northern gate has only its side turret and roof as separate parts.
-  if (id === 934173813) return { ...tags, min_height: String(levelHeight) }
-  return tags
-}
-
-export function bridgeRoad(id, tags, road, start) {
-  if (
-    tags.name === 'Tower Bridge' &&
-    Math.abs(start[0] - 51.50552) < 0.002 &&
-    Math.abs(start[1] + 0.07536) < 0.002
-  ) {
-    if (
-      road.base &&
-      (['yes', 'movable'].includes(tags.bridge) || tags.tunnel === 'building_passage')
-    ) {
-      road.towerBridge = true
-      road.movable = tags.bridge === 'movable'
-      road.passage = tags.tunnel === 'building_passage'
-      if (id === 24951423 || id === 153173959) road.chainFromEnd = id === 24951423
-    } else if (tags.highway === 'footway' && tags.bridge) road.onDeck = true
-  }
-  // The high walkways already have their own enclosed building geometry.
-  if (highWalks.has(id)) road.enclosedWalk = true
-  if (
+// A mapped model takes precedence over the one decorative fallback.
+// A bridge name alone is never enough to identify the Đà Nẵng crossing.
+export function dragonFallback(tags, road, start) {
+  return (
     tags.bridge === 'yes' &&
     road.one &&
-    road.base &&
+    road.base > 0 &&
     (tags.name === 'Cầu Rồng' || tags['name:en'] === 'Dragon Bridge') &&
     Math.abs(start[0] - 16.0612) < 0.001 &&
     Math.abs(start[1] - 108.228) < 0.005
   )
-    road.dragonBridge = true
 }
 
-// Both fixed spans run from a tower to a gate. Use distance along the
-// mapped approach so the chains and hangers follow the road across tiles.
+export function isSculpture(tags) {
+  return (
+    ['sculpture', 'statue'].includes(tags.artwork_type) &&
+    parseFloat(tags.height) > (parseFloat(tags.min_height) || 0)
+  )
+}
+
+function onMedian({ x, z }, path) {
+  return path.some((b, i) => {
+    if (!i) return false
+    const a = path[i - 1],
+      dx = b.x - a.x,
+      dz = b.z - a.z
+    const length = Math.hypot(dx, dz)
+    if (!length) return false
+    const along = ((x - a.x) * dx + (z - a.z) * dz) / length
+    const side = ((x - a.x) * dz - (z - a.z) * dx) / length
+    return along >= 0 && along <= length && Math.abs(side - 8.5) < 4
+  })
+}
+
+// Match bridge parts by coverage of the mapped centreline. A crossing
+// street under the structure or a nearby building must not claim the deck.
+function follows(path, part, inside) {
+  let covered = 0,
+    length = 0
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1],
+      b = path[i]
+    const span = Math.hypot(b.x - a.x, b.z - a.z)
+    length += span
+    const count = Math.ceil(span / 8)
+    for (let k = 0; k < count; k++) {
+      const t = (k + 0.5) / count
+      if (inside(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, part.path)) covered += span / count
+    }
+  }
+  return covered > length / 2
+}
+
+// Use the width of a mapped slab for the road mesh, including its ramps.
+// A second extrusion of that slab as a building would bury the traffic.
+export function matchBridgeParts(ways, parts, inside, sculptures) {
+  const bridges = ways.filter((w) => w.bridge && !w.road.rail)
+  if (!bridges.length) return
+  // A sculpture on the median replaces the fallback on both carriageways.
+  // A statue on the bank or outside the bridge shouldn't hide it.
+  const dragon = bridges.filter((w) => w.road.dragonBridge)
+  if (dragon.length && sculptures.some((shape) => dragon.some((w) => onMedian(shape, w.path))))
+    for (const { road } of dragon) road.mappedDragon = true
+  for (const part of parts) {
+    const t = part.tags
+    const deck =
+      t['building:part'] === 'bridge' || (t['roof:material'] === 'asphalt' && +t.min_height > 0)
+    const enclosed = t.bridge === 'yes' && +t.min_height > 0 && +t.height > +t.min_height
+    if (!deck && !enclosed) continue
+    for (const { road, path, level } of bridges) {
+      if (t.layer != null && +t.layer !== level) continue
+      if (!follows(path, part, inside)) continue
+      if (enclosed && !road.base && road.walk) {
+        road.enclosedWalk = +t.min_height
+      } else if (deck && road.base) {
+        const a = path[0],
+          b = path.at(-1)
+        const dx = b.x - a.x,
+          dz = b.z - a.z
+        const length = Math.hypot(dx, dz)
+        if (!length) continue
+        const offsets = part.path.map((p) => ((p.z - a.z) * dx - (p.x - a.x) * dz) / length)
+        const width = 2 * Math.min(Math.max(...offsets), -Math.min(...offsets))
+        if (width < road.width || (width > length && !road.passage)) continue
+        road.deckWidth = width
+        part.deck = true
+      }
+    }
+  }
+}
+
+// Find opposite supports of a straight suspension span from mapped walls.
+// Without both heights we leave the span undecorated.
+export function suspensionSpan(path, length, width, shapes) {
+  const a = path[0],
+    b = path.at(-1)
+  const dx = (b.x - a.x) / length,
+    dz = (b.z - a.z) / length
+  if (dx * dx + dz * dz < 0.99) return
+  let from, to
+  for (const { x, z, tags, path: wall } of shapes) {
+    const h = Number(tags.height)
+    if (!Number.isFinite(h) || h <= 12 || tags['roof:shape'] || tags.bridge) continue
+    const d = (x - a.x) * dx + (z - a.z) * dz
+    if (d < -width || d > length + width || Math.abs((x - a.x) * dz - (z - a.z) * dx) > width / 2)
+      continue
+    const sides = wall.map((p) => (p.x - a.x) * dz - (p.z - a.z) * dx)
+    if (Math.min(...sides) > -width / 2 || Math.max(...sides) < width / 2) continue
+    if (d < length / 3 && (!from || h > from.h)) from = { d: Math.max(0, d), h }
+    if (d > (length * 2) / 3 && (!to || h > to.h)) to = { d: Math.min(length, d), h }
+  }
+  if (from && to) return { from, to }
+}
+
 export function drawSuspension(seg, mesh, box) {
-  const { a, b, length, chainStart: start } = seg
+  const {
+    a,
+    b,
+    length,
+    chainStart: start,
+    suspension: { from, to },
+  } = seg
+  const lo = Math.max(0, from.d - start),
+    hi = Math.min(length, to.d - start)
+  if (hi <= lo || Math.min(from.h, to.h) <= Math.max(seg.yA, seg.yB) + 4) return
   const dx = (b.x - a.x) / length,
     dz = (b.z - a.z) / length
   const at = (d) => ({ x: a.x + dx * d, z: a.z + dz * d })
-  const height = (d) => 10 + 32 * ((Math.abs(start + d) - 59) / 59) ** 2
-  const blue = 0x3089cb
-  // The asphalt continues down the ramps beyond the anchorages.
-  const from = Math.max(0, -92 - start),
-    to = Math.min(length, 92 - start)
-  if (from >= to) return
-  const count = Math.ceil((to - from) / 4)
+  const deck = (d) => seg.yA + ((seg.yB - seg.yA) * d) / length
+  const height = (d) => {
+    const t = (start + d - from.d) / (to.d - from.d)
+    const low = deck(d) + 4
+    return low + 0.85 * (Math.sqrt(from.h - low) * (1 - t) - Math.sqrt(to.h - low) * t) ** 2
+  }
   for (const side of [-1, 1]) {
-    const off = side * 8.5
-    for (let i = 0; i < count; i++) {
-      const u = from + (i * (to - from)) / count,
-        v = from + ((i + 1) * (to - from)) / count
-      const h = height(u),
-        k = height(v)
-      mesh.prism(at(u), at(v), dx, dz, off, 0.95, h, k, h - 1.45, k - 1.45, 0xf3faff, blue, blue)
-    }
-    for (let u = Math.ceil((start + from) / 6) * 6 - start; u < to; u += 6) {
-      const p = at(u)
-      box(
-        p.x - dz * off,
-        5,
-        p.z + dx * off,
-        0.36,
-        height(u) - 5.5,
-        0.36,
-        0xe3eef5,
-        Math.atan2(dz, dx),
+    const off = side * (seg.deckWidth / 2 - 0.7)
+    for (let d = lo; d < hi; d += 4) {
+      const end = Math.min(d + 4, hi)
+      const h = height(d),
+        k = height(end)
+      mesh.prism(
+        at(d),
+        at(end),
+        dx,
+        dz,
+        off,
+        0.85,
+        h,
+        k,
+        h - 1.2,
+        k - 1.2,
+        0xeaf6ff,
+        0x3986b8,
+        0x3986b8,
       )
     }
-  }
-}
-
-// Draw the masonry on either side of the roadway. The two small outer
-// openings carry the sidewalks. Local x follows the long edge of the wall.
-export function drawBridgePortal(id, path, levelHeight, box) {
-  const north = id === 934056841
-  if (!north && !towerWalls.has(id) && id !== 934173815) return
-  const [a, b, c, d] = path
-  if (path.length !== 4) return
-  const length = (p, q) => Math.hypot(p.x - q.x, p.z - q.z)
-  const end = length(a, b) > length(a, d) ? b : d
-  const depth = Math.min(length(a, b), length(a, d))
-  const angle = Math.atan2(end.z - a.z, end.x - a.x)
-  const x = (a.x + c.x) / 2,
-    z = (a.z + c.z) / 2
-  const block = (u, y, w, h, color) =>
-    box(x + u * Math.cos(angle), y, z + u * Math.sin(angle), w, h, depth, color, angle)
-  const stone = 0xe2d4bc
-  const top = levelHeight + 10
-  if (north) block(0, top, 20, 22 - top, stone)
-  for (const side of [-1, 1]) {
-    for (const offset of [5.6, 9.6]) {
-      block(side * offset, 0, 1.4, top, stone)
-      block(side * offset, levelHeight + 6, 1.8, 0.55, 0xfff1d4)
+    for (let d = Math.ceil((lo + start) / 6) * 6 - start; d < hi; d += 6) {
+      const p = at(d)
+      box(p.x - dz * off, deck(d), p.z + dx * off, 0.34, height(d) - deck(d) - 0.6, 0.34, 0xd6ebf5)
     }
-    for (let i = 0; i < 3; i++) {
-      block(side * (4.7 - i * 0.65), top - 3 + i, 1.45 + i * 1.3, 1, stone)
-    }
-    block(side * 7.6, top - 3.5, 3, 3.5, stone)
   }
-  block(0, top - 0.45, 20.8, 0.5, 0xfff1d4)
 }
 
 // Cầu Rồng. Anchor the three arches to longitude so adjacent tiles and

@@ -20,6 +20,7 @@ import {
   SignpostBig,
   CarTaxiFront,
   Flag,
+  Flame,
   Copy,
   Clock,
   Pencil,
@@ -99,6 +100,7 @@ const icons = () =>
       SignpostBig,
       CarTaxiFront,
       Flag,
+      Flame,
       Copy,
       Clock,
       Pencil,
@@ -395,6 +397,7 @@ function showLocation() {
   $('bus-stops').replaceChildren()
   $('stop-toggle').hidden = true
   $('bus').hidden = $('pickup').hidden = $('race').hidden = $('taxi').hidden = true
+  $('dragon').hidden = true
   bubbles.clear()
   warning = pending.warning || ''
   pending = null
@@ -439,6 +442,7 @@ function advance(dt) {
 function startTraffic() {
   const data = [...tiles.values()]
   const roads = data.flatMap((t) => t.roads)
+  view.setDragon(roads)
   const ground = baseGround(data, size)
   view.base.material.color.setHex(ground)
   // Trains are decoration. Without them, the level crossings stay open.
@@ -519,6 +523,7 @@ function startTraffic() {
 function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
+  if (view.dragon) view.dragon.day = null
   if (now.hour === 0) simulation.midnight(true)
   syncActivities()
   view.traffic(simulation, walkers, metro)
@@ -617,6 +622,7 @@ function followButton(id, label) {
 }
 const syncPickup = followButton('pickup', 'Follow trash truck')
 const syncRace = followButton('race', 'View race')
+const syncDragon = followButton('dragon', 'View dragon show')
 const syncTaxi = followButton('taxi', 'Follow taxi')
 
 const stopToggle = $('stop-toggle')
@@ -743,6 +749,8 @@ function syncActivities() {
   if (look.weather !== 'auto' || current || weatherFailed)
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
+  view.dragon?.play(day, simulation.time, paused)
+  const dragon = view.dragon?.mesh.visible && view.dragon.mouth ? view.dragon : null
   if (simulation.ride && view.following?.run !== simulation.ride) {
     if (simulation.ride.platform.waiting === simulation.ride.passenger)
       simulation.ride.platform.waiting = null
@@ -754,6 +762,7 @@ function syncActivities() {
     const { run } = view.following
     if (run === simulation.ride)
       view.trackVehicle(run.bus ? simulation.position(run.bus) : run.passenger)
+    else if (run === dragon) view.trackVehicle(run.focus)
     else if (run !== collection && run !== race && run !== taxi) view.stopFollowing()
     else {
       const target = run === taxi ? taxi : (run.truck ?? run.focus)
@@ -763,6 +772,7 @@ function syncActivities() {
   syncBus()
   syncPickup(collection)
   syncRace(race)
+  syncDragon(dragon)
   syncTaxi(taxi)
 }
 

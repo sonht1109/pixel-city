@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { loadingGround } from './ground.js'
-import { boundary, panLimit, rng } from './map.js'
+import { boundary, panLimit, rng, size } from './map.js'
 import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { Fireworks } from './fireworks.js'
+import { DragonShow } from './dragon-show.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -255,12 +256,12 @@ export function clampPitch(pitch) {
   return T.MathUtils.clamp(pitch, PITCH_MIN, PITCH_MAX)
 }
 
-export function cameraBounds(w, h, scale, pitch, angle, range = panLimit) {
+export function cameraBounds(w, h, scale, pitch, angle, range = panLimit, edge = boundary - 16) {
   const x = w / (2 * scale),
     z = h / (2 * scale * Math.sin(pitch))
   const c = Math.abs(Math.cos(angle)),
     s = Math.abs(Math.sin(angle))
-  const limit = (extent) => Math.max(0, Math.min(range, boundary - 16 - extent))
+  const limit = (extent) => Math.max(0, Math.min(range, edge - extent))
   return { x: limit(x * c + z * s), z: limit(x * s + z * c) }
 }
 
@@ -692,6 +693,8 @@ export class View {
 
   reset(region, camera = {}) {
     this.fireworks.reset()
+    this.dragon?.dispose()
+    this.dragon = null
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
     this.following = null
@@ -743,6 +746,15 @@ export class View {
         )
       : 4
     this.cam = { ...this.cam, zoom, pitch: 1.22 }
+    if (run === this.dragon) {
+      const portrait = this.canvas.clientWidth < this.canvas.clientHeight
+      this.cam.rotation = portrait ? 1.2 : 0.68
+      this.cam.pitch = 0.46
+      this.cam.zoom = portrait ? 2.5 : 3.5
+      const dx = portrait ? 49 : 20
+      run.focus = { x: run.mouth.x - dx, z: run.mouth.z - (portrait ? 27 : 36) }
+      this.trackVehicle(run.focus)
+    }
     if (run.platform) {
       this.cam.rotation = (run.side < 0 ? Math.PI : 0) - run.platform.angle + 0.31
       this.cam.pitch = 0.61
@@ -782,7 +794,10 @@ export class View {
     // Constrain the whole rotated ground footprint, including the tallest vehicle.
     // Follow beyond the normal pan limit while keeping road entrances offscreen.
     const range = this.following ? boundary : panLimit
-    const bounds = cameraBounds(w, h, this.scale, cam.pitch, cam.rotation, range)
+    // A stationary show can use the full loaded tile extent, including
+    // the margin where vehicles normally enter and leave the scene.
+    const edge = this.dragon && this.following?.run === this.dragon ? size * 2 : undefined
+    const bounds = cameraBounds(w, h, this.scale, cam.pitch, cam.rotation, range, edge)
     const limit = (n, base, span) => T.MathUtils.clamp(n, base - span, base + span)
     cam.x = limit(cam.x, region.cx - region.x, bounds.x)
     cam.z = limit(cam.z, region.cz - region.z, bounds.z)
@@ -936,6 +951,14 @@ export class View {
       this.signGroups.set(key, { signs: data.signs, material })
     }
     this.dirty = true
+  }
+
+  setDragon(roads) {
+    this.dragon?.dispose()
+    this.dragon = null
+    if (!roads.some((road) => road.dragonStart != null)) return
+    this.dragon = new DragonShow(roads)
+    this.scene.add(this.dragon.mesh)
   }
 
   traffic(sim, walkers, metro) {

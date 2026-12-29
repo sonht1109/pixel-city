@@ -9,7 +9,7 @@ import {
 } from 'three'
 import { insideRing as inside, levelHeight, rng } from './map.js'
 import { drawGate } from './gates.js'
-import { drawBridgePortal, drawDragon, drawSuspension } from './bridges.js'
+import { drawDragon, drawSuspension, isSculpture } from './bridges.js'
 import { shade } from './palette.js'
 import { waterGround } from './ground.js'
 import {
@@ -404,7 +404,7 @@ function streetlight(boxes, lights, x, z, dx, dz, side, base = 0, tilt = 0) {
   lights.push(x + dz * side * 3, base + 8.05, z - dx * side * 3, angle, base + 0.27, tilt)
 }
 
-const deckWidth = (road) => (road.towerBridge ? 18.4 : road.width + (road.major ? 2.2 : 1.5))
+const deckWidth = (road) => road.deckWidth ?? road.width + (road.major ? 2.2 : 1.5)
 const parapetWidth = 0.46
 
 function pointToSegmentDistSq(px, pz, a, b) {
@@ -460,22 +460,22 @@ function nearSegments(x, z, list, margin) {
 const deckDepth = 0.9
 const wireHeight = 5
 
-// Find the levels of a building where tracks pass through it.
-function trackHalls({ path, minH, h }, rails) {
+// Find the levels of a building crossed by a railway or a mapped bridge.
+function passageHalls({ path, minH, h }, routes) {
   const halls = []
-  if (!rails.length) return halls
+  if (!routes.length) return halls
   const xs = path.map((p) => p.x),
     zs = path.map((p) => p.z)
   const west = Math.min(...xs),
     east = Math.max(...xs)
   const north = Math.min(...zs),
     south = Math.max(...zs)
-  for (const r of rails) {
+  for (const r of routes) {
     const bottom = Math.min(r.yA, r.yB) - deckDepth,
       top = Math.max(r.yA, r.yB) + wireHeight
-    if (h <= bottom + 0.6 || (minH >= top && !r.passage)) continue
+    if (h <= bottom + 0.6 || (minH >= top && !(r.rail && r.passage))) continue
     // The centreline can miss a wall that the side of a train would hit.
-    const reach = r.tracks > 1 ? 3.2 : 1.55
+    const reach = r.base ? r.width / 2 : r.tracks > 1 ? 3.2 : 1.55
     if (
       Math.max(r.a.x, r.b.x) < west - reach ||
       Math.min(r.a.x, r.b.x) > east + reach ||
@@ -808,9 +808,10 @@ export function streets(
       if (seg.yB === 0) tunnelPortal(mesh, boxes, b, -dx, -dz, width, len)
       continue
     }
-    if (seg.enclosedWalk || seg.onDeck) continue
-    if (seg.dragonStart != null) drawDragon(seg, (...args) => box(boxes, ...args))
-    if (seg.chainStart != null) drawSuspension(seg, mesh, (...args) => box(boxes, ...args))
+    if (seg.enclosedWalk) continue
+    if (seg.suspension) drawSuspension(seg, mesh, (...args) => box(boxes, ...args))
+    if (seg.dragonStart != null && !seg.mappedDragon)
+      drawDragon(seg, (...args) => box(boxes, ...args))
     const angle = Math.atan2(dz, dx)
     const elevatedSeg = isBridgeSegment(seg)
     // Different asphalt colors must not share a depth at merges and bends.
@@ -999,23 +1000,6 @@ export function streets(
       bridgeJoint(seg, a, yA, botA, asphalt)
       bridgeJoint(seg, b, yB, botB, asphalt)
 
-      if (seg.towerBridge) {
-        for (const side of [-1, 1])
-          mesh.prism(
-            a,
-            b,
-            dx,
-            dz,
-            side * (deckW / 2),
-            0.32,
-            yA,
-            yB,
-            yA - 1.5,
-            yB - 1.5,
-            0xe8faff,
-            0x328dcc,
-          )
-      }
       const parapetH = 0.86
       const parapetOff = (deckW - parapetWidth) / 2
       for (const side of [-1, 1]) {
@@ -1132,7 +1116,6 @@ export function streets(
       dz = (b.z - a.z) / len
     for (let i = 0; i < count; i++) {
       const dist = ((i + 0.5) * len) / count
-      if (road.chainStart != null && Math.abs(road.chainStart + dist) > 82) continue
       const side = road.dragonBridge || (way + i) % 2 ? 1 : -1
       const shift = side * offset
       const x = a.x + dx * dist - dz * shift
@@ -1303,9 +1286,30 @@ export function scenery({
     const isPart = !!(t['building:part'] && t['building:part'] !== 'no')
     const pts = path.map((p) => ({ x: p.x, z: p.z }))
     const signedArea = ShapeUtils.area(pts.map((p) => new Vector2(p.x, p.z)))
-    if (Math.abs(signedArea) < 3) continue
+    if (Math.abs(signedArea) < (isSculpture(t) ? 0.01 : 3)) continue
     if (signedArea < 0) pts.reverse()
-    drawBridgePortal(id, pts, levelHeight, (...args) => box(boxes, ...args))
+    if (isSculpture(t) || t['bridge:support'] === 'pier') {
+      const min = parseHeight(t.min_height) || 0
+      let top = parseHeight(t.height)
+      const pier = t['bridge:support'] === 'pier'
+      if (pier) {
+        for (const r of nearby) {
+          if (r.base && r.bridge && pointToSegmentDistSq(shape.x, shape.z, r.a, r.b) < r.width ** 2)
+            top = Math.min(top, Math.max(r.yA, r.yB))
+        }
+      }
+      if (top > min) {
+        const color =
+          parseOsmColor(t.colour || t['building:colour']) ?? (pier ? 0xb0b8c2 : 0xb59972)
+        solid.polygon(pts, top, color)
+        if (min) solid.polygonDown(pts, min, color)
+        for (const [i, a] of pts.entries()) {
+          const b = pts[(i + 1) % pts.length]
+          solid.quad([a.x, min, a.z], [a.x, top, a.z], [b.x, top, b.z], [b.x, min, b.z], color)
+        }
+        continue
+      }
+    }
     if (shape.gate) {
       const h = parseHeight(t.height) || Math.max(6, Math.min(24, shape.gate.width * 0.64))
       const stone = parseOsmColor(t['building:colour']) ?? 0xf2eadc
@@ -1358,6 +1362,8 @@ export function scenery({
     else outlines.push(entry)
   }
 
+  const pavedRoads = nearby.filter((r) => r.base)
+  const decks = pavedRoads.filter((r) => r.bridge && (r.passage || r.deckWidth))
   for (const part of parts) {
     let parent = null
     for (const outline of outlines) {
@@ -1365,18 +1371,21 @@ export function scenery({
         parent = outline
     }
     if (parent) {
-      parent.hasParts = true
+      // A roof starting at the top of a mapped bridge abutment still
+      // needs the wall below it. The roadway will cut its own opening.
+      if (!(parent.fixed && part.minH >= parent.h && nearSegments(parent.x, parent.z, decks, 0)))
+        parent.hasParts = true
       if (part.h > parent.maxH) parent.maxH = part.h
       part.parent = parent
     }
   }
 
   const isStation = (t) => placeCategory(t) === 'station'
-  const pavedRoads = nearby.filter((r) => r.base)
-  // Trains need room inside a building. Split it into the storeys below and above the
-  // tracks, with an open hall between them.
+  // Only cut road openings where the map identifies a building passage
+  // or models the bridge itself as part of the building.
+  const routes = rails.concat(decks)
   for (const entry of [...outlines.filter((o) => !o.hasParts), ...parts]) {
-    const halls = trackHalls(entry, rails)
+    const halls = passageHalls(entry, routes)
     if (!halls.length) continue
     // A mapped upper storey over a rail passage already has clearance.
     // Carry it on columns without changing its height or adding platforms.
@@ -1387,7 +1396,12 @@ export function scenery({
     const station = isStation(entry.tags) || isStation(entry.parent?.tags || {})
     const roof = halls.at(-1).top + 2
     // An estimated height can be wrong. A mapped height stays.
-    if (!entry.fixed && (station || entry.h < roof)) entry.h = entry.maxH = roof
+    if (
+      !entry.fixed &&
+      (station || entry.h < roof) &&
+      halls.some((h) => h.tracks.some((r) => r.rail))
+    )
+      entry.h = entry.maxH = roof
     const pieces = []
     let floor = entry.minH
     for (const { bottom, top } of [...halls, { bottom: entry.h }]) {
@@ -1395,7 +1409,7 @@ export function scenery({
       floor = Math.max(floor, top)
     }
     const parent = entry.parent || entry
-    if (entry.parent) parts.splice(parts.indexOf(entry), 1)
+    if (entry.isPart) parts.splice(parts.indexOf(entry), 1)
     entry.hasParts = true
     for (const { minH, h } of pieces) {
       const last = h === entry.h

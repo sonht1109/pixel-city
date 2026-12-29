@@ -1,4 +1,4 @@
-import { bridgeBuilding, bridgeRoad } from './bridges.js'
+import { dragonFallback, isSculpture, matchBridgeParts, suspensionSpan } from './bridges.js'
 import { gateLayout } from './gates.js'
 import { groundStyle, islandGround, waterGround } from './ground.js'
 import { addedNameTag, placeCategory, placeShops } from './places.js'
@@ -19,7 +19,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24-bus'
-export const generator = 38
+export const generator = 39
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -119,7 +119,7 @@ function overpassBbox({ lat, lon, dx }, minX, maxX, minZ, maxZ) {
     Math.min(85.05, lat - minZ / metres),
     Math.min(180, lon + maxX / dx),
   ]
-  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way[historic=city_gate];way["building:part"];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[highway=bus_stop];node[public_transport=platform][bus=yes];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
+  return `[out:json][timeout:25][bbox:${bounds.join(',')}];(way[highway];way[railway];way[building];way[historic=city_gate];way["building:part"];way[artwork_type~"^(sculpture|statue)$"][height];way[natural];way[landuse];way[landcover];way[area=yes][surface];way[place=square];way[leisure];way[waterway];way[amenity=parking];way[amenity~"^(school|college|university|kindergarten|hospital)$"];node[natural=tree];node[highway=bus_stop];node[public_transport=platform][bus=yes];node[railway=station];node[railway=halt];rel[type=restriction];rel[type=multipolygon][natural=water];);(._;>;);out body;`
 }
 
 export function overpassQuery(region, tiles) {
@@ -585,6 +585,7 @@ export function splitMap(data, region, missing) {
   // An open approach can share the tunnel's negative layer. Find the ends
   // first so the approach survives even when it precedes the tunnel in a tile.
   const tunnelEnds = new Set()
+  const bridgeEnds = new Map()
   const passages = new Map()
   for (const [id, refs, tags] of data.ways) {
     if (
@@ -599,12 +600,20 @@ export function splitMap(data, region, missing) {
         b = points.get(refs[1])
       if (a && b) passages.set(a.id, { id, a, b, tags })
     }
+    if (tags.bridge && tags.bridge !== 'no' && roadWidth(tags.highway) && tags.area !== 'yes') {
+      const { level } = bridgeLevel(tags)
+      for (const end of [refs[0], refs.at(-1)]) {
+        const previous = bridgeEnds.get(end)
+        bridgeEnds.set(end, previous == null || previous === level ? level : 0)
+      }
+    }
     if (tags.tunnel !== 'yes' || !roadWidth(tags.highway) || tags.area === 'yes' || refs.length < 2)
       continue
     tunnelEnds.add(refs[0]).add(refs.at(-1))
   }
   const buildingOutlines = []
   const buildingParts = []
+  const sculptures = []
   const stations = []
   const campuses = []
   const recordLevel = (map, ref, lvl) => {
@@ -618,7 +627,8 @@ export function splitMap(data, region, missing) {
     const isBuilding =
       !!(tags.building && tags.building !== 'no') ||
       (tags.historic === 'city_gate' && refs[0] === refs.at(-1))
-    const building = isBuilding || isPart
+    const sculpture = isSculpture(tags)
+    const building = isBuilding || isPart || sculpture
     const railWay = railTypes.has(tags.railway) && !tags.highway
     const tunnel = tags.tunnel === 'yes'
     // Trains go out of sight where a track continues below the ground.
@@ -670,9 +680,12 @@ export function splitMap(data, region, missing) {
       }
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
-      const model = bridgeBuilding(id, tags, levelHeight)
-      if (!model) continue
-      const shape = { id, path, tags: model, x, z }
+      const shape = { id, path, tags, x, z }
+      if (sculpture) {
+        sculptures.push(shape)
+        bucket(x, z)?.shapes.push(shape)
+        continue
+      }
       if (placeCategory(tags) === 'station') stations.push(shape)
       const shops = placeShops(tags)
       if (shops.length)
@@ -718,15 +731,25 @@ export function splitMap(data, region, missing) {
         ? railInfo(tags)
         : roadInfo(tags)
     if (tunnel && !road.base) continue
-    if (tags.highway) bridgeRoad(id, tags, road, data.nodes[refs[0]])
-    const { bridge, level } = road.towerBridge
-      ? { bridge: true, level: 1 }
-      : tunnel
-        ? {
-            bridge: false,
-            level: Math.max(-3, Math.min(-1, Math.round(parseFloat(tags.layer) || -1))),
-          }
-        : bridgeLevel(tags)
+    if (road.base && tags.bridge === 'movable') road.movable = true
+    if (road.base && tags['bridge:structure'] === 'suspension') road.suspended = true
+    if (road.base && tags.tunnel === 'building_passage') road.passage = true
+    if (dragonFallback(tags, road, data.nodes[refs[0]])) road.dragonBridge = true
+    // A passage connecting two spans continues their deck. A layer alone
+    // still cannot lift a street off the ground.
+    const span = road.passage && road.base && bridgeEnds.get(refs[0])
+    const { bridge, level } =
+      span &&
+      span === bridgeEnds.get(refs.at(-1)) &&
+      (tags.layer == null || +tags.layer === span) &&
+      tags.bridge !== 'no'
+        ? { bridge: true, level: span }
+        : tunnel
+          ? {
+              bridge: false,
+              level: Math.max(-3, Math.min(-1, Math.round(parseFloat(tags.layer) || -1))),
+            }
+          : bridgeLevel(tags)
     if (road.reverse) path.reverse()
     if (tunnel) {
       for (const p of path) recordLevel(tunnelDepth, p.id, -level)
@@ -743,7 +766,9 @@ export function splitMap(data, region, missing) {
   for (const { shapes } of buckets.values())
     for (const shape of shapes)
       shape.campus = campuses.find(({ path }) => insideRing(shape.x, shape.z, path))?.use
+  matchBridgeParts(linearWays, buildingParts, insideRing, sculptures)
   for (const part of buildingParts) {
+    if (part.deck) continue
     let targetX = part.x,
       targetZ = part.z
     // Keep building parts in the same tile as their parent outline.
@@ -793,13 +818,17 @@ export function splitMap(data, region, missing) {
       cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z))
     const totalLen = cum.at(-1)
     if (totalLen < 0.01) continue
+    if (road.suspended && road.deckWidth) {
+      const shapes = buildingParts.concat(buildingOutlines.map((o) => o.shape))
+      road.suspension = suspensionSpan(path, totalLen, road.width, shapes)
+    }
     const nodeLevels = road.base ? drivableNodeLevel : allNodeLevel
     // Compute ramp distances as positive magnitudes for both bridges and tunnels.
     // Only a shared surface road node opens a portal. Adjacent tunnel ways stay buried.
     const tunnel = level < 0
     const endpointHeight = (p) => {
       if (water) return 0
-      if (road.enclosedWalk) return 40
+      if (road.enclosedWalk) return road.enclosedWalk
       if (tunnel) return nodeLevels.has(p.id) ? 0 : tunnelDepth.get(p.id) * levelHeight
       return (p.stairLevel ?? nodeLevels.get(p.id) ?? level) * levelHeight
     }
@@ -821,7 +850,7 @@ export function splitMap(data, region, missing) {
         })
       }
     }
-    const targetY = road.enclosedWalk ? 40 : Math.abs(level) * levelHeight
+    const targetY = road.enclosedWalk ?? Math.abs(level) * levelHeight
     let peakY = targetY
     let rampStart = 0
     let rampEnd = 0
@@ -900,8 +929,7 @@ export function splitMap(data, region, missing) {
         }
         if (road.dragonBridge && next.x > prev.x)
           segment.dragonStart = prev.x - (108.2252 - region.lon) * region.dx
-        if (road.chainFromEnd != null)
-          segment.chainStart = road.chainFromEnd ? prevD - totalLen : prevD
+        if (road.suspension) segment.chainStart = prevD
         owner?.roads.push(segment)
         // A long station building can reach far out of its tile.
         if (road.rail && !tunnel)
