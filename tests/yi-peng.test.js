@@ -116,3 +116,53 @@ test('the last walkers and vehicles clear the grounds before the stage disappear
     event.dispose()
   }
 })
+
+test('both side queues advance to the open door of successive buses, including market visitors', () => {
+  const event = new LanternFestival(at(21), 0.5, null)
+  const { trips } = event
+  for (const sign of [-1, 1]) {
+    const atSide = (actor) => Math.sign(actor.route.segments[0].x) === sign
+    const riders = trips.guests.filter((g) => !g.ride && atSide(g))
+    const market = trips.calls.flatMap((call) => call.market).filter(atSide)
+    assert.ok(riders.length && market.length)
+    const queue = [...riders, ...market].sort((a, b) => a.end - b.end)
+    const inDoor = (rider, boarding) => {
+      assert.ok(trips.walkers.includes(rider))
+      const stopped = trips.vehicles.filter((v) => v.stops && v.x * sign > 100)
+      assert.equal(stopped.length, 1)
+      const [bus] = stopped
+      if (boarding) assert.equal(bus.index, rider.busIndex)
+      assert.equal(bus.speed, 0)
+      assert.ok(bus.stops[0].group)
+      const dx = rider.x - bus.x,
+        dz = rider.z - bus.z
+      assert.ok(Math.abs(dx * Math.cos(bus.angle) + dz * Math.sin(bus.angle) - 4.08) < 0.02)
+      assert.ok(Math.abs(dz * Math.cos(bus.angle) - dx * Math.sin(bus.angle) + 0.9) < 0.02)
+    }
+    for (const rider of riders.slice(0, 6)) {
+      event.play(rider.start)
+      inDoor(rider, false)
+    }
+    for (const rider of [...market.slice(-6), ...riders.slice(-16)]) {
+      event.play(rider.waitAt + 1)
+      assert.ok(trips.walkers.includes(rider) && rider.wait)
+      event.play(rider.end - 0.001)
+      inDoor(rider, true)
+      event.play(rider.end)
+      assert.ok(!trips.walkers.includes(rider))
+    }
+    let changes = 0
+    for (let i = 1; i < queue.length; i++) {
+      const a = queue[i - 1],
+        b = queue[i]
+      assert.ok(b.end - a.end >= 0.75)
+      if (b.busIndex !== a.busIndex) {
+        changes++
+        assert.ok(b.busIndex > a.busIndex)
+        assert.ok(b.end - a.end > 7)
+      }
+    }
+    assert.ok(changes > 10)
+  }
+  event.dispose()
+})
