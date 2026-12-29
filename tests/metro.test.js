@@ -282,3 +282,54 @@ test('a station has a hall with free space for the trains', () => {
   assert.deepEqual(build({ height: '30' }).heights, [30])
   assert.deepEqual(build({ height: '8' }).heights, [8])
 })
+
+test('an elevated Shibuya-style building part spans the yard on supports clear of the trains', () => {
+  const nodes = {
+    1: place(-80, 0),
+    2: place(80, 0),
+    3: place(-35, -12),
+    4: place(35, -12),
+    5: place(35, 12),
+    6: place(-35, 12),
+  }
+  const ways = [
+    [1, [1, 2], { railway: 'subway', layer: '1', service: 'yard', tunnel: 'building_passage' }],
+    [2, [3, 4, 5, 6, 3], { building: 'retail' }],
+    [
+      3,
+      [3, 4, 5, 6, 3],
+      { 'building:part': 'yes', 'building:levels': '21', 'building:min_level': '5' },
+    ],
+  ]
+  const tiles = [...splitMap({ nodes, ways, turns: [] }, region, region.tiles).values()]
+  const scene = scenery(tiles.find((t) => t.shapes.length))
+  let columns = 0
+  for (let i = 0; i < scene.fixedBoxes * 8; i += 8) {
+    const [, y, z, , h] = scene.boxes.slice(i, i + 5)
+    if (y - h / 2 >= 17 - 1e-4) continue
+    assert.ok(Math.abs(z) > 4)
+    if (h === 17) columns++
+  }
+  assert.ok(columns >= 4)
+  const faces = [scene.glass, scene.facade, scene.ribbon].flatMap((m) => [...m.positions])
+  assert.equal(Math.min(...faces.filter((_, i) => i % 3 === 1)), 17)
+})
+
+test('train sides clear a wall even when the track centreline misses it', () => {
+  const nodes = {
+    1: place(-60, 0),
+    2: place(60, 0),
+    3: place(-20, 1),
+    4: place(20, 1),
+    5: place(20, 15),
+    6: place(-20, 15),
+  }
+  const ways = [
+    [1, [1, 2], { railway: 'rail' }],
+    [2, [3, 4, 5, 6, 3], { building: 'yes', height: '15' }],
+  ]
+  const tiles = [...splitMap({ nodes, ways, turns: [] }, region, region.tiles).values()]
+  const scene = scenery(tiles.find((t) => t.shapes.length))
+  for (const mesh of [scene.glass, scene.facade, scene.ribbon])
+    assert.ok(mesh.positions.every((v, i) => i % 3 !== 1 || v >= 5))
+})

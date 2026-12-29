@@ -1,3 +1,4 @@
+import { bridgeBuilding, bridgeRoad } from './bridges.js'
 import { gateLayout } from './gates.js'
 import { groundStyle, islandGround, waterGround } from './ground.js'
 import { addedNameTag, placeCategory, placeShops } from './places.js'
@@ -18,7 +19,7 @@ export const size = 250
 export const chunkSize = 500
 export const zoneSize = 16000
 export const revision = '2026-12-24-bus'
-export const generator = 37
+export const generator = 38
 export const boundary = 455
 export const panLimit = 210
 export const metres = 111320
@@ -348,6 +349,7 @@ export function railInfo(tags) {
     major: false,
     base: 0,
     rail: true,
+    passage: tags.tunnel === 'building_passage',
     ...(tracks > 1 ? { tracks, width: 8.2 } : oneTrack),
     trains: trainTypes.has(tags?.railway),
     service: !!tags?.service,
@@ -668,7 +670,9 @@ export function splitMap(data, region, missing) {
       }
       const x = path.reduce((s, p) => s + p.x, 0) / path.length
       const z = path.reduce((s, p) => s + p.z, 0) / path.length
-      const shape = { id, path, tags, x, z }
+      const model = bridgeBuilding(id, tags, levelHeight)
+      if (!model) continue
+      const shape = { id, path, tags: model, x, z }
       if (placeCategory(tags) === 'station') stations.push(shape)
       const shops = placeShops(tags)
       if (shops.length)
@@ -714,12 +718,15 @@ export function splitMap(data, region, missing) {
         ? railInfo(tags)
         : roadInfo(tags)
     if (tunnel && !road.base) continue
-    const { bridge, level } = tunnel
-      ? {
-          bridge: false,
-          level: Math.max(-3, Math.min(-1, Math.round(parseFloat(tags.layer) || -1))),
-        }
-      : bridgeLevel(tags)
+    if (tags.highway) bridgeRoad(id, tags, road, data.nodes[refs[0]])
+    const { bridge, level } = road.towerBridge
+      ? { bridge: true, level: 1 }
+      : tunnel
+        ? {
+            bridge: false,
+            level: Math.max(-3, Math.min(-1, Math.round(parseFloat(tags.layer) || -1))),
+          }
+        : bridgeLevel(tags)
     if (road.reverse) path.reverse()
     if (tunnel) {
       for (const p of path) recordLevel(tunnelDepth, p.id, -level)
@@ -792,6 +799,7 @@ export function splitMap(data, region, missing) {
     const tunnel = level < 0
     const endpointHeight = (p) => {
       if (water) return 0
+      if (road.enclosedWalk) return 40
       if (tunnel) return nodeLevels.has(p.id) ? 0 : tunnelDepth.get(p.id) * levelHeight
       return (p.stairLevel ?? nodeLevels.get(p.id) ?? level) * levelHeight
     }
@@ -813,7 +821,7 @@ export function splitMap(data, region, missing) {
         })
       }
     }
-    const targetY = Math.abs(level) * levelHeight
+    const targetY = road.enclosedWalk ? 40 : Math.abs(level) * levelHeight
     let peakY = targetY
     let rampStart = 0
     let rampEnd = 0
@@ -890,6 +898,10 @@ export function splitMap(data, region, missing) {
           yA: elevAt(prevD),
           yB: elevAt(curD),
         }
+        if (road.dragonBridge && next.x > prev.x)
+          segment.dragonStart = prev.x - (108.2252 - region.lon) * region.dx
+        if (road.chainFromEnd != null)
+          segment.chainStart = road.chainFromEnd ? prevD - totalLen : prevD
         owner?.roads.push(segment)
         // A long station building can reach far out of its tile.
         if (road.rail && !tunnel)

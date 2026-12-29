@@ -9,6 +9,7 @@ import {
 } from 'three'
 import { insideRing as inside, levelHeight, rng } from './map.js'
 import { drawGate } from './gates.js'
+import { drawBridgePortal, drawDragon, drawSuspension } from './bridges.js'
 import { shade } from './palette.js'
 import { waterGround } from './ground.js'
 import {
@@ -403,7 +404,7 @@ function streetlight(boxes, lights, x, z, dx, dz, side, base = 0, tilt = 0) {
   lights.push(x + dz * side * 3, base + 8.05, z - dx * side * 3, angle, base + 0.27, tilt)
 }
 
-const deckWidth = (road) => road.width + (road.major ? 2.2 : 1.5)
+const deckWidth = (road) => (road.towerBridge ? 18.4 : road.width + (road.major ? 2.2 : 1.5))
 const parapetWidth = 0.46
 
 function pointToSegmentDistSq(px, pz, a, b) {
@@ -462,19 +463,38 @@ const wireHeight = 5
 // Find the levels of a building where tracks pass through it.
 function trackHalls({ path, minH, h }, rails) {
   const halls = []
+  if (!rails.length) return halls
+  const xs = path.map((p) => p.x),
+    zs = path.map((p) => p.z)
+  const west = Math.min(...xs),
+    east = Math.max(...xs)
+  const north = Math.min(...zs),
+    south = Math.max(...zs)
   for (const r of rails) {
-    const count = Math.ceil(r.length / 2)
-    let length = 0
-    for (let i = 0; i < count; i++) {
-      const t = (i + 0.5) / count
-      if (inside(r.a.x + (r.b.x - r.a.x) * t, r.a.z + (r.b.z - r.a.z) * t, path))
-        length += r.length / count
-    }
     const bottom = Math.min(r.yA, r.yB) - deckDepth,
       top = Math.max(r.yA, r.yB) + wireHeight
-    // Small supports below the deck and storeys above the wire stay as they are.
-    if (length < 1 || h <= bottom + 0.6 || minH >= top) continue
-    halls.push({ bottom, top, tracks: [r] })
+    if (h <= bottom + 0.6 || (minH >= top && !r.passage)) continue
+    // The centreline can miss a wall that the side of a train would hit.
+    const reach = r.tracks > 1 ? 3.2 : 1.55
+    if (
+      Math.max(r.a.x, r.b.x) < west - reach ||
+      Math.min(r.a.x, r.b.x) > east + reach ||
+      Math.max(r.a.z, r.b.z) < north - reach ||
+      Math.min(r.a.z, r.b.z) > south + reach
+    )
+      continue
+    const ox = ((r.b.z - r.a.z) * reach) / r.length,
+      oz = ((r.a.x - r.b.x) * reach) / r.length
+    const count = Math.ceil(r.length / 2)
+    let length = 0
+    for (let i = 0; i < count && length < 1; i++) {
+      const t = (i + 0.5) / count
+      const x = r.a.x + (r.b.x - r.a.x) * t,
+        z = r.a.z + (r.b.z - r.a.z) * t
+      if (inside(x, z, path) || inside(x + ox, z + oz, path) || inside(x - ox, z - oz, path))
+        length += r.length / count
+    }
+    if (length >= 1) halls.push({ bottom, top: Math.max(minH, top), tracks: [r] })
   }
   halls.sort((a, b) => a.bottom - b.bottom)
   return halls.reduce((merged, hall) => {
@@ -788,6 +808,9 @@ export function streets(
       if (seg.yB === 0) tunnelPortal(mesh, boxes, b, -dx, -dz, width, len)
       continue
     }
+    if (seg.enclosedWalk || seg.onDeck) continue
+    if (seg.dragonStart != null) drawDragon(seg, (...args) => box(boxes, ...args))
+    if (seg.chainStart != null) drawSuspension(seg, mesh, (...args) => box(boxes, ...args))
     const angle = Math.atan2(dz, dx)
     const elevatedSeg = isBridgeSegment(seg)
     // Different asphalt colors must not share a depth at merges and bends.
@@ -976,6 +999,23 @@ export function streets(
       bridgeJoint(seg, a, yA, botA, asphalt)
       bridgeJoint(seg, b, yB, botB, asphalt)
 
+      if (seg.towerBridge) {
+        for (const side of [-1, 1])
+          mesh.prism(
+            a,
+            b,
+            dx,
+            dz,
+            side * (deckW / 2),
+            0.32,
+            yA,
+            yB,
+            yA - 1.5,
+            yB - 1.5,
+            0xe8faff,
+            0x328dcc,
+          )
+      }
       const parapetH = 0.86
       const parapetOff = (deckW - parapetWidth) / 2
       for (const side of [-1, 1]) {
@@ -1009,13 +1049,13 @@ export function streets(
           mesh.strip(a.x + dx * j, a.z + dz * j, dx, dz, yA + 0.015, 0.36, width - 0.2, 0x9aa3b0)
       }
 
-      if (len >= 12) {
+      if (len >= 12 && !seg.movable) {
         const start = len < 26 ? len * 0.5 : 13
         for (let j = start; j <= len - 4; j += 26) {
           const py = yAt(j)
           addPier(a.x + dx * j, a.z + dz * j, dx, dz, angle, deckW, py - thickness, true, way)
         }
-      } else if (Math.abs(yB - yA) < 0.05) {
+      } else if (!seg.movable && Math.abs(yB - yA) < 0.05) {
         addPier((a.x + b.x) / 2, (a.z + b.z) / 2, dx, dz, angle, deckW, yA - thickness, true, way)
       }
     } else {
@@ -1080,7 +1120,7 @@ export function streets(
     poles = [],
     grove = []
   for (const road of nearby) {
-    if (!road.base || road.rail || road.water || road.level < 0) continue
+    if (!road.base || road.rail || road.water || road.level < 0 || road.passage) continue
     const { a, b, way, width, major, length: len } = road
     const deck = isBridgeSegment(road)
     const offset = deck ? (deckWidth(road) - parapetWidth) / 2 : width / 2 + (major ? 0.8 : 0.45)
@@ -1092,7 +1132,8 @@ export function streets(
       dz = (b.z - a.z) / len
     for (let i = 0; i < count; i++) {
       const dist = ((i + 0.5) * len) / count
-      const side = (way + i) % 2 ? 1 : -1
+      if (road.chainStart != null && Math.abs(road.chainStart + dist) > 82) continue
+      const side = road.dragonBridge || (way + i) % 2 ? 1 : -1
       const shift = side * offset
       const x = a.x + dx * dist - dz * shift
       const z = a.z + dz * dist + dx * shift
@@ -1264,6 +1305,7 @@ export function scenery({
     const signedArea = ShapeUtils.area(pts.map((p) => new Vector2(p.x, p.z)))
     if (Math.abs(signedArea) < 3) continue
     if (signedArea < 0) pts.reverse()
+    drawBridgePortal(id, pts, levelHeight, (...args) => box(boxes, ...args))
     if (shape.gate) {
       const h = parseHeight(t.height) || Math.max(6, Math.min(24, shape.gate.width * 0.64))
       const stone = parseOsmColor(t['building:colour']) ?? 0xf2eadc
@@ -1330,11 +1372,18 @@ export function scenery({
   }
 
   const isStation = (t) => placeCategory(t) === 'station'
+  const pavedRoads = nearby.filter((r) => r.base)
   // Trains need room inside a building. Split it into the storeys below and above the
   // tracks, with an open hall between them.
   for (const entry of [...outlines.filter((o) => !o.hasParts), ...parts]) {
     const halls = trackHalls(entry, rails)
     if (!halls.length) continue
+    // A mapped upper storey over a rail passage already has clearance.
+    // Carry it on columns without changing its height or adding platforms.
+    if (halls.at(-1).top === entry.minH) {
+      addHall(entry, halls.at(-1), false, [entry])
+      continue
+    }
     const station = isStation(entry.tags) || isStation(entry.parent?.tags || {})
     const roof = halls.at(-1).top + 2
     // An estimated height can be wrong. A mapped height stays.
@@ -1361,24 +1410,27 @@ export function scenery({
 
   // Columns carry the storeys above, and platforms run beside the tracks.
   function addHall({ path }, { bottom, top, tracks }, station, pieces) {
-    const onTrack = (x, z, reach) =>
-      tracks.some((r) => {
-        const free = reach + (r.tracks > 1 ? 1.65 : 0)
-        return pointToSegmentDistSq(x, z, r.a, r.b) < free * free
-      })
     const foot = Math.max(0, pieces.findLast((p) => p.h <= bottom + 0.01)?.h ?? 0)
     if (pieces.some((p) => p.minH >= top - 0.01))
       path.forEach((a, i) => {
         const b = path[(i + 1) % path.length]
         const length = Math.hypot(b.x - a.x, b.z - a.z)
         const angle = Math.atan2(b.z - a.z, b.x - a.x)
+        if (length < 1) return
         const count = Math.max(1, Math.round(length / 9))
+        box(boxes, (a.x + b.x) / 2, top, (a.z + b.z) / 2, length, 0.85, 0.8, 0x77899b, angle)
         for (let k = 0; k < count; k++) {
           const d = (k * length) / count + 0.4
           // Stay inside the wall.
           const x = a.x + Math.cos(angle) * d - Math.sin(angle) * 0.4,
             z = a.z + Math.sin(angle) * d + Math.cos(angle) * 0.4
-          if (!onTrack(x, z, 2.2)) box(boxes, x, foot, z, 0.6, top - foot, 0.6, 0xe4e7e6, angle)
+          if (
+            !inside(x, z, path) ||
+            nearSegments(x, z, rails, 0.7) ||
+            nearSegments(x, z, pavedRoads, 0.7)
+          )
+            continue
+          box(boxes, x, foot, z, 1, top - foot, 1, 0xe4e7e6, angle)
         }
       })
     if (!station) return
@@ -2016,7 +2068,7 @@ export function scenery({
     if (!slopedRoof) {
       solid.polygon(path, h, roof)
       const isHighestPart = !isPart || !parent || h >= parent.maxH - 0.5
-      if (isHighestPart && !openStructure && inside(x, z, path) && area > 42) {
+      if (isHighestPart && !openStructure && !t.bridge && inside(x, z, path) && area > 42) {
         const s = Math.min(6, Math.sqrt(area) * 0.32)
         box(boxes, x, h, z, s * 1.25, 1.65, s, style === 'glass' ? 0xcfdbe6 : 0xf1eadb, angle)
         box(boxes, x, h + 1.65, z, s * 1.31, 0.35, s + 0.23, roof, angle)
