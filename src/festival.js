@@ -59,16 +59,16 @@ export function audienceBuilder(boxes, random, candles = false) {
   return { guests, add }
 }
 
-export class Festival {
-  constructor(boxes, guests, density, traffic, circuit) {
+export class FestivalScene {
+  constructor(boxes, capacity) {
     this.scale = new T.Vector3()
     this.group = new T.Group()
-    this.trips = new FestivalTrips(guests, density, traffic, circuit)
+    this.vehicles = []
     // The walking models share the audience's warm, self-lit shading.
-    this.people = solid(voxel(), maxBoxes.walker * 320)
+    this.people = solid(voxel(), capacity)
     this.people.frustumCulled = false
     this.people.count = 0
-    const field = solid(voxel(), boxes.length)
+    const field = (this.field = solid(voxel(), boxes.length))
     const m = (this.matrix = new T.Matrix4())
     const tint = new T.Color()
     boxes.forEach(([x, y, z, w, h, d, color, angle = 0], i) => {
@@ -82,6 +82,48 @@ export class Festival {
       field.setColorAt(i, tint.setHex(color))
     })
     this.group.add(field)
+  }
+
+  drawGuests(beginModel, place, parts, clothing) {
+    if (!this.group.visible) return
+    const { group } = this
+    const rotation = group.rotation.y
+    const c = Math.cos(rotation),
+      s = Math.sin(rotation)
+    const local = (actor, margin) =>
+      beginModel(
+        {
+          x: group.position.x + c * actor.x + s * actor.z,
+          z: group.position.z + c * actor.z - s * actor.x,
+          y: actor.y,
+          angle: actor.angle - rotation,
+        },
+        margin,
+      )
+    for (const v of this.vehicles) if (local(v, 12)) vehicle(parts, v, clothing)
+    const guestParts = { ...parts, box: place(this.people) }
+    for (const w of this.walkers)
+      if (local(w, this.margin ?? 4)) pedestrian(guestParts, w, clothing, this.hold)
+  }
+
+  dispose() {
+    this.group.removeFromParent()
+    this.people.removeFromParent()
+    for (const mesh of [...this.group.children, this.people]) {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+      mesh.dispose()
+    }
+  }
+}
+
+export class Festival extends FestivalScene {
+  constructor(boxes, guests, density, traffic, circuit) {
+    super(boxes, maxBoxes.walker * 320)
+    this.trips = new FestivalTrips(guests, density, traffic, circuit)
+    this.walkers = this.trips.walkers
+    this.vehicles = this.trips.vehicles
+    const { field } = this
     // Only touch the boxes whose occupants just arrived or left. Walking
     // guests use the city's animated pedestrian models until they settle.
     const poses = field.instanceMatrix.array.slice()
@@ -111,36 +153,5 @@ export class Festival {
     if (this.trips.finished) return
     this.start ??= time
     this.play(this.hour * 3600 + (time - this.start))
-  }
-
-  drawGuests(beginModel, place, parts, clothing) {
-    if (!this.group.visible) return
-    const { group, trips } = this
-    const rotation = group.rotation.y
-    const c = Math.cos(rotation),
-      s = Math.sin(rotation)
-    const local = (actor, margin) =>
-      beginModel(
-        {
-          x: group.position.x + c * actor.x + s * actor.z,
-          z: group.position.z + c * actor.z - s * actor.x,
-          y: actor.y,
-          angle: actor.angle - rotation,
-        },
-        margin,
-      )
-    for (const v of trips.vehicles) if (local(v, 12)) vehicle(parts, v, clothing)
-    const guestParts = { ...parts, box: place(this.people) }
-    for (const w of trips.walkers) if (local(w, 4)) pedestrian(guestParts, w, clothing)
-  }
-
-  dispose() {
-    this.group.removeFromParent()
-    this.people.removeFromParent()
-    for (const mesh of [...this.group.children, this.people]) {
-      mesh.geometry.dispose()
-      mesh.material.dispose()
-      mesh.dispose()
-    }
   }
 }

@@ -20,7 +20,7 @@ try {
     downloads = []
   const renderers = new Set()
   context.on('request', (req) => {
-    const renderer = req.url().match(/assets\/(grandstand|lanterns|dragon-show)-/)
+    const renderer = req.url().match(/assets\/(grandstand|lanterns|dragon-show|water-fight)-/)
     if (renderer) renderers.add(renderer[1])
     if (req.url().includes('/data/')) downloads.push(req.url())
   })
@@ -706,6 +706,23 @@ try {
     assert.equal(await page.inputValue('#date'), '2026-12-25')
     assert.equal(await page.evaluate(() => pixelCityStats.festivalGuests), 0)
     await page.click('#time-toggle')
+
+    await page.click('#events-toggle')
+    await page.click('#songkran')
+    const waterFight = await ready()
+    assert.ok(renderers.has('water-fight'))
+    assert.ok(waterFight.festivalWalkers >= 300 && waterFight.waterJets > 0)
+    assert.equal(await page.inputValue('#pin'), '13.7589, 100.4973')
+    await page.click('#time-toggle')
+    assert.equal(await page.innerText('#clock'), 'Mon 15:00')
+    assert.equal(await page.innerText('#festival-label'), 'Festival day')
+    assert.equal(await page.locator('#festival-night option').count(), 3)
+    await page.selectOption('#festival-night', '2026-04-15')
+    assert.equal(await page.inputValue('#date'), '2026-04-15')
+    await page.waitForFunction(() => pixelCityStats.waterJets > 0)
+    await page.fill('#hour', '22')
+    assert.equal(await page.evaluate(() => pixelCityStats.waterJets), 0)
+    assert.ok(await page.isHidden('#night-picker'))
 
     await page.click('#events-toggle')
     await page.click('#dragon-show')

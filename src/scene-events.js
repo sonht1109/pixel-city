@@ -51,13 +51,20 @@ export class SceneEvents {
   async loadFestival(selection) {
     const { density, traffic } = selection
     try {
-      const diff = selection.state.kind === 'diff'
-      const renderer = diff ? await import('./grandstand.js') : await import('./lanterns.js')
+      const { kind } = selection.state
+      const renderer = await {
+        diff: () => import('./grandstand.js'),
+        'yi-peng': () => import('./lanterns.js'),
+        songkran: () => import('./water-fight.js'),
+      }[kind]()
       if (this.selection !== selection) return
       const { state } = selection
-      this.festival = diff
-        ? new renderer.FireworksFestival(state, density, traffic)
-        : new renderer.LanternFestival(state, density, this.view.pools.material.map, traffic)
+      this.festival =
+        kind === 'songkran'
+          ? new renderer.WaterFight(state, density)
+          : kind === 'diff'
+            ? new renderer.FireworksFestival(state, density, traffic)
+            : new renderer.LanternFestival(state, density, this.view.pools.material.map, traffic)
       this.view.scene.add(this.festival.group, this.festival.people)
       this.view.dirty = true
     } catch (error) {

@@ -5,6 +5,7 @@ import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { Fireworks } from './fireworks.js'
 import { SceneEvents } from './scene-events.js'
+import { khaoSanLocation } from './songkran.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -698,6 +699,7 @@ export class View {
     this.fireworks.reset()
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
+    this.maxZoom = khaoSanLocation(region) ? 16 : 4
     this.following = null
     for (const mesh of this.trafficMeshes) mesh.count = 0
     this.pinY = 0
@@ -787,7 +789,11 @@ export class View {
     const { cam, region } = this,
       w = this.canvas.clientWidth,
       h = this.canvas.clientHeight
-    const maxZoom = this.following?.run.platform ? 9 : this.following?.run.stops?.[0]?.door ? 6 : 4
+    const maxZoom = this.following?.run.platform
+      ? 9
+      : this.following?.run.stops?.[0]?.door
+        ? 6
+        : this.maxZoom
     cam.zoom = T.MathUtils.clamp(cam.zoom, 0.72, maxZoom)
     cam.pitch = clampPitch(cam.pitch ?? this.defaultPitch ?? 0.72)
     this.pitch = cam.pitch
@@ -827,7 +833,7 @@ export class View {
     marker.style.transform = `translate(${((pin.x + 1) * w) / 2 - 22}px,${((1 - pin.y) * h) / 2 - 54 - this.pinLift}px)`
     document.querySelector('#compass svg').style.transform = `rotate(${a}rad)`
     const bar = document.querySelector('#scale'),
-      metres = this.scale > 7 ? 10 : this.scale < 2.5 ? 50 : 20
+      metres = this.scale > 20 ? 2 : this.scale > 7 ? 10 : this.scale < 2.5 ? 50 : 20
     bar.style.width = metres * this.scale + 'px'
     bar.textContent = metres + ' m'
     this.dirty = true

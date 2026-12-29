@@ -29,7 +29,10 @@ for (const name of initial) {
   const chunk = output.find((file) => file.fileName === name)
   for (const dependency of chunk.imports) initial.add(dependency)
   for (const id of chunk.moduleIds)
-    assert.doesNotMatch(id, /\/(grandstand|lanterns|festival|festival-trips|dragon-show)\.js$/)
+    assert.doesNotMatch(
+      id,
+      /\/(grandstand|lanterns|festival|festival-trips|dragon-show|water-fight)\.js$/,
+    )
 }
 assert.ok(initial.has(three.fileName))
 const files = {}

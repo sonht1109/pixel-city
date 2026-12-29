@@ -330,9 +330,9 @@ function resize({ box, umbrella, shadow }, k) {
   }
 }
 
-export function pedestrian(parts, w, clothing) {
+export function pedestrian(parts, w, clothing, hold) {
   const { box, shadow, umbrella } = w.role === 'student' ? resize(parts, studentSize) : parts
-  const o = worn(w, clothing, dress)
+  const o = w.outfit ?? worn(w, clothing, dress)
   const phase = w.walked * 4.4 + w.speed * 40
   const stride = w.wait ? 0 : Math.sin(phase)
   const lift = w.wait ? 0 : Math.cos(phase)
@@ -368,6 +368,10 @@ export function pedestrian(parts, w, clothing) {
   const [sleeve, thick, short] = cuts[o.cut](at, o.top, o.trim)
   const hand = o.gloves ?? skin
   for (const s of sides) {
+    if (hold) {
+      hold(at, w, s, skin, sleeve)
+      continue
+    }
     if (w.wave && s === -1) {
       // Raise the free arm, keeping the other hand on any umbrella or tote.
       const angle = 2.62 + 0.44 * Math.sin(w.wave * 8)

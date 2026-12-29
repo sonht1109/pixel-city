@@ -37,7 +37,7 @@ This browser remembers your performance settings, pin visibility, horn sounds, t
 
 ## Special events
 
-Use the party popper beside the clock to open **Special events**. Choose a show to jump to its location and start playback. During either festival, open the clock and choose **Festival night** to switch dates at the same local hour.
+Use the party popper beside the clock to open **Special events**. Choose an event to jump to its location and start playback. During a festival, open the clock and choose **Festival day** or **Festival night** to switch dates at the same local hour.
 
 ### Đà Nẵng International Fireworks Festival
 
@@ -54,6 +54,12 @@ Choose **Chiang Mai lantern festival** to jump to the first release at **20:15**
 Try **16:00** to watch people walk in through the side gates or get out of cars and shuttles at the main entrance. At **20:45** the crowd starts heading home in groups. Jump to **21:00** to watch the last pickups. Each side path leads to a shuttle stop. Guests wait in line and board one by one as buses take turns at the curb. The stage stays up until the last person and vehicle have left. The festival plays forward from the selected hour and freezes with Pause. The temporary lane, shuttle schedule and departure times are simulated. **Pedestrians** controls crowd size, **Traffic** sets vehicle frequency and **Lighting effects** controls halos and fireworks.
 
 Both nights follow the same programme. Use **Local date** to switch nights. The [2026 dates are November 24–25](https://yipenglanternfestival.in.th/event/chiang-mai-cad-yi-peng-khomloy-sky-lantern-festival-2026/) and the [2027 dates are November 13–14](https://yipenglanternfestival.in.th/event/chiang-mai-cad-yi-peng-khomloy-sky-lantern-festival-2027/). For later years the simulation estimates the November full moon until published dates are added to `src/yi-peng.js`. Dates outside the pin’s current year revert to today, including in saved and shared views. Live weather still uses current conditions.
+
+### Songkran
+
+Choose **Songkran water fight** to visit Khao San Road in Bangkok at **15:00** on April 13. Watch for a pedestrian raising a water gun. The person they splash will jump and often turn to spray them back. Pan along the street to follow other encounters or pause to see the water in midair.
+
+The simulation closes Khao San Road to vehicles during the water fight. It uses **April 13–15, 12:00–22:00** each year, based on the [2026 water play hours](https://www.thestar.com.my/aseanplus/aseanplus-news/2026/04/13/bangkok-steps-up-safety-measures-for-songkran-festival-2026). **Settings → Pedestrians** controls the crowd. Low brings 384 people, Full brings 768 and Off leaves the stalls empty.
 
 ### Dragon Bridge show
 

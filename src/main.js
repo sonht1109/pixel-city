@@ -68,6 +68,7 @@ import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
 import { playbackControls } from './playback.js'
+import { openToTraffic } from './songkran.js'
 import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
@@ -471,8 +472,9 @@ function startTraffic(roads) {
     metro = null
     console.warn('Trains are unavailable here.', error)
   }
+  const closed = view.events.selection?.state.kind === 'songkran'
   const edges = graph(
-    roads,
+    closed ? roads.filter(openToTraffic) : roads,
     data.flatMap((t) => t.turns),
     metro?.crossings,
   )
@@ -1184,15 +1186,17 @@ const playback = playbackControls({
 function syncFestival() {
   const event = view.events.festival
   stats.festivalGuests = event?.guests ?? 0
-  stats.festivalWalkers = event?.trips.walkers.length ?? 0
-  stats.festivalVehicles = event?.trips.vehicles.length ?? 0
+  stats.festivalWalkers = event?.walkers.length ?? 0
+  stats.festivalVehicles = event?.vehicles.length ?? 0
+  stats.waterJets = event?.jets ?? 0
   stats.festivalStage = !!event?.group.visible
   stats.lanterns = event?.phase.release ? event.lanterns.count : 0
   stats.fireworksSet = event?.phase.set ?? 0
   const label = stats.festivalStage ? event.phase.label : now.name
   if ($('activity').textContent !== label) $('activity').textContent = label
 }
-function syncDay() {
+function syncDay(reset = false) {
+  const wasClosed = view.events.selection?.state.kind === 'songkran'
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
   const festival = playback.update(day, now, region)
   view.events.setFestival(
@@ -1207,6 +1211,8 @@ function syncDay() {
   if (walkers) walkers.plan = now
   simulation?.busHours(now.hour)
   displayWeather()
+  if (simulation && wasClosed !== (festival?.kind === 'songkran')) startTraffic()
+  else if (reset) restart()
 }
 // Start the streets again, so the new hour shows at once.
 function restart() {
@@ -1222,8 +1228,7 @@ function changeDay(change) {
     day: day.type,
     ...(change.hour != null ? { hour: day.hour } : {}),
   })
-  syncDay()
-  restart()
+  syncDay(true)
 }
 // Align clock updates to the minute so a live run leaves at local midnight.
 function tick() {

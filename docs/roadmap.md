@@ -69,6 +69,7 @@ See the [original concept](design.md) for the project goals and the [Windows wal
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
 - [x] Jump to the Đà Nẵng International Fireworks Festival and watch spectators fill the riverside grandstands.
 - [x] Visit the annual Yi Peng lantern release in Chiang Mai with a crowd, candle ceremony and fireworks.
+- [x] Watch crowds trade splashes on Bangkok’s Khao San Road during [Songkran](guide.md#songkran).
 - [x] Watch the [Dragon Bridge show](guide.md#dragon-bridge-show) in Đà Nẵng.
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.

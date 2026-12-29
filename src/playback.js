@@ -1,5 +1,6 @@
 import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
 import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
+import { khaoSan, songkran, songkranDates, splashHour } from './songkran.js'
 import { clockText, liveDay } from './day.js'
 
 const $ = (id) => document.getElementById(id)
@@ -39,7 +40,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       close(events)
   })
 
-  // Both festivals use UTC+7, even when the current pin is still in December.
+  // All festivals use UTC+7, even when the current pin is still in December.
   function festivalYear() {
     return new Date(Date.now() + 7 * 3600000).getUTCFullYear()
   }
@@ -61,15 +62,32 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       monthDay.formatRange(new Date(dates[0]), new Date(dates.at(-1))) +
       ' · ' +
       clockText(showHour)
+    const days = songkranDates(year)
+    $('songkran-time').textContent =
+      'Bangkok · ' +
+      monthDay.formatRange(new Date(days[0]), new Date(days[2])) +
+      ' · ' +
+      clockText(splashHour)
     $('night-picker').hidden = !festival
     if (!festival) return
-    const nights =
-      festival.kind === 'diff' ? dates : [start, end].map((d) => d.toISOString().slice(0, 10))
+    const daytime = festival.kind === 'songkran'
+    $('festival-label').textContent = daytime ? 'Festival day' : 'Festival night'
+    const options = {
+      songkran: days,
+      diff: dates,
+      'yi-peng': [start, end].map((d) => d.toISOString().slice(0, 10)),
+    }[festival.kind]
     const picker = $('festival-night')
-    if (picker.options[0]?.value !== nights[0]) {
+    if (picker.options[0]?.value !== options[0]) {
       picker.replaceChildren(
-        ...nights.map((date, i) => {
-          const name = i === 0 ? 'Opening' : i === nights.length - 1 ? 'Final' : 'Night ' + (i + 1)
+        ...options.map((date, i) => {
+          const name = daytime
+            ? 'Day ' + (i + 1)
+            : i === 0
+              ? 'Opening'
+              : i === options.length - 1
+                ? 'Final'
+                : 'Night ' + (i + 1)
           return new Option(name + ' · ' + monthDay.format(new Date(date)), date)
         }),
       )
@@ -110,6 +128,12 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
         rotation: innerWidth < innerHeight ? -1.53 : -1.04,
       },
     )
+  $('songkran').onclick = () =>
+    visit(
+      khaoSan,
+      { date: songkranDates(festivalYear())[0], hour: splashHour },
+      { zoom: innerWidth < innerHeight ? 10 : 13, pitch: 0.67, rotation: 1.18, x: 68, z: 33.6 },
+    )
   $('dragon-show').onclick = () =>
     visit(
       { lat: 16.0611, lon: 108.227, name: 'Dragon Bridge, Đà Nẵng', dragon: true },
@@ -126,7 +150,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     date.min = year + '-01-01'
     date.max = year + '-12-31'
     date.value = now.date
-    const festival = daNang(region, now) ?? yiPeng(region, now)
+    const festival = daNang(region, now) ?? yiPeng(region, now) ?? songkran(region, now)
     syncEvents(festival)
     const slider = $('hour')
     slider.value = now.hour

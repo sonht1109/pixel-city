@@ -532,6 +532,9 @@ nav {
 .traffic:has(:is(.day, .events):not([hidden])) .playback button::after {
   bottom: calc(100% + 256px);
 }
+.traffic:has(.events:not([hidden])) .playback button::after {
+  bottom: calc(100% + 320px);
+}
 .playback button[aria-expanded='true']::after {
   display: none;
 }
@@ -1096,9 +1099,12 @@ dialog::backdrop {
   .traffic:has(:is(.day, .events):not([hidden])) + nav {
     bottom: 374px;
   }
+  .traffic:has(.events:not([hidden])) + nav {
+    bottom: 434px;
+  }
 }
 
-@media (max-width: 460px) and (min-height: 511px) and (max-height: 770px) {
+@media (max-width: 460px) and (min-height: 511px) and (max-height: 850px) {
   .traffic:has(:is(.day, .events):not([hidden])) + nav {
     flex-direction: row;
     right: 50%;
@@ -1111,6 +1117,12 @@ dialog::backdrop {
   .traffic:has(:is(.day, .events):not([hidden])) + nav :is(#minus, #rotate-right) {
     border-top: 0;
     border-left: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 460px) and (max-height: 590px) {
+  .traffic:has(.events:not([hidden])) + nav {
+    display: none;
   }
 }
 

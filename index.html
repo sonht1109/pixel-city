@@ -297,7 +297,8 @@
             <button data-day="weekend" aria-pressed="false">Weekend</button>
           </div>
           <label id="night-picker" hidden
-            >Festival night<select id="festival-night"></select
+            ><span id="festival-label">Festival night</span
+            ><select id="festival-night"></select
           ></label>
         </div>
         <div
@@ -343,6 +344,25 @@
               <path fill="#fff4a2" d="M10 10h4v3h2v6H8v-6h2z" />
             </svg>
             <span>Chiang Mai lantern festival<small id="release-time"></small></span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+          <button id="songkran" title="Join the Songkran water fight on Khao San Road in Bangkok">
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 30 30"
+              aria-hidden="true"
+              shape-rendering="crispEdges"
+            >
+              <path fill="#1466bb" d="M4 8h10v2h2v4H2v-4h2zM6 18h6v5h-2v4H4v-5h2z" />
+              <path
+                fill="#24c9ed"
+                d="M4 6h10v5H4zM23 10h4v3h-4zM26 6h4v3h-4zM19 3h3v4h-3zM26 18h3v3h-3z"
+              />
+              <path fill="#ff7326" d="M0 13h18v6H0zM18 14h7v4h-7zM12 19h5v3h-5z" />
+              <path fill="#ffcf28" d="M3 13h6v5H3zM16 12h5v8h-5zM5 7h6v2H5z" />
+            </svg>
+            <span>Songkran water fight<small id="songkran-time"></small></span>
             <i data-lucide="arrow-right"></i>
           </button>
           <button id="dragon-show" title="Visit the Dragon Bridge fire and water show">
