@@ -31,6 +31,7 @@ export function showPhase(seconds) {
 }
 
 const particles = 360
+const yellow = new T.Color(0xffda28)
 const gradient = [0xff4019, 0xffc535, 0xff3695, 0x8862ff, 0x16dbff, 0x18ff98].map(
   (c) => new T.Color(c),
 )
@@ -112,6 +113,8 @@ export class DragonShow {
     lamps.forEach(({ matrix }, i) => this.mesh.setMatrixAt(i, matrix))
     this.mesh.frustumCulled = false
     this.mesh.visible = false
+    this.active = false
+    this.streetlights = false
     this.matrix = new T.Matrix4()
     this.tint = new T.Color()
   }
@@ -121,6 +124,23 @@ export class DragonShow {
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()
     this.mesh.dispose()
+  }
+
+  setStreetlights(on) {
+    if (this.streetlights === on) return
+    this.streetlights = on
+    if (!this.active) this.restoreLighting()
+  }
+
+  restoreLighting() {
+    this.mesh.visible = this.streetlights
+    if (!this.streetlights) return
+    // The steady color only needs uploading once, even during a sky fade.
+    this.mesh.count = this.lamps.length
+    this.lamps.forEach(({ brightness }, i) => {
+      this.mesh.setColorAt(i, this.tint.copy(yellow).multiplyScalar(brightness))
+    })
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }
 
   play(day, time, paused, stamp = Date.now()) {
@@ -147,8 +167,15 @@ export class DragonShow {
   update(seconds) {
     const phase = showPhase(seconds)
     const mesh = this.mesh
-    mesh.visible = !!phase
-    if (!phase) return
+    if (!phase) {
+      if (this.active) {
+        this.active = false
+        this.restoreLighting()
+      }
+      return
+    }
+    this.active = true
+    mesh.visible = true
     mesh.count = this.lamps.length
     const shift = seconds / 3
     this.lamps.forEach(({ offset, brightness }, i) => {

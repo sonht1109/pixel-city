@@ -96,3 +96,55 @@ test('a direct ramp sharing a street node ends on the far sidewalk without movin
   assert.ok(ramp.b.z - 1.35 > road.width / 2)
   assert.deepEqual(ramp.b, roads.find((r) => r.way === 3).a)
 })
+
+test('split winding stairs climb around every mapped bend to the bridge sidewalk', () => {
+  // Like the riverside stairs at Cầu Rồng, the upper way is tagged as
+  // a bridge while the lower one connects directly to a ground footpath.
+  const data = {
+    nodes: {
+      1: point(10, 0),
+      2: point(1, 0),
+      3: point(-2, 1),
+      4: point(-3, 4),
+      5: point(0, 5),
+      6: point(3, 4),
+      7: point(4, 1),
+      8: point(1, -1),
+      9: point(1, -6),
+      10: point(-3, 0),
+      11: point(10, 20),
+      12: point(-40, -6),
+      13: point(40, -6),
+    },
+    ways: [
+      [101, [1, 11], path],
+      [102, [1, 2, 3, 4, 5], steps],
+      [103, [8, 7, 6, 5], { ...steps, bridge: 'yes', layer: '1' }],
+      [104, [10, 8, 9], deck],
+      [105, [12, 9, 13], deck],
+    ],
+    turns: [],
+  }
+  const tiles = splitMap(data, region, region.tiles)
+  const roads = [...tiles.values()].flatMap((t) => t.roads)
+  const flight = roads.filter((r) => r.steps).sort((a, b) => a.yA - b.yA)
+  assert.equal(flight.length, 7)
+  assert.equal(flight[0].yA, 0)
+  assert.equal(flight.at(-1).yB, levelHeight)
+  for (const [i, span] of flight.entries()) {
+    assert.ok(span.winding && span.yB > span.yA)
+    assert.deepEqual([span.a.id, span.b.id], [i + 1, i + 2])
+    if (i) assert.equal(span.yA, flight[i - 1].yB)
+  }
+  assert.ok(
+    roads.filter((r) => r.way === 104).every((r) => r.yA === levelHeight && r.yB === levelHeight),
+  )
+  for (const tile of region.tiles) {
+    const original = tiles.get(tile.id)
+    if (!original.roads.some((r) => r.winding)) continue
+    const part = splitMap(data, region, [tile]).get(tile.id)
+    const scene = streets(part.roads, part)
+    assert.deepEqual(scene, streets(original.roads, original))
+    assert.ok(scene.boxes.every(Number.isFinite) && scene.surface.positions.every(Number.isFinite))
+  }
+})

@@ -609,8 +609,121 @@ function crosswalk(mesh, p, arms, y) {
   }
 }
 
+// Meet the next stair at the angle bisector. On a tight curve the inside
+// edge of each tread is much shorter than its outside edge.
+function windingStairs(mesh, boxes, seg, nearby, addPier) {
+  const { a, b, width, length, yA, yB } = seg
+  const dx = (b.x - a.x) / length,
+    dz = (b.z - a.z) / length
+  const radius = width / 2
+  function end(p, sign) {
+    const links = nearby.filter((r) => r !== seg && (r.a.id === p.id || r.b.id === p.id))
+    const next = links.length === 1 && links[0].winding && links[0]
+    let m = 0
+    if (next) {
+      const q = next.a.id === p.id ? next.b : next.a
+      const x = (sign * (q.x - p.x)) / next.length,
+        z = (sign * (q.z - p.z)) / next.length
+      m = (dz * x - dx * z) / Math.max(0.01, 1 + dx * x + dz * z)
+      const limit = (0.45 * Math.min(length, next.length)) / radius
+      m = Math.max(-limit, Math.min(limit, m))
+    }
+    return {
+      m,
+      open: p.junction || (links.length > 0 && !next),
+      terminal: !p.junction && !links.length,
+    }
+  }
+  const start = end(a, -1),
+    finish = end(b, 1)
+  const point = (t, offset, y) => {
+    const d = t * length + offset * (start.m + (finish.m - start.m) * t)
+    return [a.x + dx * d - dz * offset, y, a.z + dz * d + dx * offset]
+  }
+  const level = (t) => yA + 0.12 + (yB - yA) * t
+  const stone = 0xf2ead7,
+    edge = 0x9daebe,
+    rail = 0x376078
+  const count = Math.max(1, Math.ceil((yB - yA) / 0.17))
+  for (let i = 0; i < count; i++) {
+    const t = i / count,
+      u = (i + 1) / count
+    const y = level(u),
+      low = level(t)
+    const left = point(t, -radius, y),
+      right = point(t, radius, y)
+    const farLeft = point(u, -radius, y),
+      farRight = point(u, radius, y)
+    mesh.quad(left, right, farRight, farLeft, stone)
+    if (y > low) {
+      mesh.quad(left, point(t, -radius, low), point(t, radius, low), right, 0x7791a0)
+      const lip = t + Math.min(0.18 / count, 0.09 / length)
+      mesh.quad(left, right, point(lip, radius, y + 0.01), point(lip, -radius, y + 0.01), 0xb5bcb7)
+    }
+    mesh.quad(right, point(t, radius, low - 0.28), point(u, radius, y - 0.28), farRight, edge)
+    mesh.quad(point(t, -radius, low - 0.28), left, farLeft, point(u, -radius, y - 0.28), edge)
+  }
+  mesh.quad(
+    point(0, radius, level(0) - 0.28),
+    point(0, -radius, level(0) - 0.28),
+    point(1, -radius, level(1) - 0.28),
+    point(1, radius, level(1) - 0.28),
+    edge,
+  )
+  const bar = (p, q, h) => {
+    const len = Math.hypot(q[0] - p[0], q[2] - p[2])
+    if (len < 0.01) return
+    mesh.prism(
+      { x: p[0], z: p[2] },
+      { x: q[0], z: q[2] },
+      (q[0] - p[0]) / len,
+      (q[2] - p[2]) / len,
+      0,
+      0.13,
+      p[1] + h,
+      q[1] + h,
+      p[1] + h - 0.12,
+      q[1] + h - 0.12,
+      stone,
+      rail,
+      rail,
+    )
+  }
+  const from = start.open ? Math.min(0.45, radius / length) : 0
+  const to = finish.open ? Math.max(0.55, 1 - radius / length) : 1
+  for (const side of [-1, 1]) {
+    const off = side * (radius - 0.07)
+    const p = point(from, off, level(from)),
+      q = point(to, off, level(to))
+    bar(p, q, 1.05)
+    bar(p, q, 0.55)
+    const posts = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 1.6))
+    for (let i = 0; i <= posts; i++) {
+      const t = from + ((to - from) * i) / posts
+      const [x, y, z] = point(t, off, level(t))
+      box(boxes, x, y, z, 0.11, 1, 0.11, rail)
+    }
+  }
+  if (!seg.steps)
+    for (const [p, t, join] of [
+      [a, 0, start],
+      [b, 1, finish],
+    ]) {
+      if (!join.terminal) continue
+      const l = point(t, -radius, level(t)),
+        r = point(t, radius, level(t))
+      bar(l, r, 1.05)
+      bar(l, r, 0.55)
+      const face = [l, r, point(t, radius, level(t) - 0.28), point(t, -radius, level(t) - 0.28)]
+      if (!t) face.reverse()
+      mesh.quad(...face, edge)
+      addPier(p.x, p.z, dx, dz, Math.atan2(dz, dx), width, level(t) - 0.28, false, seg.way)
+    }
+}
+
 // Stair spans always run uphill. The deck can be mapped in either direction.
 function footbridge(mesh, boxes, seg, addPier, nearby) {
+  if (seg.winding) return windingStairs(mesh, boxes, seg, nearby, addPier)
   const { a, b, length, width, way } = seg
   const dx = (b.x - a.x) / length,
     dz = (b.z - a.z) / length
@@ -727,6 +840,7 @@ export function streets(
   const mesh = new Mesh(),
     boxes = []
   const joints = streetJoints(nearby)
+  const landings = nearby.filter((r) => r.winding && !r.steps)
   const clearances = nearby.filter((r) => isBridgeSegment(r) || r.rail).concat(approaches)
   const lowerRoads = nearby.filter((r) => !r.water && r.base > 0 && !r.level && !isBridgeSegment(r))
   const placedPiers = []
@@ -950,17 +1064,28 @@ export function streets(
       }
       const railOff = deckW / 2 - 0.15
       for (const side of [-1, 1]) {
+        // Leave a gap on the side where a stair landing meets the sidewalk.
+        const gap = (p) =>
+          landings.some((r) => {
+            const q = r.a.id === p.id ? r.b : r.b.id === p.id ? r.a : null
+            return q && side * ((q.z - p.z) * dx - (q.x - p.x) * dz) > 0
+          })
+            ? Math.min(len / 2, 1)
+            : 0
+        const from = gap(a),
+          to = len - gap(b)
+        if (to <= from) continue
         mesh.prism(
-          a,
-          b,
+          { x: a.x + dx * from, z: a.z + dz * from },
+          { x: a.x + dx * to, z: a.z + dz * to },
           dx,
           dz,
           side * railOff,
           0.24,
-          yA + 0.9,
-          yB + 0.9,
-          yA,
-          yB,
+          yAt(from) + 0.9,
+          yAt(to) + 0.9,
+          yAt(from),
+          yAt(to),
           0xf4f2eb,
           0xd6d9de,
         )

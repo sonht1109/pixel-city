@@ -750,7 +750,7 @@ function syncActivities() {
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
   view.dragon?.play(day, simulation.time, paused)
-  const dragon = view.dragon?.mesh.visible && view.dragon.mouth ? view.dragon : null
+  const dragon = view.dragon?.active && view.dragon.mouth ? view.dragon : null
   if (simulation.ride && view.following?.run !== simulation.ride) {
     if (simulation.ride.platform.waiting === simulation.ride.passenger)
       simulation.ride.platform.waiting = null

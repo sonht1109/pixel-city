@@ -116,9 +116,40 @@ function addStairs(way, bottom, top, height, span) {
   span(way, b, top, height / 2, height)
 }
 
+// A winding staircase can be split where it starts to pass over itself.
+// Follow the steps all the way down before assigning a height to any bend.
+function windingFlight(head, first, stairs, bridges, ground, replaced) {
+  const seen = new Set()
+  const segments = []
+  let way = first,
+    point = head,
+    length = 0
+  while (way && !seen.has(way) && !replaced.has(way)) {
+    seen.add(way)
+    const path = way.path[0] === point ? way.path : [...way.path].reverse()
+    for (const next of path.slice(1)) {
+      const run = distance(point, next)
+      if (run < 0.01) return
+      length += run
+      if (length > 75) return
+      segments.push({ way, a: next, b: point, run })
+      point = next
+    }
+    if (bridges.has(point)) return
+    if (ground.has(point)) {
+      if (length < 5 || distance(head, point) > length - 0.25) return
+      return { segments: segments.reverse(), length }
+    }
+    const onward = stairs.get(point)
+    if (onward?.length !== 2) return
+    way = onward.find((candidate) => candidate !== way)
+  }
+}
+
 export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
   const bridges = new Map()
   const stairs = new Map()
+  const ground = new Set()
   const add = (map, p, entry) => {
     if (!map.has(p)) map.set(p, [])
     map.get(p).push(entry)
@@ -136,7 +167,7 @@ export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
         add(bridges, a, { way, to: b })
         add(bridges, b, { way, to: a })
       }
-    }
+    } else for (const p of path) ground.add(p)
   }
   if (!bridges.size) return ways
   const streets = []
@@ -160,24 +191,26 @@ export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
   const moved = new Map()
   const replaced = new Set()
   const spans = []
-  const spanAt = (level, stationAccess) => (way, a, b, yA, yB) => {
-    replaced.add(way)
-    spans.push({
-      ...way,
-      path: [a, b],
-      bridge: true,
-      level,
-      yA,
-      yB,
-      road: {
-        ...way.road,
-        footbridge: true,
-        stationAccess,
-        steps: way.steps,
-        width: halfWidth * 2,
-      },
-    })
-  }
+  const spanAt =
+    (level, stationAccess, winding = false) =>
+    (way, a, b, yA, yB) => {
+      replaced.add(way)
+      spans.push({
+        ...way,
+        path: [a, b],
+        bridge: true,
+        level,
+        yA,
+        yB,
+        road: {
+          ...way.road,
+          footbridge: true,
+          stationAccess,
+          steps: way.steps,
+          ...(winding ? { winding: true } : { width: halfWidth * 2 }),
+        },
+      })
+    }
   for (const station of stations)
     for (const door of station.path) {
       if (!bridges.has(door)) continue
@@ -222,6 +255,7 @@ export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
   // Ordinary overpasses also descend on their stairs. A ground-level steps
   // tag at the shared node must not pull the deck down into the street.
   const upper = new Map()
+  const landings = new Set()
   for (const [head, edges] of bridges) {
     const flights = stairs.get(head)
     const ramp = edges.length === 1 && nodeLevels.get(head.id) === 0
@@ -233,6 +267,26 @@ export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
     const top = { ...point, stairLevel: level, junction: true }
     for (const way of flights ?? []) {
       if (replaced.has(way)) continue
+      const flight = windingFlight(head, way, stairs, bridges, ground, replaced)
+      if (flight) {
+        const height = level * levelHeight
+        const span = spanAt(level, undefined, true)
+        let climbed = 0
+        for (const { way: section, a, b, run } of flight.segments) {
+          const yA = (height * climbed) / flight.length
+          climbed += run
+          span(
+            section,
+            a,
+            b === head ? top : b,
+            yA,
+            b === head ? height : (height * climbed) / flight.length,
+          )
+        }
+        upper.set(head, top)
+        for (const edge of deck) landings.add(edge.way)
+        continue
+      }
       const foot = stairFoot(way, head, bridges)
       if (!foot) continue
       const bottom = moved.get(foot) ?? pavementPoint(foot, streets, deck[0].to)
@@ -249,7 +303,14 @@ export function footbridgeAccess(ways, stations, levelHeight, nodeLevels) {
   const kept = ways.filter((way) => !replaced.has(way))
   for (const way of kept) {
     if (!way.road.walk || way.road.base) continue
-    if (way.level && way.path.some((p) => upper.has(p)))
+    if (landings.has(way)) {
+      way.road = { ...way.road, footbridge: true, winding: true }
+      // The last landing segment can meet a longer sidewalk mid-span.
+      // Mark that junction on the landing copy only.
+      way.path = way.path.map((p) =>
+        bridges.get(p)?.some((edge) => edge.way !== way) ? { ...p, junction: true } : p,
+      )
+    } else if (way.level && way.path.some((p) => upper.has(p)))
       way.road = { ...way.road, footbridge: true, width: halfWidth * 2 }
     way.path = way.path.map((p) => (way.level && upper.get(p)) || moved.get(p) || p)
   }

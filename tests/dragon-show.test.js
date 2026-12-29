@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DragonShow, showNight, showPhase } from '../src/dragon-show.js'
+import { atmosphere, defaultLook } from '../src/atmosphere.js'
 
 test('the dragon uses the local Friday through Sunday schedule and major holidays', () => {
   const friday = Date.parse('2026-07-10T14:00Z')
@@ -34,17 +35,54 @@ test('two rounds of nine fire bursts, three water rounds, then lights until 21:1
   assert.equal(showPhase(900), null)
 })
 
-test('live playback joins at the local second, manual playback starts after warm-up and pauses', () => {
-  const span = {
-    a: { x: 100, z: 80 },
-    b: { x: 150, z: 80 },
-    length: 50,
-    width: 10.8,
-    yA: 4.6,
-    yB: 4.6,
-    dragonStart: 475,
+function createShow() {
+  return new DragonShow([
+    {
+      a: { x: 100, z: 80 },
+      b: { x: 150, z: 80 },
+      length: 50,
+      width: 10.8,
+      yA: 4.6,
+      yB: 4.6,
+      dragonStart: 475,
+    },
+  ])
+}
+
+test('the dragon follows streetlights except during the show, then returns to yellow', () => {
+  const show = createShow()
+  const { mesh, lamps } = show
+  const light = (hour) => show.setStreetlights(atmosphere(defaultLook, { hour }).streetlights)
+  const colors = () => mesh.instanceColor.array.slice(0, lamps.length * 3)
+  light(17.99)
+  assert.equal(mesh.visible, false)
+  light(18)
+  assert.ok(mesh.visible && !show.active)
+  assert.equal(mesh.count, lamps.length)
+  const yellow = colors()
+  for (let i = 0; i < yellow.length; i += 3) {
+    assert.ok(yellow[i] > yellow[i + 1] && yellow[i + 1] > yellow[i + 2] * 10)
   }
-  const show = new DragonShow([span])
+  for (const second of [1, 135, 899]) {
+    show.update(second)
+    light(21 + second / 3600)
+    assert.ok(show.active)
+    assert.notDeepEqual(colors(), yellow)
+  }
+  show.update(900)
+  assert.ok(mesh.visible && !show.active)
+  assert.equal(mesh.count, lamps.length)
+  assert.deepEqual(colors(), yellow)
+  light(0)
+  light(5.99)
+  assert.ok(mesh.visible)
+  light(6)
+  assert.equal(mesh.visible, false)
+  show.dispose()
+})
+
+test('live playback joins at the local second, manual playback starts after warm-up and pauses', () => {
+  const show = createShow()
   assert.equal(show.mouth.x, 141.5)
   assert.equal(show.mouth.z, 71.5)
   const { mesh, lamps } = show

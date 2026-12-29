@@ -644,6 +644,7 @@ export class View {
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
     this.streetLens.emissive.setHex(a.windows.color)
     this.streetLens.emissiveIntensity = a.streetlights ? 3 : 0
+    this.dragon?.setStreetlights(a.streetlights)
     this.streetGlow.color.setHex(a.windows.color)
     this.streetGlow.visible = this.lighting && a.streetlights
     this.streetGlow.opacity = 0.72 + 0.12 * a.wet
@@ -958,6 +959,7 @@ export class View {
     this.dragon = null
     if (!roads.some((road) => road.dragonStart != null)) return
     this.dragon = new DragonShow(roads)
+    this.dragon.setStreetlights(this.look.streetlights)
     this.scene.add(this.dragon.mesh)
   }
 
