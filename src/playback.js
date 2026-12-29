@@ -1,0 +1,143 @@
+import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
+import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
+import { clockText, liveDay } from './day.js'
+
+const $ = (id) => document.getElementById(id)
+
+export function playbackControls({ close, load, changeDay, togglePause, previewHour, commitHour }) {
+  let selectedDate
+  function pause(paused) {
+    $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
+    $('pause').innerHTML = paused ? '<i data-lucide="play"></i>' : '<i data-lucide="pause"></i>'
+    $('status').classList.toggle('off', paused)
+  }
+  $('pause').onclick = togglePause
+  const timeControls = $('time-controls')
+  const events = $('special-events')
+  for (const panel of [timeControls, events]) {
+    const toggle = document.querySelector(`[aria-controls="${panel.id}"]`)
+    toggle.onclick = () => {
+      const other = panel === events ? timeControls : events
+      if (!other.hidden) close(other)
+      if (!panel.hidden) return close(panel)
+      panel.hidden = false
+      toggle.setAttribute('aria-expanded', 'true')
+      if (panel === events && toggle.matches(':focus-visible')) $('diff').focus()
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || panel.hidden || document.querySelector('dialog').open) return
+      if (panel.contains(document.activeElement)) toggle.focus()
+      close(panel)
+    })
+  }
+  document.addEventListener('click', (event) => {
+    if (
+      !events.hidden &&
+      !events.contains(event.target) &&
+      !$('events-toggle').contains(event.target)
+    )
+      close(events)
+  })
+
+  // Both festivals use UTC+7, even when the current pin is still in December.
+  function festivalYear() {
+    return new Date(Date.now() + 7 * 3600000).getUTCFullYear()
+  }
+  const monthDay = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+  function syncEvents(festival) {
+    const year = festivalYear()
+    const start = new Date(openingDate(year))
+    const end = new Date(+start + 86400000)
+    const { dates, estimated } = fireworksSchedule(year)
+    $('release-time').textContent =
+      'Yi Peng · ' + monthDay.formatRange(start, end) + ' · ' + clockText(releaseHour)
+    $('diff-time').textContent =
+      (estimated ? 'Estimated' : 'DIFF') +
+      ' · ' +
+      monthDay.formatRange(new Date(dates[0]), new Date(dates.at(-1))) +
+      ' · ' +
+      clockText(showHour)
+    $('night-picker').hidden = !festival
+    if (!festival) return
+    const nights =
+      festival.kind === 'diff' ? dates : [start, end].map((d) => d.toISOString().slice(0, 10))
+    const picker = $('festival-night')
+    if (picker.options[0]?.value !== nights[0]) {
+      picker.replaceChildren(
+        ...nights.map((date, i) => {
+          const name = i === 0 ? 'Opening' : i === nights.length - 1 ? 'Final' : 'Night ' + (i + 1)
+          return new Option(name + ' · ' + monthDay.format(new Date(date)), date)
+        }),
+      )
+    }
+    picker.value = festival.date
+  }
+  $('festival-night').onchange = () => changeDay({ date: $('festival-night').value, type: 'auto' })
+
+  $('hour').oninput = () => previewHour(+$('hour').value)
+  $('hour').onchange = commitHour
+  $('date').onchange = () => {
+    const input = $('date')
+    if (input.validity.valid) changeDay({ date: input.value, type: 'auto' })
+  }
+  $('date').onblur = () => {
+    $('date').value = selectedDate
+  }
+  function visit(place, preview, camera) {
+    if (events.querySelector(':focus-visible')) $('events-toggle').focus()
+    close(events)
+    load({ ...place, day: { type: 'auto', ...preview } }, camera, true)
+  }
+  $('yi-peng').onclick = () =>
+    visit(
+      venue,
+      { date: openingDate(festivalYear()), hour: releaseHour },
+      { zoom: innerWidth < innerHeight ? 1.7 : 2, pitch: 0.48, rotation: -0.28, z: -51, x: 9 },
+    )
+  $('diff').onclick = () =>
+    visit(
+      river,
+      { date: fireworksSchedule(festivalYear()).dates[0], hour: showHour },
+      {
+        x: 186,
+        z: 0,
+        zoom: innerWidth < innerHeight ? 0.72 : 0.8,
+        pitch: 0.5,
+        rotation: innerWidth < innerHeight ? -1.53 : -1.04,
+      },
+    )
+  $('dragon-show').onclick = () =>
+    visit(
+      { lat: 16.0611, lon: 108.227, name: 'Dragon Bridge, Đà Nẵng', dragon: true },
+      { type: 'weekend', hour: 21 },
+    )
+  $('now').onclick = () => changeDay({ ...liveDay, date: undefined })
+  for (const button of document.querySelectorAll('[data-day]'))
+    button.onclick = () => changeDay({ type: button.dataset.day })
+
+  function update(day, now, region) {
+    selectedDate = now.date
+    const date = $('date')
+    const year = now.date.slice(0, 4)
+    date.min = year + '-01-01'
+    date.max = year + '-12-31'
+    date.value = now.date
+    const festival = daNang(region, now) ?? yiPeng(region, now)
+    syncEvents(festival)
+    const slider = $('hour')
+    slider.value = now.hour
+    slider.setAttribute('aria-valuetext', now.clock)
+    slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
+    $('clock').textContent = now.clock
+    $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
+    for (const button of document.querySelectorAll('[data-day]'))
+      button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
+
+    return festival
+  }
+  return { pause, update }
+}

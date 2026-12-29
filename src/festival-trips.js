@@ -1,6 +1,18 @@
-import { CatmullRomCurve3, Vector3 } from 'three'
 import { rng } from './map.js'
 import { BUS, CAR } from './vehicles.js'
+import {
+  curve,
+  outgoing,
+  open,
+  lastCall,
+  mainDwell,
+  cruise,
+  travel,
+  minInterval,
+  maxInterval,
+  clearance,
+  exitTime,
+} from './shuttle-times.js'
 
 // Metres relative to the field. Follow the service roads west and east of
 // the venue, connected by a temporary one-way drop-off lane past the gate.
@@ -22,24 +34,7 @@ const approach = [
   [-43, 57],
   [0, 57],
 ]
-const exit = [
-  [0, 57],
-  [50, 57],
-  [87, 57],
-  [125, 57],
-  [145, 51],
-  [154, 40],
-  [171.8, -11.2],
-  [194.6, -56.4],
-  [220.7, -90.3],
-  [238.5, -102.8],
-  [268.2, -91.2],
-]
-function curve(points) {
-  return new CatmullRomCurve3(points.map(([x, z]) => new Vector3(x, 0, z)))
-}
 const incoming = curve(approach)
-const outgoing = curve(exit)
 
 // Signed metres along the shuttle circuit, measured from the main gate.
 function position(distance) {
@@ -138,23 +133,6 @@ export function dropOffLane(box) {
     box(side * 3, 5.25, 49, 1.15, 1.35, 1.15, 0xffb12a)
   }
 }
-
-// Every bus serves west, main, east in order. Cars only call at the main
-// entrance. Reserve seven seconds between a bus leaving and the next vehicle
-// passing its stop, including the three-second braking and acceleration ramps.
-const open = 14.5 * 3600
-const lastCall = 21 * 3600 + 60
-const mainDwell = 10
-const cruise = 7
-const travel = (distance) => Math.abs(distance + 4) / cruise + 3
-const minInterval = 20
-const maxInterval = 32
-const clearance = 7
-// Latest possible clearance time after a bus calls at the main entrance.
-export function exitTime(length) {
-  return mainDwell + travel(length) + (maxInterval - clearance) + 1.5
-}
-export const endHour = (lastCall + exitTime(outgoing.getLength())) / 3600
 
 function drive(call, t, circuit) {
   const { index, bus, main, left, right, dwell } = call

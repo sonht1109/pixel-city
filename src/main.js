@@ -67,9 +67,8 @@ import { Metro } from './metro.js'
 import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
-import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
-import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
-import { clockText, liveDay, pickDay, resolveDay, timeZone } from './day.js'
+import { playbackControls } from './playback.js'
+import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
 import { Horns } from './horns.js'
@@ -144,7 +143,9 @@ const buildEndpoint = (() => {
 let activeEndpoint = buildEndpoint || defaultMapUrl
 let endpointRequest = null
 let hintToken = 0
-const stats = (window.pixelCityStats = {})
+const stats = (window.pixelCityStats = {
+  documentMs: performance.getEntriesByType('navigation')[0]?.responseEnd,
+})
 const noRoutes = 'No drivable through-routes here. Showing mapped scenery.'
 const sparseMap = 'Few buildings are mapped here. Showing available detail.'
 const bubbles = new Bubbles($('bubbles'))
@@ -340,6 +341,8 @@ async function load(next, camera, push = false) {
   }
   retry = [next, camera, push]
   started = performance.now()
+  // Navigation to the first map request includes app download and initialization.
+  stats.pageMs ??= started
   stats.ready = false
   $('cancel').hidden = !simulation
   $('dismiss').hidden = !!simulation
@@ -448,10 +451,9 @@ function advance(dt) {
   walkers?.step(dt)
 }
 
-function startTraffic() {
+function startTraffic(roads) {
   const data = [...tiles.values()]
-  const roads = data.flatMap((t) => t.roads)
-  view.setDragon(roads)
+  roads ??= data.flatMap((t) => t.roads)
   const ground = baseGround(data, size)
   view.base.material.color.setHex(ground)
   // Trains are decoration. Without them, the level crossings stay open.
@@ -524,7 +526,7 @@ function startTraffic() {
     segments: roads.length,
     routes: simulation.paths.length,
   })
-  if (view.festival) return
+  if (view.events.festival) return
   if (!simulation.paths.length) warning = noRoutes
   else if (buildings.length < 8) warning = sparseMap
 }
@@ -533,8 +535,8 @@ function startTraffic() {
 function settle() {
   simulation.fill(now.traffic)
   for (let i = 0; i < 240; i++) advance(0.125)
-  if (view.dragon) view.dragon.day = null
-  if (view.festival) view.festival.start = null
+  if (view.events.dragon) view.events.dragon.day = null
+  if (view.events.festival) view.events.festival.start = null
   if (now.hour === 0) simulation.midnight(true)
   syncActivities()
   view.traffic(simulation, walkers, metro)
@@ -547,7 +549,7 @@ function settle() {
   })
 }
 
-worker.onmessage = ({ data }) => {
+worker.onmessage = async ({ data }) => {
   if (data.id && data.id !== request) return
   const { key: tileId } = data
   if (data.street) {
@@ -574,8 +576,12 @@ worker.onmessage = ({ data }) => {
   }
   if (data.type === 'cleared') notice('Saved maps cleared', false, 2600)
   if (data.type === 'ready') {
-    startTraffic()
-    if (pin.dragon && view.dragon?.active && view.dragon.mouth) view.follow(view.dragon)
+    const roads = [...tiles.values()].flatMap((tile) => tile.roads)
+    await Promise.all([view.events.setBridge(roads), view.events.pending])
+    if (data.id !== request) return
+    startTraffic(roads)
+    if (pin.dragon && view.events.dragon?.active && view.events.dragon.mouth)
+      view.follow(view.events.dragon)
     saveLastPin(pin)
     if (pin.day) savePlayback(pin, { date: day.date, day: day.type, hour: day.hour, paused })
     view.render.shadowMap.needsUpdate = true
@@ -763,8 +769,8 @@ function syncActivities() {
   if (look.weather !== 'auto' || current || weatherFailed)
     simulation.raceNight(now.hour, view.look.clothing.rain)
   const { collection, race } = simulation
-  view.dragon?.play(day, simulation.time, paused, Date.now() + now.dateShift)
-  const dragon = view.dragon?.active && view.dragon.mouth ? view.dragon : null
+  view.events.dragon?.play(day, simulation.time, paused, Date.now() + now.dateShift)
+  const dragon = view.events.dragon?.active && view.events.dragon.mouth ? view.events.dragon : null
   if (simulation.ride && view.following?.run !== simulation.ride) {
     if (simulation.ride.platform.waiting === simulation.ride.passenger)
       simulation.ride.platform.waiting = null
@@ -811,7 +817,7 @@ function frame(timestamp) {
     if (simulation) {
       syncActivities()
       view.traffic(simulation, walkers, metro)
-      if (view.festival) syncFestival()
+      if (view.events.festival) syncFestival()
       if (settings['show-bubbles']) bubbles.update(view, simulation, walkers)
       horns.update(view, simulation)
     }
@@ -1152,83 +1158,31 @@ for (const key of Object.keys(looks))
   }
 function pause(value) {
   paused = value
-  $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
-  $('pause').innerHTML = paused ? '<i data-lucide="play"></i>' : '<i data-lucide="pause"></i>'
-  $('status').classList.toggle('off', paused)
+  playback.pause(paused)
   icons()
   renderRecent()
 }
-$('pause').onclick = () => {
-  pause(!paused)
-  savePlayback(pin, { paused })
-}
-const timeControls = $('time-controls')
-const events = $('special-events')
-for (const panel of [timeControls, events]) {
-  const toggle = document.querySelector(`[aria-controls="${panel.id}"]`)
-  toggle.onclick = () => {
-    const other = panel === events ? timeControls : events
-    if (!other.hidden) close(other)
-    if (!panel.hidden) return close(panel)
-    panel.hidden = false
-    toggle.setAttribute('aria-expanded', 'true')
-    if (panel === events && toggle.matches(':focus-visible')) $('diff').focus()
-  }
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || panel.hidden || dialog.open) return
-    if (panel.contains(document.activeElement)) toggle.focus()
-    close(panel)
-  })
-}
-document.addEventListener('click', (event) => {
-  if (
-    !events.hidden &&
-    !events.contains(event.target) &&
-    !$('events-toggle').contains(event.target)
-  )
-    close(events)
+
+const playback = playbackControls({
+  close,
+  load,
+  changeDay,
+  togglePause() {
+    pause(!paused)
+    savePlayback(pin, { paused })
+  },
+  previewHour(hour) {
+    day = { ...day, hour }
+    syncDay()
+  },
+  commitHour() {
+    savePlayback(pin, { hour: day.hour })
+    restart()
+  },
 })
 
-// Both festivals use UTC+7, even when the current pin is still in December.
-function festivalYear() {
-  return new Date(Date.now() + 7 * 3600000).getUTCFullYear()
-}
-const monthDay = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-})
-function syncEvents(festival) {
-  const year = festivalYear()
-  const start = new Date(openingDate(year))
-  const end = new Date(+start + 86400000)
-  const { dates, estimated } = fireworksSchedule(year)
-  $('release-time').textContent =
-    'Yi Peng · ' + monthDay.formatRange(start, end) + ' · ' + clockText(releaseHour)
-  $('diff-time').textContent =
-    (estimated ? 'Estimated' : 'DIFF') +
-    ' · ' +
-    monthDay.formatRange(new Date(dates[0]), new Date(dates.at(-1))) +
-    ' · ' +
-    clockText(showHour)
-  $('night-picker').hidden = !festival
-  if (!festival) return
-  const nights =
-    festival.kind === 'diff' ? dates : [start, end].map((d) => d.toISOString().slice(0, 10))
-  const picker = $('festival-night')
-  if (picker.options[0]?.value !== nights[0]) {
-    picker.replaceChildren(
-      ...nights.map((date, i) => {
-        const name = i === 0 ? 'Opening' : i === nights.length - 1 ? 'Final' : 'Night ' + (i + 1)
-        return new Option(name + ' · ' + monthDay.format(new Date(date)), date)
-      }),
-    )
-  }
-  picker.value = festival.date
-}
-$('festival-night').onchange = () => changeDay({ date: $('festival-night').value, type: 'auto' })
 function syncFestival() {
-  const event = view.festival
+  const event = view.events.festival
   stats.festivalGuests = event?.guests ?? 0
   stats.festivalWalkers = event?.trips.walkers.length ?? 0
   stats.festivalVehicles = event?.trips.vehicles.length ?? 0
@@ -1240,28 +1194,18 @@ function syncFestival() {
 }
 function syncDay() {
   now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
-  const date = $('date')
-  const year = now.date.slice(0, 4)
-  date.min = year + '-01-01'
-  date.max = year + '-12-31'
-  date.value = now.date
-  const festival = daNang(region, now) ?? yiPeng(region, now)
-  syncEvents(festival)
-  view.setFestival(festival, pedestrianScale[settings.pedestrians], trafficScale[settings.traffic])
+  const festival = playback.update(day, now, region)
+  view.events.setFestival(
+    festival,
+    pedestrianScale[settings.pedestrians],
+    trafficScale[settings.traffic],
+  )
   syncFestival()
   if (festival) {
     if ([noRoutes, sparseMap].includes($('notice').querySelector('span').textContent)) notice('')
   }
   if (walkers) walkers.plan = now
   simulation?.busHours(now.hour)
-  const slider = $('hour')
-  slider.value = now.hour
-  slider.setAttribute('aria-valuetext', now.clock)
-  slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
-  $('clock').textContent = now.clock
-  $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
-  for (const button of document.querySelectorAll('[data-day]'))
-    button.setAttribute('aria-pressed', (button.dataset.day === 'weekend') === now.weekend)
   displayWeather()
 }
 // Start the streets again, so the new hour shows at once.
@@ -1281,52 +1225,6 @@ function changeDay(change) {
   syncDay()
   restart()
 }
-$('hour').oninput = () => {
-  day = { ...day, hour: +$('hour').value }
-  syncDay()
-}
-$('hour').onchange = () => {
-  savePlayback(pin, { hour: day.hour })
-  restart()
-}
-$('date').onchange = () => {
-  const input = $('date')
-  if (input.validity.valid) changeDay({ date: input.value, type: 'auto' })
-}
-$('date').onblur = () => {
-  $('date').value = now.date
-}
-function visit(place, preview, camera) {
-  if (events.querySelector(':focus-visible')) $('events-toggle').focus()
-  close(events)
-  load({ ...place, day: { type: 'auto', ...preview } }, camera, true)
-}
-$('yi-peng').onclick = () =>
-  visit(
-    venue,
-    { date: openingDate(festivalYear()), hour: releaseHour },
-    { zoom: innerWidth < innerHeight ? 1.7 : 2, pitch: 0.48, rotation: -0.28, z: -51, x: 9 },
-  )
-$('diff').onclick = () =>
-  visit(
-    river,
-    { date: fireworksSchedule(festivalYear()).dates[0], hour: showHour },
-    {
-      x: 186,
-      z: 0,
-      zoom: innerWidth < innerHeight ? 0.72 : 0.8,
-      pitch: 0.5,
-      rotation: innerWidth < innerHeight ? -1.53 : -1.04,
-    },
-  )
-$('dragon-show').onclick = () =>
-  visit(
-    { lat: 16.0611, lon: 108.227, name: 'Dragon Bridge, Đà Nẵng', dragon: true },
-    { type: 'weekend', hour: 21 },
-  )
-$('now').onclick = () => changeDay({ ...liveDay, date: undefined })
-for (const button of document.querySelectorAll('[data-day]'))
-  button.onclick = () => changeDay({ type: button.dataset.day })
 // Align clock updates to the minute so a live run leaves at local midnight.
 function tick() {
   if (day.hour === 'auto' || look.theme === 'auto' || day.date) {

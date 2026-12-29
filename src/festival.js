@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { skins } from './palette.js'
 import { FestivalTrips } from './festival-trips.js'
-import { maxBoxes } from './models.js'
+import { maxBoxes, pedestrian, vehicle } from './models.js'
 
 // Self-lit voxel faces keep their relief after sunset.
 export function voxel(paper = false) {
@@ -111,6 +111,27 @@ export class Festival {
     if (this.trips.finished) return
     this.start ??= time
     this.play(this.hour * 3600 + (time - this.start))
+  }
+
+  drawGuests(beginModel, place, parts, clothing) {
+    if (!this.group.visible) return
+    const { group, trips } = this
+    const rotation = group.rotation.y
+    const c = Math.cos(rotation),
+      s = Math.sin(rotation)
+    const local = (actor, margin) =>
+      beginModel(
+        {
+          x: group.position.x + c * actor.x + s * actor.z,
+          z: group.position.z + c * actor.z - s * actor.x,
+          y: actor.y,
+          angle: actor.angle - rotation,
+        },
+        margin,
+      )
+    for (const v of trips.vehicles) if (local(v, 12)) vehicle(parts, v, clothing)
+    const guestParts = { ...parts, box: place(this.people) }
+    for (const w of trips.walkers) if (local(w, 4)) pedestrian(guestParts, w, clothing)
   }
 
   dispose() {

@@ -132,6 +132,10 @@ Open **Map settings → Performance**. New browsers start on **Balanced**. Exist
 
 Run `npm run build` and serve `dist/` at the site root. For Cloudflare Pages use that build command and output directory. Use `npm run preview` for a local production check.
 
+The production build creates `data/hoan-kiem.v1.json.gz` from the public extract. It stores differences between consecutive node IDs and coordinates and between references along each way. The worker restores the original data on a tile miss. A complete sample cache hit skips the download. Development uses the original JSON. Keep both files available when serving `dist/`.
+
+Vite gives Three.js its own hashed URL. [The Cloudflare headers file](public/_headers) allows browsers to cache hashed assets for a year. Apply the same policy to `/assets/*` if your host ignores this file. Festival scenes load when the pin and local time match the schedule. Dragon Bridge loads its show and lighting code when the mapped bridge is present.
+
 All builds include pins within about 370 metres north, south, east and west of the Hoàn Kiếm Lake sample center. Optional local packs extend coverage across central Hanoi and Bangkok. Git excludes these packs. A pin is served from a pack when the full tile window fits. On a cache miss the browser fetches up to nine compressed one-kilometre chunks, including a 60 m margin for features that cross the window boundary. The packs cover about 11.4 km in each direction from each pack center, allowing room for the routing buffer.
 
 **Vietnam and Thailand are the priority.** Pins in either country use the hosted **OpenStreetMap · Pixel City** service at `https://pixel-city-map.sonht.top` by default. The manifest lists one immutable revision per country. The browser pins that revision for the scene and fetches only missing 1 km cells from `/maps/v1/{country}/{revision}/{zone}/{cell}.json.gz`. A pin outside the hosted country bounds shows available data near the border and warns that coverage is incomplete. Set `VITE_MAP_SERVICE_URL` at build time to point at another hosted Pixel City service.
@@ -322,7 +326,12 @@ BEND_FIXTURE=/path/to/bend.json SEED=123 DEMAND=60 npm run test:rush -- bend
 
 The browser suite builds and serves the app on localhost, checks controls and link restoration, reopens the page, verifies zero builds and zero data requests for a full hit, shifts one tile, returns to the lake on a narrow viewport and clears the cache. Set `CHROMIUM_PATH` to use an existing browser. To replay a saved Overpass JSON response for `44.045, -121.314`, set `BEND_FIXTURE` to its file path and `VITE_MAP_ENDPOINT` to `https://map.test/interpreter` for this test only.
 
-Inspect `window.pixelCityStats` for first street and traffic render submission times in milliseconds, feature counts and tile builds. These timings include worker and main thread preparation, and exclude the initial page download and GPU completion.
+### Startup checks
+
+- `npm run size` reports raw and gzip bytes by file and totals the initial JavaScript, including Three.js. The worker and on-demand imports are listed separately. A second in-memory build changes only the app and checks that the Three.js URL and contents stay identical. The check also rejects event renderers in startup imports. Check the deployed server’s response headers and transferred bytes for actual download sizes.
+- `npm run bench:startup` builds the site and measures three pairs of Hoàn Kiếm visits in Chromium on localhost. Set `RUNS` to change the count or `CHROMIUM_PATH` to select the browser. Each pair starts in a fresh browser context and reopens the sample in a new tab with the same storage. The check requires one map request and 16 tile builds on the first visit, then zero requests and builds on the second. It uses Balanced settings, workday noon, clear weather and the Classic theme.
+
+The benchmark reports individual runs, medians and slowest times in milliseconds. In `window.pixelCityStats`, `documentMs` measures navigation through the end of the HTML response. `pageMs` includes that time, script loading and initialization up to the first location load. `streetMs` and `trafficMs` start with the location load and end at render submission. The benchmark adds `pageMs` to each to report times from navigation. These measurements exclude GPU completion.
 
 ### Performance targets
 

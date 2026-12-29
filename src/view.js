@@ -4,9 +4,7 @@ import { boundary, panLimit, rng, size } from './map.js'
 import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { Fireworks } from './fireworks.js'
-import { DragonShow } from './dragon-show.js'
-import { FireworksFestival } from './grandstand.js'
-import { LanternFestival } from './lanterns.js'
+import { SceneEvents } from './scene-events.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
 import {
@@ -382,6 +380,7 @@ export class View {
     this.orbitMode = false
     this.signGroups = new Map()
     this.scene = new T.Scene()
+    this.events = new SceneEvents(this)
     this.scene.background = new T.Color(0xb5da91)
     this.render = new T.WebGLRenderer({
       canvas,
@@ -646,7 +645,7 @@ export class View {
     this.pools.material.opacity = a.glow * (0.5 + 0.2 * a.wet)
     this.streetLens.emissive.setHex(a.windows.color)
     this.streetLens.emissiveIntensity = a.streetlights ? 3 : 0
-    this.dragon?.setStreetlights(a.streetlights)
+    this.events.dragon?.setStreetlights(a.streetlights)
     this.streetGlow.color.setHex(a.windows.color)
     this.streetGlow.visible = this.lighting && a.streetlights
     this.streetGlow.opacity = 0.72 + 0.12 * a.wet
@@ -695,10 +694,8 @@ export class View {
   }
 
   reset(region, camera = {}) {
-    this.setFestival(null)
+    this.events.reset()
     this.fireworks.reset()
-    this.dragon?.dispose()
-    this.dragon = null
     for (const key of this.batches.keys()) this.remove(key)
     this.region = region
     this.following = null
@@ -750,7 +747,7 @@ export class View {
         )
       : 4
     this.cam = { ...this.cam, zoom, pitch: 1.22 }
-    if (run === this.dragon) {
+    if (run === this.events.dragon) {
       const portrait = this.canvas.clientWidth < this.canvas.clientHeight
       this.cam.rotation = portrait ? 1.2 : 0.68
       this.cam.pitch = 0.46
@@ -800,7 +797,8 @@ export class View {
     const range = this.following ? boundary : panLimit
     // A stationary show can use the full loaded tile extent, including
     // the margin where vehicles normally enter and leave the scene.
-    const edge = this.dragon && this.following?.run === this.dragon ? size * 2 : undefined
+    const edge =
+      this.events.dragon && this.following?.run === this.events.dragon ? size * 2 : undefined
     const bounds = cameraBounds(w, h, this.scale, cam.pitch, cam.rotation, range, edge)
     const limit = (n, base, span) => T.MathUtils.clamp(n, base - span, base + span)
     cam.x = limit(cam.x, region.cx - region.x, bounds.x)
@@ -957,44 +955,14 @@ export class View {
     this.dirty = true
   }
 
-  setDragon(roads) {
-    this.dragon?.dispose()
-    this.dragon = null
-    if (!roads.some((road) => road.dragonStart != null)) return
-    this.dragon = new DragonShow(roads)
-    this.dragon.setStreetlights(this.look.streetlights)
-    this.scene.add(this.dragon.mesh)
-  }
-
-  setFestival(state, density, traffic) {
-    const key =
-      state && [state.kind, state.x, state.z, state.date, density, traffic, state.candles].join()
-    if (this.festivalKey === key) {
-      if (state && this.festival.hour !== state.hour) {
-        this.festival.seek(state.hour)
-        this.dirty = true
-      }
-      return
-    }
-    this.festivalKey = key
-    this.festival?.dispose()
-    this.festival =
-      state &&
-      (state.kind === 'diff'
-        ? new FireworksFestival(state, density, traffic)
-        : new LanternFestival(state, density, this.pools.material.map, traffic))
-    if (this.festival) this.scene.add(this.festival.group, this.festival.people)
-    this.dirty = true
-  }
-
   traffic(sim, walkers, metro) {
     this.clock = sim.time
-    this.festival?.update(this.clock, this.camera, this.lighting)
-    const fireworks = this.festival?.phase.release ? 'yi-peng' : this.look.fireworks
+    this.events.festival?.update(this.clock, this.camera, this.lighting)
+    const fireworks = this.events.festival?.phase.release ? 'yi-peng' : this.look.fireworks
     this.fireworks.update(this.lighting ? fireworks : null, this.clock, this.camera)
     const { camera, vector } = this
-    const meshes = this.festival
-      ? [...this.trafficMeshes, this.festival.people]
+    const meshes = this.events.festival
+      ? [...this.trafficMeshes, this.events.festival.people]
       : this.trafficMeshes
     for (const mesh of meshes) mesh.count = 0
     const put = (mesh, ...args) => {
@@ -1085,25 +1053,7 @@ export class View {
         )
       }
     }
-    if (this.festival?.group.visible) {
-      const { group, trips } = this.festival
-      const rotation = group.rotation.y
-      const c = Math.cos(rotation),
-        s = Math.sin(rotation)
-      const local = (actor, margin) =>
-        beginModel(
-          {
-            x: group.position.x + c * actor.x + s * actor.z,
-            z: group.position.z + c * actor.z - s * actor.x,
-            y: actor.y,
-            angle: actor.angle - rotation,
-          },
-          margin,
-        )
-      for (const v of trips.vehicles) if (local(v, 12)) vehicle(parts, v, this.look.clothing)
-      const guestParts = { ...parts, box: place(this.festival.people) }
-      for (const w of trips.walkers) if (local(w, 4)) pedestrian(guestParts, w, this.look.clothing)
-    }
+    this.events.festival?.drawGuests(beginModel, place, parts, this.look.clothing)
     for (const stop of sim.busStops) {
       if (!beginModel(stop, 10)) continue
       busShelter(parts, sim.side, this.look.streetlights || this.look.glow > 0)

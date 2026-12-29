@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "node --test --test-isolation=none tests/*.test.js",
     "test:browser": "npm run build && node tests/smoke.mjs",
+    "size": "node scripts/bundle-sizes.mjs",
+    "bench:startup": "npm run build && node tests/startup.mjs",
     "test:rush": "node tests/rush-hour.mjs"
   },
   "dependencies": {

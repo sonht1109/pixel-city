@@ -8,6 +8,7 @@ import {
   sliceChunks,
   splitMap,
 } from './map.js'
+import { unpackSample } from './sample.js'
 import { addStopLayer, stopLayer } from './stop-layer.js'
 import { streets, scenery } from './geometry.js'
 import {
@@ -183,9 +184,13 @@ async function source(region, missing, signal, send, active) {
   if (region.sample) {
     const id = region.sample.id
     if (!sources.has(id)) {
-      const res = await fetch(`/data/${id}.json?v=${revision}`, { signal })
+      const suffix = import.meta.env.PROD ? 'v1.json.gz' : 'json'
+      const res = await fetch(`/data/${id}.${suffix}?v=${revision}`, { signal })
       if (!res.ok) throw Error('Sample unavailable. Check your connection and try again.')
-      sources.set(id, await res.json())
+      const sample = import.meta.env.PROD
+        ? unpackSample(await decodeGzip(new Uint8Array(await res.arrayBuffer())))
+        : await res.json()
+      sources.set(id, sample)
     }
     return sources.get(id)
   }

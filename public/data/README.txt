@@ -4,7 +4,8 @@ Pixel City neighborhood extracts
 © OpenStreetMap contributors
 https://www.openstreetmap.org/copyright
 
-The file hoan-kiem.json is an adapted OpenStreetMap database distributed
+The file hoan-kiem.json and its compressed production copy
+hoan-kiem.v1.json.gz are an adapted OpenStreetMap database distributed
 under the Open Database License (ODbL) 1.0.
 https://opendatacommons.org/licenses/odbl/1-0/
 

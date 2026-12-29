@@ -1,5 +1,5 @@
 import { metres } from './map.js'
-import { endHour } from './festival-trips.js'
+import { endHour } from './shuttle-times.js'
 
 // CAD Cultural Center Lanna, Mae On. Use the festival guide's on-site pin.
 export const venue = { lat: 18.766364, lon: 99.242175, name: 'Yi Peng, Chiang Mai' }

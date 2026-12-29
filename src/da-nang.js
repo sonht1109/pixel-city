@@ -1,5 +1,5 @@
 import { metres } from './map.js'
-import { exitTime } from './festival-trips.js'
+import { exitTime } from './shuttle-times.js'
 
 // On the Hàn River between Hàn River Port and the Trần Hưng Đạo grandstands.
 export const river = { lat: 16.08025, lon: 108.22492, name: 'Fireworks festival, Đà Nẵng' }

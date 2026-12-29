@@ -18,7 +18,10 @@ try {
   await context.clock.setFixedTime(new Date('2026-12-25T05:00:00Z'))
   const errors = [],
     downloads = []
+  const renderers = new Set()
   context.on('request', (req) => {
+    const renderer = req.url().match(/assets\/(grandstand|lanterns|dragon-show)-/)
+    if (renderer) renderers.add(renderer[1])
     if (req.url().includes('/data/')) downloads.push(req.url())
   })
   context.on('weberror', (err) => errors.push(err.error().message))
@@ -28,6 +31,19 @@ try {
   const hostedRequests = []
   const emptyChunk = gzipSync(
     Buffer.from(JSON.stringify({ nodes: {}, ways: [], trees: [], turns: [] })),
+  )
+  const bridgeChunk = gzipSync(
+    JSON.stringify({
+      nodes: { 1: [16.0609809, 108.224349], 2: [16.0612092, 108.2314498] },
+      ways: [
+        [
+          1,
+          [1, 2],
+          { highway: 'primary', name: 'Cầu Rồng', bridge: 'yes', oneway: 'yes', lanes: '3' },
+        ],
+      ],
+      turns: [],
+    }),
   )
   await context.route('https://pixel-city-map.sonht.top/**', (route) => {
     const path = new URL(route.request().url()).pathname
@@ -59,7 +75,7 @@ try {
     )
       return route.fulfill({
         status: 200,
-        body: emptyChunk,
+        body: path.endsWith('/723/-112/3/-5.json.gz') ? bridgeChunk : emptyChunk,
         contentType: 'application/gzip',
         headers,
       })
@@ -89,6 +105,10 @@ try {
   const first = await ready()
   const lake = '21.027843412445435, 105.85230032633304'
   assert.equal(first.source, 'sample')
+  assert.ok(first.pageMs > 0)
+  assert.equal(downloads.length, 1)
+  assert.match(downloads[0], /hoan-kiem\.v1\.json\.gz/)
+  assert.equal(renderers.size, 0)
   assert.equal(await page.inputValue('#pin'), lake)
   assert.equal(first.builds, 16)
   assert.ok(first.vehicles > 0)
@@ -633,6 +653,7 @@ try {
     await page.click('#events-toggle')
     await page.click('#diff')
     const fireworks = await ready()
+    assert.deepEqual([...renderers], ['grandstand'])
     assert.equal(fireworks.fireworksSet, 1)
     assert.ok(fireworks.festivalGuests > 700 && fireworks.festivalVehicles)
     assert.equal(fireworks.lanterns, 0)
@@ -654,6 +675,7 @@ try {
     await page.click('#events-toggle')
     await page.click('#yi-peng')
     const festival = await ready()
+    assert.deepEqual([...renderers], ['grandstand', 'lanterns'])
     assert.ok(festival.lanterns > 500)
     assert.ok(festival.festivalGuests > 700)
     assert.ok(festival.festivalWalkers && festival.festivalVehicles)
@@ -683,6 +705,28 @@ try {
     await page.click('#now')
     assert.equal(await page.inputValue('#date'), '2026-12-25')
     assert.equal(await page.evaluate(() => pixelCityStats.festivalGuests), 0)
+    await page.click('#time-toggle')
+
+    await page.click('#events-toggle')
+    await page.click('#dragon-show')
+    await ready()
+    assert.ok(renderers.has('dragon-show'))
+    await page.locator('#dragon[aria-pressed="true"]').waitFor()
+    await page.click('#time-toggle')
+    await page.fill('#hour', '21.25')
+    await page.locator('#dragon').waitFor({ state: 'hidden' })
+    await page.fill('#hour', '21')
+    // Friday in Đà Nẵng is a show night even without the weekend override.
+    await page.fill('#date', '2026-07-10')
+    await page.locator('#dragon').waitFor()
+    await page.click('#share')
+    const dragonLink = await page.inputValue('#link')
+    await page.goto(dragonLink)
+    assert.equal((await ready()).builds, 0)
+    await page.locator('#dragon').waitFor()
+    await page.click('#time-toggle')
+    await page.fill('#date', '2026-07-09')
+    await page.locator('#dragon').waitFor({ state: 'hidden' })
     await page.click('#time-toggle')
 
     // Other countries use another map URL, defaulting to the OpenStreetMap Overpass API.
