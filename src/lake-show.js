@@ -1,18 +1,90 @@
 import { AdditiveBlending, Color } from 'three'
 import { rng } from './map.js'
-import { FestivalScene, audienceBuilder, solid, voxel } from './festival.js'
+import { Festival, audienceBuilder, solid, voxel } from './festival.js'
 import { Fireworks, rise } from './fireworks.js'
-import { hanoiPhase, showEnd } from './hanoi.js'
+import { path } from './festival-trips.js'
+import {
+  hanoiPhase,
+  showEnd,
+  clearBy,
+  gates,
+  lastCall,
+  lakeAngle,
+  shuttleDistance,
+} from './hanoi.js'
 
 const gold = 0xffcf50
 const pink = 0xff4686
 const ice = 0x4feeff
 const navy = 0x28204c
 
+// Local x runs north along Đinh Tiên Hoàng. The three paths thread
+// between the two rows of trees, then join the floating boardwalk.
+// Set the deck back from the tree canopies while keeping the stops on the road.
+const setback = 6
+const lane = 44 + setback
+const west = -91
+const east = 55
+const mainDoor = [0, lane - 1.2]
+const sideDoor = (side) => [(side < 0 ? west : east) + 4.08, lane - 0.9]
+const walk = 22.5
+const column = 1.44
+const aisleSpacing = 12 * column
+function entrance(door, offset) {
+  const x = door === mainDoor ? 1 : door[0]
+  return [door, [x + offset, lane - 5], [x + offset, walk + offset]]
+}
+const circuit = {
+  open: gates,
+  lastCall,
+  arrivals: -gates - 6 * 60,
+  // Keep everyone through the fireworks, allowing time to reach the first rides.
+  departures: lastCall - showEnd - 95,
+  early: gates,
+  shuttles: showEnd - 60,
+  approach: shuttleDistance,
+  exit: shuttleDistance,
+  west,
+  east,
+  position(x) {
+    if (Math.abs(x) <= shuttleDistance) return { x, z: lane, y: 0, angle: 0 }
+  },
+  routeTo({ x, z }, ride, offset) {
+    const door = ride ? mainDoor : sideDoor(Math.sign(x))
+    const aisle = (Math.abs(x) < aisleSpacing / 2 ? 0 : Math.sign(x) * aisleSpacing) + offset * 0.55
+    const row = z + 0.7
+    return path([...entrance(door, offset), [aisle, walk + offset], [aisle, row], [x, row], [x, z]])
+  },
+  marketRoutes: Array.from({ length: 6 }, (_, i) => {
+    const offset = ((i % 3) - 1) * 0.65
+    return path([
+      ...entrance(sideDoor(i % 2 ? 1 : -1), offset),
+      ...entrance(mainDoor, offset).reverse(),
+    ])
+  }),
+}
+
+function promenade(box) {
+  const south = sideDoor(-1)[0],
+    north = sideDoor(1)[0]
+  box((south + north) / 2, 0.11, walk, north - south + 5, 0.22, 4, 0x645078)
+  for (let x = -85; x < 60; x += 3) {
+    if (Math.abs(x) > 36) box(x, 0.52, walk - 1.8, 0.35, 0.7, 0.35, gold)
+  }
+  for (const x of [south, 1, north]) {
+    box(x, 0.11, (walk + lane - 4) / 2, 3.8, 0.22, lane - 4 - walk, 0x645078)
+    box(x, 0.11, lane - 4, 9, 0.22, 3, 0x645078)
+    box(x, 0.24, lane - 2.6, 9, 0.06, 0.25, gold)
+    for (const side of [-1, 1]) box(x + side * 2.1, 2.3, 24, 0.45, 4.6, 0.45, navy)
+    box(x, 4.6, 24, 5, 0.7, 0.7, x === 1 ? pink : ice)
+  }
+}
+
 // A floating stage facing the east promenade. Local +z points towards the crowd.
 function stage(boxes, density) {
   const random = rng(3112)
   const box = (...parts) => boxes.push(parts)
+  promenade(box)
   box(0, 0, 9, 72, 0.44, 24, 0x473869)
   box(0, 1, -9, 72, 2, 14, navy)
   box(0, 1.6, -2, 72, 0.6, 0.4, gold)
@@ -35,9 +107,9 @@ function stage(boxes, density) {
   for (let row = 0; row < 14; row++)
     for (let col = -23; col <= 23; col++) {
       if (col % 12 === 0) continue
-      add(col * 1.44 + random() * 0.4, row * 1.4 + random() * 0.4, random() < density)
+      add(col * column + random() * 0.4, row * 1.4 + random() * 0.4, random() < density)
     }
-  return guests.length
+  return guests
 }
 
 // Seven-segment display on the stage, readable even with the tools hidden.
@@ -63,15 +135,17 @@ const segments = {
   g: [0, 0],
 }
 
-export class LakeShow extends FestivalScene {
-  constructor(state, density) {
+export class LakeShow extends Festival {
+  constructor(state, density, traffic = 0.75) {
     const boxes = []
     const guests = stage(boxes, density)
-    super(boxes, 0)
-    this.crowd = guests
-    this.walkers = []
-    this.group.position.set(state.x, 0, state.z)
-    this.group.rotation.y = 1.44
+    super(boxes, guests, density, traffic, circuit)
+    this.group.position.set(
+      state.x - setback * Math.sin(lakeAngle),
+      0,
+      state.z - setback * Math.cos(lakeAngle),
+    )
+    this.group.rotation.y = lakeAngle
     this.year = state.year
     this.midnight = state.midnight
     this.screen = solid(voxel(), 28)
@@ -142,10 +216,9 @@ export class LakeShow extends FestivalScene {
   }
 
   play(seconds, lighting) {
-    this.seconds = Math.min(seconds, showEnd)
+    this.seconds = Math.min(seconds, clearBy)
+    this.updateAttendance(this.seconds)
     this.phase = hanoiPhase(this.seconds, this.year)
-    this.group.visible = seconds < showEnd
-    this.guests = this.group.visible ? this.crowd : 0
     this.display(this.phase.countdown ?? this.year)
     this.reflections.visible = lighting && !!this.phase.set
     if (!this.reflections.visible) {

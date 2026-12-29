@@ -70,7 +70,7 @@ export class SceneEvents {
       }[kind]()
       if (this.selection !== selection) return
       const { state } = selection
-      if (kind === 'hanoi') this.festival = new renderer.LakeShow(state, density)
+      if (kind === 'hanoi') this.festival = new renderer.LakeShow(state, density, traffic)
       else if (kind === 'songkran') this.festival = new renderer.WaterFight(state, density)
       else if (kind === 'diff')
         this.festival = new renderer.FireworksFestival(state, density, traffic)

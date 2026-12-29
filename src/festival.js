@@ -142,10 +142,14 @@ export class Festival extends FestivalScene {
     this.play(hour * 3600)
   }
 
-  play(seconds) {
+  updateAttendance(seconds) {
     this.trips.update(seconds, this.setStanding)
     this.guests = this.trips.present
     this.group.visible = !this.trips.finished
+  }
+
+  play(seconds) {
+    this.updateAttendance(seconds)
     this.phase = this.phaseAt(seconds / 3600)
   }
 

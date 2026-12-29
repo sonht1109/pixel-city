@@ -20,6 +20,7 @@ export function songkran(region, { date, hour }) {
   if (!location) return null
   return {
     kind: 'songkran',
+    openToTraffic,
     ...location,
     date,
     hour,

@@ -70,7 +70,7 @@ import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
 import { playbackControls } from './playback.js'
-import { openToTraffic } from './songkran.js'
+import { hanoi } from './hanoi.js'
 import { liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
@@ -478,7 +478,7 @@ function startTraffic(roads) {
   }
   const festival = view.events.selection?.state
   const edges = graph(
-    festival?.kind === 'songkran' ? roads.filter(openToTraffic) : roads,
+    festival?.openToTraffic ? roads.filter(festival.openToTraffic) : roads,
     data.flatMap((t) => t.turns),
     metro?.crossings,
   )
@@ -1209,8 +1209,14 @@ function syncFestival() {
   if ($('activity').textContent !== label) $('activity').textContent = label
 }
 function syncDay(reset = false) {
-  const wasClosed = view.events.selection?.state.kind === 'songkran'
-  now = resolveDay(day, { zone, pin: pin ?? samples[0], codes: region?.regionCodes }, Date.now())
+  const previousFilter = view.events.selection?.state.openToTraffic
+  // The countdown and its pickup queues can be on opposite sides of the year limit.
+  const newYearEvent = Boolean(day.date && hanoi(region, day))
+  now = resolveDay(
+    day,
+    { zone, pin: pin ?? samples[0], codes: region?.regionCodes, newYearEvent },
+    Date.now(),
+  )
   const festival = playback.update(day, now, region)
   view.events.setFestival(
     festival,
@@ -1224,7 +1230,7 @@ function syncDay(reset = false) {
   if (walkers) walkers.plan = now
   simulation?.busHours(now.hour)
   displayWeather()
-  if (simulation && wasClosed !== (festival?.kind === 'songkran')) startTraffic()
+  if (simulation && previousFilter !== festival?.openToTraffic) startTraffic()
   else if (reset) restart()
 }
 // Start the streets again, so the new hour shows at once.
@@ -1234,7 +1240,7 @@ function restart() {
   walkers?.reset()
   settle()
 }
-function changeDay(change) {
+function changeDay(change, camera) {
   day = { ...day, ...change }
   savePlayback(pin, {
     date: day.date,
@@ -1242,6 +1248,12 @@ function changeDay(change) {
     ...(change.hour != null ? { hour: day.hour } : {}),
   })
   syncDay(true)
+  const venue = view.events.selection?.state
+  if (camera && venue) {
+    if (view.following) view.stopFollowing()
+    view.cam = { ...camera, x: venue.x - region.x + camera.x, z: venue.z - region.z + camera.z }
+    view.update()
+  }
 }
 // Align clock updates to the minute so a live run leaves at local midnight.
 function tick() {

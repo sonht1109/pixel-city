@@ -205,7 +205,8 @@ a {
 #countdown.greeting strong {
   font-size: clamp(56px, 11vmin, 102px);
 }
-main:has(#countdown:not([hidden])) #marker {
+main:has(#countdown:not([hidden])) #marker,
+#marker.on-stage {
   display: none;
 }
 #bubbles {

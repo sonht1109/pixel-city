@@ -2,7 +2,7 @@ import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
 import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
 import { khaoSan, songkran, songkranDates, splashHour } from './songkran.js'
 import { clockText, liveDay } from './day.js'
-import { hanoi, lake, countdownHour } from './hanoi.js'
+import { hanoi, lake, countdownHour, hanoiMoments, lakeAngle } from './hanoi.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -51,6 +51,8 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     day: 'numeric',
     timeZone: 'UTC',
   })
+  const picker = $('festival-night')
+  let moments
   function syncEvents(festival) {
     const year = festivalYear()
     const start = new Date(openingDate(year))
@@ -70,8 +72,20 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       monthDay.formatRange(new Date(days[0]), new Date(days[2])) +
       ' · ' +
       clockText(splashHour)
-    $('night-picker').hidden = !festival || festival.kind === 'hanoi'
-    if ($('night-picker').hidden) return
+    $('night-picker').hidden = !festival
+    moments = null
+    if (!festival) return
+    if (festival.kind === 'hanoi') {
+      $('festival-label').textContent = 'Festival time'
+      moments = hanoiMoments(festival.year)
+      if (picker.options[0]?.value !== '') {
+        const prompt = new Option('Jump to…', '')
+        prompt.disabled = true
+        picker.replaceChildren(prompt, ...moments.map(({ label }, i) => new Option(label, i)))
+      }
+      picker.selectedIndex = 0
+      return
+    }
     const daytime = festival.kind === 'songkran'
     $('festival-label').textContent = daytime ? 'Festival day' : 'Festival night'
     const options = {
@@ -79,7 +93,6 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       diff: dates,
       'yi-peng': [start, end].map((d) => d.toISOString().slice(0, 10)),
     }[festival.kind]
-    const picker = $('festival-night')
     if (picker.options[0]?.value !== options[0]) {
       picker.replaceChildren(
         ...options.map((date, i) => {
@@ -96,7 +109,26 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     }
     picker.value = festival.date
   }
-  $('festival-night').onchange = () => changeDay({ date: $('festival-night').value, type: 'auto' })
+  // Frame the boarding lanes for attendance jumps and the lake for the midnight show.
+  function lakeCamera(hour) {
+    const portrait = innerWidth < innerHeight
+    if (hour === countdownHour || hour === 0)
+      return { zoom: portrait ? 0.82 : 1.24, pitch: 0.7, rotation: lakeAngle, x: -73, z: -10 }
+    return {
+      zoom: portrait ? 1 : 1.85,
+      pitch: 1.14,
+      rotation: portrait ? 0.05 : lakeAngle,
+      x: 12,
+      z: 15,
+    }
+  }
+  picker.onchange = () => {
+    if (!moments) return changeDay({ date: picker.value, type: 'auto' })
+    const { date, hour } = moments[picker.value]
+    if (picker.matches(':focus-visible')) $('time-toggle').focus()
+    close(timeControls)
+    changeDay({ date, hour, type: 'auto' }, lakeCamera(hour))
+  }
 
   $('hour').oninput = () => previewHour(+$('hour').value)
   $('hour').onchange = commitHour
@@ -113,11 +145,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     load({ ...place, day: { type: 'auto', ...preview } }, camera, true)
   }
   $('hanoi').onclick = () =>
-    visit(
-      lake,
-      { date: festivalYear() + '-12-31', hour: countdownHour },
-      { zoom: innerWidth < innerHeight ? 0.82 : 1.24, pitch: 0.7, rotation: 1.44, x: -73, z: -10 },
-    )
+    visit(lake, { date: festivalYear() + '-12-31', hour: countdownHour }, lakeCamera(countdownHour))
   $('yi-peng').onclick = () =>
     visit(
       venue,
@@ -196,6 +224,10 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
       daNang(region, now) ??
       yiPeng(region, now) ??
       songkran(region, now)
+    $('marker').classList.toggle(
+      'on-stage',
+      festival?.kind === 'hanoi' && Math.hypot(festival.x - region.x, festival.z - region.z) < 25,
+    )
     syncEvents(festival)
     $('now').setAttribute('aria-pressed', !now.picked && day.hour === 'auto' && day.type === 'auto')
     for (const button of document.querySelectorAll('[data-day]'))

@@ -263,14 +263,15 @@ export function pickDay(read) {
 }
 
 /** Resolve the picked day at one moment, with the light of its hour. */
-export function resolveDay({ hour, type, date }, { zone, pin, codes }, now) {
+export function resolveDay({ hour, type, date }, { zone, pin, codes, newYearEvent = false }, now) {
   const local = civilTime(zone, now)
   const year = new Date(local.date).getUTCFullYear()
   // Reject impossible dates (including rolled-over February 29) and stale links.
   const picked =
     typeof date === 'string' &&
     Number.isFinite(Date.parse(date)) &&
-    date.startsWith(year + '-') &&
+    (date.startsWith(year + '-') ||
+      (newYearEvent && (date === year - 1 + '-12-31' || date === year + 1 + '-01-01'))) &&
     new Date(date).toISOString().slice(0, 10) === date
   const selected = picked ? Date.parse(date) : local.date
   const civil = calendar(selected, codes)
