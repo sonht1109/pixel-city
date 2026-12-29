@@ -5,6 +5,7 @@ import { atmosphere, blendAtmosphere, defaultLook } from './atmosphere.js'
 import { Precipitation, surfaceUniforms, weatherproof } from './effects.js'
 import { Fireworks } from './fireworks.js'
 import { DragonShow } from './dragon-show.js'
+import { FireworksFestival } from './grandstand.js'
 import { LanternFestival } from './lanterns.js'
 import { holidayTree, treeMaterial } from './holiday-trees.js'
 import { maxTrainCars } from './metro.js'
@@ -966,7 +967,8 @@ export class View {
   }
 
   setFestival(state, density, traffic) {
-    const key = state && [state.x, state.z, state.date, density, traffic, state.candles].join()
+    const key =
+      state && [state.kind, state.x, state.z, state.date, density, traffic, state.candles].join()
     if (this.festivalKey === key) {
       if (state && this.festival.hour !== state.hour) {
         this.festival.seek(state.hour)
@@ -976,7 +978,11 @@ export class View {
     }
     this.festivalKey = key
     this.festival?.dispose()
-    this.festival = state && new LanternFestival(state, density, this.pools.material.map, traffic)
+    this.festival =
+      state &&
+      (state.kind === 'diff'
+        ? new FireworksFestival(state, density, traffic)
+        : new LanternFestival(state, density, this.pools.material.map, traffic))
     if (this.festival) this.scene.add(this.festival.group, this.festival.people)
     this.dirty = true
   }
@@ -1081,13 +1087,16 @@ export class View {
     }
     if (this.festival?.group.visible) {
       const { group, trips } = this.festival
+      const rotation = group.rotation.y
+      const c = Math.cos(rotation),
+        s = Math.sin(rotation)
       const local = (actor, margin) =>
         beginModel(
           {
-            x: group.position.x + actor.x,
-            z: group.position.z + actor.z,
+            x: group.position.x + c * actor.x + s * actor.z,
+            z: group.position.z + c * actor.z - s * actor.x,
             y: actor.y,
-            angle: actor.angle,
+            angle: actor.angle - rotation,
           },
           margin,
         )

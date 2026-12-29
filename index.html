@@ -242,6 +242,14 @@
             <i data-lucide="clock"></i>
           </button>
           <button
+            id="events-toggle"
+            aria-label="Special events"
+            aria-expanded="false"
+            aria-controls="special-events"
+          >
+            <i data-lucide="party-popper"></i>
+          </button>
+          <button
             id="stop-toggle"
             aria-label="Show bus stops"
             aria-controls="bus-stops"
@@ -288,6 +296,39 @@
             <button data-day="workday" aria-pressed="false">Workday</button>
             <button data-day="weekend" aria-pressed="false">Weekend</button>
           </div>
+          <label id="night-picker" hidden
+            >Festival night<select id="festival-night"></select
+          ></label>
+        </div>
+        <div
+          class="card events"
+          id="special-events"
+          role="group"
+          aria-labelledby="events-title"
+          hidden
+        >
+          <h2 id="events-title">Special events</h2>
+          <button id="diff" title="Visit the Đà Nẵng International Fireworks Festival">
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 30 30"
+              aria-hidden="true"
+              shape-rendering="crispEdges"
+            >
+              <path
+                fill="#e13a60"
+                d="M13 0h3v6h-3zM13 19h3v6h-3zM2 11h6v3H2zM21 11h6v3h-6zM5 3h3v3H5zM8 6h3v3H8zM18 16h3v3h-3zM21 19h3v3h-3z"
+              />
+              <path
+                fill="#2764ba"
+                d="M21 3h3v3h-3zM18 6h3v3h-3zM5 19h3v3H5zM8 16h3v3H8zM1 5h2v2H1zM27 17h2v2h-2zM19 25h2v2h-2z"
+              />
+              <path fill="#ff9121" d="M11 11h7v3h-7zM13 9h3v7h-3zM24 24h3v3h-3zM2 24h2v2H2z" />
+            </svg>
+            <span>Đà Nẵng fireworks festival<small id="diff-time"></small></span>
+            <i data-lucide="arrow-right"></i>
+          </button>
           <button id="yi-peng" title="Visit the Yi Peng lantern festival in Chiang Mai">
             <svg
               width="24"
@@ -302,6 +343,28 @@
               <path fill="#fff4a2" d="M10 10h4v3h2v6H8v-6h2z" />
             </svg>
             <span>Chiang Mai lantern festival<small id="release-time"></small></span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+          <button id="dragon-show" title="Visit the Dragon Bridge fire and water show">
+            <svg
+              width="30"
+              height="30"
+              viewBox="0 0 30 30"
+              aria-hidden="true"
+              shape-rendering="crispEdges"
+            >
+              <path fill="#2969ac" d="M0 24h11v3H0zM14 24h15v3H14zM4 28h14v2H4z" />
+              <path
+                fill="#a74d21"
+                d="M0 18h30v4H0zM3 12h4v6H3zM7 8h4v6H7zM11 6h4v5h-4zM15 4h4v8h-4zM19 7h4v6h-4z"
+              />
+              <path
+                fill="#ffb220"
+                d="M2 11h4v6H2zM6 7h4v6H6zM10 5h5v4h-5zM13 2h4v4h-4zM16 5h4v5h-4zM19 8h4v3h-4zM0 17h30v2H0z"
+              />
+              <path fill="#f44216" d="M24 9h3v3h-3zM26 12h4v3h-4z" />
+            </svg>
+            <span>Dragon Bridge show<small>Đà Nẵng · Fri–Sun · 21:00</small></span>
             <i data-lucide="arrow-right"></i>
           </button>
         </div>

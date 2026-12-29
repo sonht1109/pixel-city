@@ -69,8 +69,9 @@
 - [x] Let drivers and riders honk in a traffic jam.
 - [x] Blink turn signals on vehicles before and during a left or right turn.
 - [x] Run a metro at regular intervals where a railway is mapped, on the ground or elevated.
+- [x] Jump to the Đà Nẵng International Fireworks Festival and watch spectators fill the riverside grandstands.
 - [x] Visit the annual Yi Peng lantern release in Chiang Mai with a crowd, candle ceremony and fireworks.
-- [x] Watch Cầu Rồng breathe fire and spray water in Đà Nẵng. Search for `16.0611, 108.227`, set **Weekend** and **21:00**, press Play if paused, then select the flame button. The simulation runs two rounds of nine fire bursts, three water rounds and changing lights until 21:15. Live mode schedules the show on Friday through Sunday, January 1, April 30, May 1, September 2 and the app’s Tết dates. Special event changes are not synced.
+- [x] Watch Cầu Rồng breathe fire and spray water in Đà Nẵng. Choose **Dragon Bridge show** under **Special events** for a weekend preview at **21:00**. The simulation runs two rounds of nine fire bursts, three water rounds and changing lights until 21:15. Live mode schedules the show on Friday through Sunday, January 1, April 30, May 1, September 2 and the app’s Tết dates. Special event changes are not synced.
 - [x] Let car and motorbike taxis pick up and drop off passengers at reachable building entrances, favoring tall buildings. Passengers greet the driver before boarding and say goodbye as they step out of the car or climb off the bike.
 - [x] Send a garbage truck out at midnight only where a bin is reachable. A worker gets out to empty curbside bins and loads the bags into the truck.
 - [x] Add trucks to regular traffic. Occasionally send out ambulances and police cars on emergency calls. Ambulances travel at high speed, and both emergency vehicles can proceed through red lights when the intersection is clear.
@@ -183,7 +184,21 @@ Office workers wear suits, waistcoats or blouses and carry a work bag. Students 
 
 The hour starts at the local time of the selected place. The app looks up the time zone in the browser with [tz-lookup](https://github.com/photostructure/tz-lookup), which can be wrong close to a border. Vietnam and Thailand use fixed zones. If the lookup fails, the app estimates the hour from the longitude. Opening another place returns to its local time.
 
-Open the clock and choose **Chiang Mai lantern festival** to jump to the first release at **20:15** in Thailand. The pin is the [CAD Cultural Center Lanna arrival point](https://ticket.chiangmainightsafari.com/en/manual/guide-for-fit-cad-khomloy-sky-lantern-festival-24-25-november-2026/) in Mae On, Chiang Mai (`18.766364, 99.242175`). The layout and crowd are illustrative. Visitors arrive from 14:30, candles light at 19:40 and lanterns rise from 20:15 until 20:45.
+### Special events
+
+Use the party popper beside the clock to open **Special events**. Choose a show to jump to its location and start playback. During either festival, open the clock and choose **Festival night** to switch dates at the same local hour.
+
+#### Đà Nẵng International Fireworks Festival
+
+Choose **Đà Nẵng fireworks festival** to see the first display over the Hàn River. The [2026 festival schedule](https://diff.vn/en/diff-news/all-about-diff-2026-one-of-the-worlds-most-exciting-summer-festivals/) covers May 30, June 6, 13, 20 and 27, and the July 11 final. The [city’s visitor guide](https://danangfantasticity.com/en/important-notes-for-attending-diff-2026) puts the programme at **20:00–22:00**, with about 20 minutes per team. The launch site is at Hàn River Port, across from the Trần Hưng Đạo grandstands.
+
+The simulation places the two displays at **20:30–20:50** and **21:15–21:35**. Try **18:00** to watch arrivals by car and shuttle, or **22:15** to watch the stands empty and people queue for rides home. Arrival and departure times, crowd size and choreography are illustrative. **Lighting effects** controls the fireworks and reflections.
+
+The [2027 city calendar](https://danangfantasticity.com/en/tin-tuc/danh-muc-su-kien-va-le-hoi-da-nang-2027) lists May through July. Until specific dates are published, the simulation marks the schedule as estimated and uses five Saturdays starting on the last Saturday of May, with a two-week gap before the final.
+
+#### Yi Peng
+
+Choose **Chiang Mai lantern festival** to jump to the first release at **20:15** in Thailand. The pin is the [CAD Cultural Center Lanna arrival point](https://ticket.chiangmainightsafari.com/en/manual/guide-for-fit-cad-khomloy-sky-lantern-festival-24-25-november-2026/) in Mae On, Chiang Mai (`18.766364, 99.242175`). The layout and crowd are illustrative. Visitors arrive from 14:30, candles light at 19:40 and lanterns rise from 20:15 until 20:45.
 
 Try **16:00** to watch people walk in through the side gates or get out of cars and shuttles at the main entrance. At **20:45** the crowd starts heading home in groups. Jump to **21:00** to watch the last pickups. Each side path leads to a shuttle stop. Guests wait in line and board one by one as buses take turns at the curb. The stage stays up until the last person and vehicle have left. The festival plays forward from the selected hour and freezes with Pause. The temporary lane, shuttle schedule and departure times are simulated. **Pedestrians** controls crowd size, **Traffic** sets vehicle frequency and **Lighting effects** controls halos and fireworks.
 

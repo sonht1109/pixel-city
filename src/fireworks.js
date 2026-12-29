@@ -1,4 +1,12 @@
 import * as T from 'three'
+import { rng } from './map.js'
+
+const riverColors = [
+  [0xff3553, 0xffbc31, 0xfff4b5],
+  [0x2eeaff, 0x538bff, 0xf8fbff],
+  [0xff49cb, 0xc873ff, 0xffcf53],
+  [0x31ffbc, 0xfffb88, 0x19bdff],
+]
 
 const palettes = {
   'yi-peng': [0xffc451, 0xff6633, 0xffecac],
@@ -37,6 +45,8 @@ export class Fireworks {
   reset() {
     this.mesh.visible = false
     this.theme = null
+    this.flash = 0
+    this.flare = 0
     this.particles = null
   }
 
@@ -54,6 +64,35 @@ export class Fireworks {
     const height = Math.max(40, camera.top * 0.68)
     this.center.addScaledVector(back, (height - this.center.y) / back.y)
 
+    this.burst(random, colors, main, angle)
+  }
+
+  // Stagger five launch points along Hàn River Port. Reconstruct each
+  // shell from its cue so pausing or toggling lighting keeps it in place.
+  volley(time, index, night, set) {
+    const elapsed = time + index * 0.55
+    const cue = Math.floor(elapsed / 2.8)
+    const age = elapsed - cue * 2.8
+    this.flash = age < rise ? 0 : Math.max(0, 1 - (age - rise) / lifetime)
+    if (age >= rise + lifetime) {
+      this.mesh.visible = false
+      return
+    }
+    const seed = cue * 100 + set * 10 + index
+    if (!this.particles || this.cue !== seed) {
+      this.cue = seed
+      const random = rng(seed)
+      const colors = riverColors[(night + set + cue) % riverColors.length]
+      this.flare = colors[index % colors.length]
+      this.radius = (index % 2 ? 35 : 24) + random() * 12
+      const x = (index - 2) * 22
+      this.center.set(x, (index % 2 ? 132 : 72) + random() * 30, -423 - x * 0.1)
+      this.burst(random, colors, index % colors.length, random() * Math.PI * 2)
+    }
+    this.draw(age, true)
+  }
+
+  burst(random, colors, main, angle) {
     // Evenly spaced directions on a sphere, with a shorter contrasting inner burst.
     this.particles = Array.from({ length: sparks }, (_, i) => {
       const inner = i % 4 === 0
@@ -91,6 +130,10 @@ export class Fireworks {
       return
     }
     if (!this.particles) this.launch(camera)
+    this.draw(t)
+  }
+
+  draw(t, festival = false) {
     const { x, y, z } = this.center
     const size = this.radius * 0.05
     this.mesh.count = 0
@@ -116,7 +159,7 @@ export class Fireworks {
             z + v.z * distance,
             size * Math.sqrt(fade),
             color,
-            fade ** 3,
+            festival ? fade ** 1.6 : fade ** 3,
           )
         }
       }

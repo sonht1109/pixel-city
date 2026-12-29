@@ -496,7 +496,7 @@ nav {
   border-radius: 9px;
 }
 .playback button[aria-pressed='true'],
-#time-toggle[aria-expanded='true'] {
+.playback button[aria-expanded='true'] {
   color: var(--on-gold);
   background: var(--gold);
 }
@@ -529,10 +529,10 @@ nav {
   pointer-events: none;
   visibility: hidden;
 }
-.traffic:has(.day:not([hidden])) .playback button::after {
+.traffic:has(:is(.day, .events):not([hidden])) .playback button::after {
   bottom: calc(100% + 256px);
 }
-#time-toggle[aria-expanded='true']::after {
+.playback button[aria-expanded='true']::after {
   display: none;
 }
 .playback button:focus-visible::after {
@@ -557,7 +557,8 @@ nav {
   letter-spacing: -0.15px;
   gap: 8px;
 }
-#date {
+#date,
+#festival-night {
   margin-left: auto;
   padding: 4px 8px;
   border: 1.5px solid var(--outline);
@@ -570,24 +571,42 @@ nav {
   font-size: 14px;
   margin-bottom: 12px;
 }
-#yi-peng {
+#night-picker {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.events {
+  width: min(322px, 94vw);
+  padding: 12px;
+  max-height: calc(100dvh - 154px);
+  overflow: auto;
+}
+.events h2 {
+  margin: 0 4px 6px;
+  font-size: 17px;
+}
+.events button {
   width: 100%;
   font-size: 14px;
   text-align: left;
-  margin-top: 10px;
-  padding: 7px 9px;
+  margin-top: 6px;
+  padding: 9px;
   border-radius: 8px;
   background: var(--gold-soft);
 }
-#yi-peng:hover {
+.events button:hover {
   color: var(--on-gold);
   background: var(--gold-hover);
 }
-#yi-peng .lucide {
+.events button svg:first-child {
+  width: 30px;
+  flex-shrink: 0;
+}
+.events button .lucide {
   margin-left: auto;
   width: 17px;
 }
-#yi-peng small {
+.events button small {
   display: block;
   color: inherit;
   font-size: 12px;
@@ -1056,7 +1075,11 @@ dialog::backdrop {
 
 @media (max-width: 500px) {
   .playback {
+    max-width: 98vw;
     position: relative;
+  }
+  .playback button {
+    min-width: 0;
   }
   .playback button:not([aria-pressed='true']) {
     position: static;
@@ -1070,22 +1093,22 @@ dialog::backdrop {
   main:has(#weather-status:not([hidden])) .traffic {
     bottom: 69px;
   }
-  .traffic:has(.day:not([hidden])) + nav {
-    bottom: 350px;
+  .traffic:has(:is(.day, .events):not([hidden])) + nav {
+    bottom: 374px;
   }
 }
 
 @media (max-width: 460px) and (min-height: 511px) and (max-height: 770px) {
-  .traffic:has(.day:not([hidden])) + nav {
+  .traffic:has(:is(.day, .events):not([hidden])) + nav {
     flex-direction: row;
     right: 50%;
     transform: translateX(50%);
     gap: 5px;
   }
-  .traffic:has(.day:not([hidden])) + nav .zoom {
+  .traffic:has(:is(.day, .events):not([hidden])) + nav .zoom {
     display: flex;
   }
-  .traffic:has(.day:not([hidden])) + nav :is(#minus, #rotate-right) {
+  .traffic:has(:is(.day, .events):not([hidden])) + nav :is(#minus, #rotate-right) {
     border-top: 0;
     border-left: 1px solid var(--line);
   }

@@ -24,6 +24,7 @@ import {
   Copy,
   ArrowRight,
   Clock,
+  PartyPopper,
   Pencil,
   Check,
   X,
@@ -67,6 +68,7 @@ import { Walkers } from './walkers.js'
 import { looks, pickLook } from './atmosphere.js'
 import { watchWeather } from './weather.js'
 import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
+import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
 import { clockText, liveDay, pickDay, resolveDay, timeZone } from './day.js'
 import { View } from './view.js'
 import { Bubbles } from './bubbles.js'
@@ -106,6 +108,7 @@ const icons = () =>
       Copy,
       ArrowRight,
       Clock,
+      PartyPopper,
       Pencil,
       Check,
       X,
@@ -572,6 +575,7 @@ worker.onmessage = ({ data }) => {
   if (data.type === 'cleared') notice('Saved maps cleared', false, 2600)
   if (data.type === 'ready') {
     startTraffic()
+    if (pin.dragon && view.dragon?.active && view.dragon.mouth) view.follow(view.dragon)
     saveLastPin(pin)
     if (pin.day) savePlayback(pin, { date: day.date, day: day.type, hour: day.hour, paused })
     view.render.shadowMap.needsUpdate = true
@@ -1158,21 +1162,71 @@ $('pause').onclick = () => {
   pause(!paused)
   savePlayback(pin, { paused })
 }
-const timeToggle = $('time-toggle')
 const timeControls = $('time-controls')
-timeToggle.onclick = () => {
-  timeControls.hidden = !timeControls.hidden
-  timeToggle.setAttribute('aria-expanded', String(!timeControls.hidden))
+const events = $('special-events')
+for (const panel of [timeControls, events]) {
+  const toggle = document.querySelector(`[aria-controls="${panel.id}"]`)
+  toggle.onclick = () => {
+    const other = panel === events ? timeControls : events
+    if (!other.hidden) close(other)
+    if (!panel.hidden) return close(panel)
+    panel.hidden = false
+    toggle.setAttribute('aria-expanded', 'true')
+    if (panel === events && toggle.matches(':focus-visible')) $('diff').focus()
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || panel.hidden || dialog.open) return
+    if (panel.contains(document.activeElement)) toggle.focus()
+    close(panel)
+  })
 }
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || timeControls.hidden || dialog.open) return
-  if (timeControls.contains(document.activeElement)) timeToggle.focus()
-  timeToggle.click()
+document.addEventListener('click', (event) => {
+  if (
+    !events.hidden &&
+    !events.contains(event.target) &&
+    !$('events-toggle').contains(event.target)
+  )
+    close(events)
 })
-function currentOpening() {
-  // Chiang Mai may already be in a different year from the current pin.
-  return openingDate(new Date(Date.now() + 7 * 3600000).getUTCFullYear())
+
+// Both festivals use UTC+7, even when the current pin is still in December.
+function festivalYear() {
+  return new Date(Date.now() + 7 * 3600000).getUTCFullYear()
 }
+const monthDay = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+function syncEvents(festival) {
+  const year = festivalYear()
+  const start = new Date(openingDate(year))
+  const end = new Date(+start + 86400000)
+  const { dates, estimated } = fireworksSchedule(year)
+  $('release-time').textContent =
+    'Yi Peng · ' + monthDay.formatRange(start, end) + ' · ' + clockText(releaseHour)
+  $('diff-time').textContent =
+    (estimated ? 'Estimated' : 'DIFF') +
+    ' · ' +
+    monthDay.formatRange(new Date(dates[0]), new Date(dates.at(-1))) +
+    ' · ' +
+    clockText(showHour)
+  $('night-picker').hidden = !festival
+  if (!festival) return
+  const nights =
+    festival.kind === 'diff' ? dates : [start, end].map((d) => d.toISOString().slice(0, 10))
+  const picker = $('festival-night')
+  if (picker.options[0]?.value !== nights[0]) {
+    picker.replaceChildren(
+      ...nights.map((date, i) => {
+        const name = i === 0 ? 'Opening' : i === nights.length - 1 ? 'Final' : 'Night ' + (i + 1)
+        return new Option(name + ' · ' + monthDay.format(new Date(date)), date)
+      }),
+    )
+  }
+  picker.value = festival.date
+}
+$('festival-night').onchange = () => changeDay({ date: $('festival-night').value, type: 'auto' })
 function syncFestival() {
   const event = view.festival
   stats.festivalGuests = event?.guests ?? 0
@@ -1180,13 +1234,8 @@ function syncFestival() {
   stats.festivalVehicles = event?.trips.vehicles.length ?? 0
   stats.festivalStage = !!event?.group.visible
   stats.lanterns = event?.phase.release ? event.lanterns.count : 0
-  let label = now.name
-  if (stats.festivalStage)
-    label = event.phase.release
-      ? 'Lantern release'
-      : event.phase.leaving
-        ? 'Leaving Yi Peng'
-        : 'Yi Peng festival'
+  stats.fireworksSet = event?.phase.set ?? 0
+  const label = stats.festivalStage ? event.phase.label : now.name
   if ($('activity').textContent !== label) $('activity').textContent = label
 }
 function syncDay() {
@@ -1196,14 +1245,8 @@ function syncDay() {
   date.min = year + '-01-01'
   date.max = year + '-12-31'
   date.value = now.date
-  const festivalDate = currentOpening()
-  const label = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).formatRange(new Date(festivalDate), new Date(Date.parse(festivalDate) + 86400000))
-  $('release-time').textContent = 'Yi Peng · ' + label + ' · ' + clockText(releaseHour)
-  const festival = yiPeng(region, now)
+  const festival = daNang(region, now) ?? yiPeng(region, now)
+  syncEvents(festival)
   view.setFestival(festival, pedestrianScale[settings.pedestrians], trafficScale[settings.traffic])
   syncFestival()
   if (festival) {
@@ -1253,16 +1296,34 @@ $('date').onchange = () => {
 $('date').onblur = () => {
   $('date').value = now.date
 }
-$('yi-peng').onclick = () => {
-  const preview = { date: currentOpening(), hour: releaseHour, type: 'auto' }
-  if ($('yi-peng').matches(':focus-visible')) timeToggle.focus()
-  timeToggle.click()
-  load(
-    { ...venue, day: preview },
-    { zoom: innerWidth < innerHeight ? 1.7 : 2, pitch: 0.48, rotation: -0.28, z: -51, x: 9 },
-    true,
-  )
+function visit(place, preview, camera) {
+  if (events.querySelector(':focus-visible')) $('events-toggle').focus()
+  close(events)
+  load({ ...place, day: { type: 'auto', ...preview } }, camera, true)
 }
+$('yi-peng').onclick = () =>
+  visit(
+    venue,
+    { date: openingDate(festivalYear()), hour: releaseHour },
+    { zoom: innerWidth < innerHeight ? 1.7 : 2, pitch: 0.48, rotation: -0.28, z: -51, x: 9 },
+  )
+$('diff').onclick = () =>
+  visit(
+    river,
+    { date: fireworksSchedule(festivalYear()).dates[0], hour: showHour },
+    {
+      x: 186,
+      z: 0,
+      zoom: innerWidth < innerHeight ? 0.72 : 0.8,
+      pitch: 0.5,
+      rotation: innerWidth < innerHeight ? -1.53 : -1.04,
+    },
+  )
+$('dragon-show').onclick = () =>
+  visit(
+    { lat: 16.0611, lon: 108.227, name: 'Dragon Bridge, Đà Nẵng', dragon: true },
+    { type: 'weekend', hour: 21 },
+  )
 $('now').onclick = () => changeDay({ ...liveDay, date: undefined })
 for (const button of document.querySelectorAll('[data-day]'))
   button.onclick = () => changeDay({ type: button.dataset.day })

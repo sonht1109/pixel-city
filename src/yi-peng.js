@@ -25,6 +25,7 @@ export function yiPeng(region, { date, hour }) {
   const offset = Date.parse(date) - Date.parse(start)
   if (offset !== 0 && offset !== 86400000) return null
   return {
+    kind: 'yi-peng',
     x,
     z,
     date,
@@ -34,9 +35,12 @@ export function yiPeng(region, { date, hour }) {
 }
 
 export function festivalPhase(hour) {
+  const release = hour >= releaseHour && hour < 20.75
+  const leaving = hour >= 20.75
   return {
+    label: release ? 'Lantern release' : leaving ? 'Leaving Yi Peng' : 'Yi Peng festival',
     candles: hour >= 19 + 40 / 60,
-    release: hour >= releaseHour && hour < 20.75,
-    leaving: hour >= 20.75,
+    release,
+    leaving,
   }
 }

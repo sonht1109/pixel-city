@@ -147,33 +147,34 @@ const lastCall = 21 * 3600 + 60
 const mainDwell = 10
 const cruise = 7
 const travel = (distance) => Math.abs(distance + 4) / cruise + 3
-const eastTime = mainDwell + travel(east.distance)
 const minInterval = 20
 const maxInterval = 32
 const clearance = 7
-const exitTime =
-  eastTime + (maxInterval - clearance) + 1.5 + (outgoing.getLength() - east.distance) / cruise
-export const endHour = (lastCall + exitTime) / 3600
+// Latest possible clearance time after a bus calls at the main entrance.
+export function exitTime(length) {
+  return mainDwell + travel(length) + (maxInterval - clearance) + 1.5
+}
+export const endHour = (lastCall + exitTime(outgoing.getLength())) / 3600
 
-function drive(call, t) {
+function drive(call, t, circuit) {
   const { index, bus, main, left, right, dwell } = call
   let age = t - main,
     stop = bus ? -4 : 0,
     duration = mainDwell
   if (bus && t < (left + dwell + main) / 2) {
     age = t - left
-    stop = west.distance
+    stop = circuit.west
     duration = dwell
   } else if (bus && t > (main + mainDwell + right) / 2) {
     age = t - right
-    stop = east.distance
+    stop = circuit.east
     duration = dwell
   }
   const moving = Math.max(-age, age - duration, 0)
   const speed = Math.min(cruise, (moving * cruise) / 3)
   const distance =
     stop + (age < 0 ? -1 : 1) * (moving < 3 ? (speed * moving) / 2 : cruise * (moving - 1.5))
-  const pose = position(distance)
+  const pose = circuit.position(distance)
   if (!pose) return
   return {
     ...pose,
@@ -187,7 +188,7 @@ function drive(call, t) {
   }
 }
 
-function path(points) {
+export function path(points) {
   let length = 0
   const segments = []
   for (let i = 1; i < points.length; i++) {
@@ -244,7 +245,7 @@ const marketRoutes = Array.from({ length: 6 }, (_, i) => {
 // Passengers get off first. The line then advances one place per boarding.
 const step = 0.75
 const pace = 1.4
-function reserve(stops, target, boarding) {
+function reserve(stops, target, boarding, lastCall) {
   let i = stops.findIndex((stop) => stop.time >= target)
   if (i < 0) i = stops.length
   const available = (stop) =>
@@ -269,28 +270,58 @@ function toDoor(actor, t) {
   return spot + (waitAt - t) * actor.speed
 }
 
+const lanternRoute = {
+  open,
+  lastCall,
+  arrivals: 6 * 3600,
+  departures: 920,
+  early: 20 * 3600,
+  shuttles: 20.65 * 3600,
+  approach: incoming.getLength(),
+  exit: outgoing.getLength(),
+  west: west.distance,
+  east: east.distance,
+  position,
+  routeTo,
+  marketRoutes,
+}
+
 export class FestivalTrips {
-  constructor(guests, density, traffic) {
+  constructor(guests, density, traffic, circuit = lanternRoute) {
+    this.circuit = circuit
+    const {
+      open,
+      lastCall,
+      arrivals,
+      departures,
+      early,
+      shuttles,
+      approach,
+      west,
+      east,
+      routeTo,
+      marketRoutes,
+    } = circuit
     const interval = Math.min(maxInterval, Math.max(minInterval, Math.round(16 / traffic)))
     this.interval = interval
     const dwell = interval - clearance
     const last = Math.floor((lastCall - open) / interval)
-    const approachTime = (incoming.getLength() - 4) / cruise + 1.5 + dwell + 3
+    const approachTime = (approach - 4) / cruise + 1.5 + dwell + 3
     this.upcoming = Math.ceil(approachTime / interval)
-    this.recent = Math.ceil(exitTime / interval)
+    this.recent = Math.ceil(exitTime(circuit.exit) / interval)
     const left = [],
       right = []
     this.calls = Array.from({ length: last + 1 }, (_, index) => {
       const main = open + index * interval
       // Extra shuttle service replaces private cars during the exodus.
-      const bus = index % 3 === 0 || main >= 20.65 * 3600
+      const bus = index % 3 === 0 || main >= shuttles
       const call = {
         index,
         main,
         bus,
         dwell,
-        left: main - travel(west.distance) - dwell,
-        right: main + eastTime,
+        left: main - travel(west) - dwell,
+        right: main + mainDwell + travel(east),
         market: [],
         off: 0,
         on: 0,
@@ -310,9 +341,9 @@ export class FestivalTrips {
     const random = rng(3193)
     const sideTrips = []
     for (const guest of guests) {
-      const arrival = open + random() * 6 * 3600
-      const early = arrival < 20 * 3600 && random() < 0.08
-      const departure = lastCall - random() * (early ? 2800 : 920)
+      const arrival = open + random() * arrivals
+      const leaveEarly = arrival < early && random() < 0.08
+      const departure = lastCall - random() * (leaveEarly ? 2800 : departures)
       const drop = this.calls[Math.floor((arrival - open) / interval)]
       const pickup = this.calls[Math.floor((departure - open) / interval)]
       const ride = random() < 0.49 && pickup.on < (pickup.bus ? 16 : 3) && drop.off < 3
@@ -325,23 +356,28 @@ export class FestivalTrips {
         guest.end = pickup.main + 1 + pickup.on++ * 0.5
       } else {
         const stops = guest.x < 0 ? left : right
-        guest.start = reserve(stops, arrival, false)
+        guest.start = reserve(stops, arrival, false, lastCall)
         sideTrips.push({ guest, stops, departure })
       }
     }
     // Market visitors also need seats on the side shuttles. Keep them
     // with their drop-off call so only nearby trips are evaluated per frame.
     for (const call of this.calls) {
-      if (call.main > 20.65 * 3600) break
+      if (call.main > shuttles) break
       const count = Math.min(
         (call.bus ? 11 : 3) - call.off,
         Math.ceil(density * (call.bus ? 8 : 2)),
       )
       for (let k = 0; k < count; k++) {
         const id = call.index + k
-        const route = marketRoutes[id % 6]
+        const route = marketRoutes[id % marketRoutes.length]
         const start = call.main + 1 + step * call.off++
-        const booking = reserve(id % 2 ? right : left, start + route.length / pace + 7, true)
+        const booking = reserve(
+          id % 2 ? right : left,
+          start + route.length / pace + 7,
+          true,
+          lastCall,
+        )
         const speed = (route.length - booking.spot) / (booking.waitAt - start)
         this.recent = Math.max(this.recent, Math.ceil((booking.end - call.main) / interval))
         call.market.push({
@@ -356,12 +392,13 @@ export class FestivalTrips {
       }
     }
     for (const { guest, stops, departure } of sideTrips)
-      Object.assign(guest, reserve(stops, departure, true))
+      Object.assign(guest, reserve(stops, departure, true, lastCall))
     this.guests = guests
   }
 
   update(t, setStanding) {
     const { walkers, vehicles, interval } = this
+    const { open, lastCall } = this.circuit
     walkers.length = vehicles.length = 0
     this.present = 0
     for (const guest of this.guests) {
@@ -391,7 +428,7 @@ export class FestivalTrips {
       i++
     ) {
       const call = this.calls[i]
-      const vehicle = drive(call, t)
+      const vehicle = drive(call, t, this.circuit)
       if (vehicle) vehicles.push(vehicle)
       for (const visitor of call.market) {
         if (t >= visitor.start && t < visitor.end)
