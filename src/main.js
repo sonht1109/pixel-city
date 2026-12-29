@@ -5,6 +5,8 @@ import {
   MapPin,
   Search,
   Settings,
+  Eye,
+  EyeOff,
   Share2,
   Pause,
   Play,
@@ -89,6 +91,8 @@ const icons = () =>
       MapPin,
       Search,
       Settings,
+      Eye,
+      EyeOff,
       Share2,
       Pause,
       Play,
@@ -833,6 +837,13 @@ function clearMatches() {
   placeLookup = null
   $('matches').replaceChildren()
   $('matches').hidden = true
+}
+
+const toolsToggle = $('tools-toggle')
+toolsToggle.onclick = () => {
+  const hidden = document.querySelector('main').classList.toggle('tools-hidden')
+  toolsToggle.title = hidden ? 'Show tools' : 'Hide tools'
+  toolsToggle.setAttribute('aria-label', toolsToggle.title)
 }
 
 function close(menu) {

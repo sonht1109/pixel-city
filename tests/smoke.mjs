@@ -131,6 +131,23 @@ try {
   await page.locator('#bus-stops button:visible').first().waitFor()
   assert.equal(await page.locator('#bus-stops button').count(), first.busStops)
   assert.equal(await page.getAttribute('#stop-toggle', 'aria-label'), 'Hide bus stops')
+  await page.getByRole('button', { name: 'Hide tools' }).click()
+  assert.ok(await page.isVisible('#city'))
+  assert.ok(await page.isVisible('footer a[href*="openstreetmap"]'))
+  assert.equal(await page.locator('button:visible').count(), 1)
+  for (const selector of [
+    '.brand',
+    '#marker',
+    '#bus-stops',
+    '#bubbles',
+    '#scale',
+    '#weather-status',
+  ])
+    assert.ok(await page.isHidden(selector), selector)
+  await page.getByRole('button', { name: 'Show tools' }).click()
+  await page.locator('#bus-stops button:visible').first().waitFor()
+  assert.ok(await page.isVisible('#marker'))
+  assert.ok(await page.isVisible('nav'))
   assert.equal(await page.innerText('#bus'), '')
   await page.click('#bus')
   await page.locator('#bus[aria-pressed="true"]').waitFor()

@@ -287,6 +287,18 @@ header .actions {
 header > * {
   pointer-events: auto;
 }
+.tools-hidden header {
+  visibility: hidden;
+}
+.tools-hidden #tools-toggle {
+  visibility: visible;
+}
+main:not(.tools-hidden) #tools-toggle .lucide-eye,
+.tools-hidden #tools-toggle .lucide-eye-off,
+.tools-hidden
+  :is(.menu, .traffic, nav, #marker, #bus-stops, #bubbles, #notice, #scale, #weather-status) {
+  display: none;
+}
 .brand {
   height: 68px;
   overflow: hidden;
@@ -1126,6 +1138,11 @@ dialog::backdrop {
   }
 }
 
+@media (max-width: 410px) {
+  h1 {
+    display: none;
+  }
+}
 @media (max-width: 350px) {
   .playback button {
     width: 38px;
@@ -1133,7 +1150,7 @@ dialog::backdrop {
   .day-type span {
     display: none;
   }
-  h1 {
+  #coords {
     display: none;
   }
 }
