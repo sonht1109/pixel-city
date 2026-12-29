@@ -2,7 +2,7 @@ import { AdditiveBlending, Color } from 'three'
 import { rng } from './map.js'
 import { Festival, solid, voxel } from './festival.js'
 import { Fireworks, rise } from './fireworks.js'
-import { seatGuests, cheerLights, cheer } from './lake-crowd.js'
+import { seatGuests, prepareCheers, cheer } from './lake-crowd.js'
 import { path } from './festival-trips.js'
 import {
   hanoiPhase,
@@ -39,9 +39,15 @@ const circuit = {
   open: gates,
   lastCall,
   arrivals: -gates - 6 * 60,
-  // Keep everyone through the fireworks, allowing time to reach the first rides.
-  departures: lastCall - showEnd - 95,
-  early: gates,
+  // About one in five heads home during the display. Leave time to walk
+  // from the far rows before the first pickups and after the finale.
+  pickupTime(draw) {
+    const first = 2 * 60
+    const rush = showEnd + 95
+    return draw < 0.2
+      ? first + (rush - first) * (draw / 0.2)
+      : rush + (lastCall - rush) * ((draw - 0.2) / 0.8)
+  },
   shuttles: showEnd - 60,
   approach: shuttleDistance,
   exit: shuttleDistance,
@@ -142,7 +148,7 @@ export class LakeShow extends Festival {
     this.group.rotation.y = lakeAngle
     this.year = state.year
     this.midnight = state.midnight
-    this.sticks = cheerLights(guests)
+    this.sticks = prepareCheers(guests)
     this.group.add(this.sticks)
     this.screen = solid(voxel(), 28)
     this.screen.frustumCulled = false

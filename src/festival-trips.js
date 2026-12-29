@@ -248,6 +248,12 @@ function toDoor(actor, t) {
   return spot + (waitAt - t) * actor.speed
 }
 
+// Invert the walk to the pickup point so the crowd can prepare to leave
+// before the walking model takes over. Shuttle riders walk to their queue spot.
+export function leaveSeatAt({ ride, end, route, speed, waitAt, spot }) {
+  return ride ? end - route.length / speed : waitAt - (route.length - spot) / speed
+}
+
 const lanternRoute = {
   open,
   lastCall,
@@ -272,7 +278,7 @@ export class FestivalTrips {
       lastCall,
       arrivals,
       departures,
-      early,
+      early = open,
       shuttles,
       approach,
       west,
@@ -321,7 +327,9 @@ export class FestivalTrips {
     for (const guest of guests) {
       const arrival = open + random() * arrivals
       const leaveEarly = arrival < early && random() < 0.08
-      const departure = lastCall - random() * (leaveEarly ? 2800 : departures)
+      const departure = circuit.pickupTime
+        ? circuit.pickupTime(random())
+        : lastCall - random() * (leaveEarly ? 2800 : departures)
       const drop = this.calls[Math.floor((arrival - open) / interval)]
       const pickup = this.calls[Math.floor((departure - open) / interval)]
       const ride = random() < 0.49 && pickup.on < (pickup.bus ? 16 : 3) && drop.off < 3

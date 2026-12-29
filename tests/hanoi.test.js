@@ -4,6 +4,7 @@ import { area, samples } from '../src/map.js'
 import {
   countdownHour,
   crowdHour,
+  lateCrowdHour,
   hanoi,
   hanoiPhase,
   lake,
@@ -133,7 +134,7 @@ test('lake guests follow the aisles from their rides and board stopped shuttles 
   show.dispose()
 })
 
-test('the audience stays through the fireworks and the last shuttle clears before the stage closes', () => {
+test('most guests stay through the fireworks and the last shuttle clears before the stage closes', () => {
   for (const [density, traffic] of [
     [0, 0.5],
     [0.5, 0.75],
@@ -143,8 +144,10 @@ test('the audience stays through the fireworks and the last shuttle clears befor
     const show = new LakeShow(hanoi(region, eve), density, traffic)
     const peak = show.guests
     show.play(showEnd, true)
-    assert.equal(show.guests, peak)
-    assert.ok(show.trips.guests.every((guest) => guest.standing))
+    if (density) {
+      assert.ok(show.guests > peak * 0.7 && show.guests < peak)
+      assert.ok(show.trips.guests.filter((guest) => guest.standing).length > peak * 0.7)
+    } else assert.equal(show.guests, 0)
     assert.ok(show.group.visible && !show.reflections.visible)
     show.seek(24.25)
     const positions = () => [...show.vehicles, ...show.walkers].map(({ x, z }) => [x, z])
@@ -204,8 +207,18 @@ test('spectators stand in a wave, bounce on the count and jump highest together 
   assert.ok(show.sticks.visible && show.sticks.count === seats.length)
   assert.ok(show.sticks.instanceMatrix.array.every(Number.isFinite))
   show.play(14, true)
-  assert.deepEqual(poses, resting)
+  assert.equal(show.sticks.count, seats.length)
+  let previous = seats.length
+  for (const seconds of [60, 120, 180, 240]) {
+    show.play(seconds, true)
+    assert.ok(show.sticks.count < previous)
+    previous = show.sticks.count
+  }
   assert.ok(!show.sticks.visible)
+  for (const guest of show.trips.guests) {
+    if (guest.standing) assert.equal(lift(guest.seat.head), 0)
+    else assert.equal(height(guest.seat.head), 0)
+  }
   show.dispose()
 })
 
@@ -231,4 +244,50 @@ test('cheers follow pause and replay without changing the attendance or boarding
   empty.play(0, true)
   assert.equal(empty.sticks.visible, false)
   for (const event of [show, leaving, empty]) event.dispose()
+})
+
+test('early riders lower their arms, walk out and catch their reserved rides while others cheer', () => {
+  const show = new LakeShow(hanoi(region, eve), 0.5)
+  const people = show.trips.guests
+  const height = (part) => show.field.instanceMatrix.array[part * 16 + 13]
+  for (const ride of [false, true]) {
+    const rider = people.find((g) => g.ride === ride && g.end < 240)
+    const { lower, limbs, head } = rider.seat
+    show.play(lower, true)
+    const high = Math.max(...limbs.map(({ arm }) => height(arm)))
+    show.play(lower + 4, true)
+    assert.ok(rider.standing && height(head) > 0)
+    assert.ok(limbs.every(({ arm }) => height(arm) < high - 0.5))
+    show.play(lower + 5.1, true)
+    assert.ok(!rider.standing && show.walkers.includes(rider))
+    assert.equal(height(head), 0)
+    assert.ok(show.sticks.visible && show.phase.set)
+    show.play(rider.end - 0.001, true)
+    assert.ok(
+      show.vehicles.some(
+        (v) => v.speed === 0 && (ride ? Math.abs(v.x) <= 4 : v.index === rider.busIndex),
+      ),
+    )
+    show.play(rider.end, true)
+    assert.ok(!show.walkers.includes(rider))
+  }
+  show.dispose()
+})
+
+test('the three-minute crowd view matches a replay including lowered hands and empty seats', () => {
+  const show = new LakeShow(hanoi(region, eve), 0.5)
+  show.play(0, true)
+  const peak = show.guests
+  show.play(180, true)
+  assert.ok(show.sticks.count > 0 && show.sticks.count < show.guests / 2)
+  assert.ok(show.guests < peak && show.walkers.some((w) => w.seat))
+  const poses = show.field.instanceMatrix.array.slice()
+  const lights = () => show.sticks.instanceMatrix.array.slice(0, show.sticks.count * 16)
+  const raised = lights()
+  show.play(195, false)
+  show.seek(24 + lateCrowdHour)
+  show.update(20, null, true, true)
+  assert.deepEqual(show.field.instanceMatrix.array, poses)
+  assert.deepEqual(lights(), raised)
+  show.dispose()
 })

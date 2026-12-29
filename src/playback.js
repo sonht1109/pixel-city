@@ -2,7 +2,15 @@ import { venue, openingDate, releaseHour, yiPeng } from './yi-peng.js'
 import { daNang, fireworksSchedule, river, showHour } from './da-nang.js'
 import { khaoSan, songkran, songkranDates, splashHour } from './songkran.js'
 import { clockText, liveDay } from './day.js'
-import { hanoi, lake, countdownHour, crowdHour, hanoiMoments, lakeAngle } from './hanoi.js'
+import {
+  hanoi,
+  lake,
+  countdownHour,
+  crowdHour,
+  lateCrowdHour,
+  hanoiMoments,
+  lakeAngle,
+} from './hanoi.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -112,7 +120,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
   // Frame the boarding lanes for attendance jumps and the lake for the midnight show.
   function lakeCamera(hour) {
     const portrait = innerWidth < innerHeight
-    if (hour === crowdHour)
+    if (hour === crowdHour || hour === lateCrowdHour)
       return portrait
         ? { zoom: 1.75, pitch: 0.6, rotation: lakeAngle, x: -30, z: -4 }
         : {

@@ -45,7 +45,9 @@ Choose **Hanoi New Year countdown** to jump to **23:59:50 on December 31** at Ho
 
 [Hanoi’s 2027 programme](https://thanglong.baochinhphu.vn/ha-noi-to-chuc-chuoi-hoat-dong-chao-don-nam-moi-2027-103261228154431072.htm) runs from **20:00 on December 31, 2026** to **00:10 on January 1, 2027** on the east side of the lake. Fireworks start at **00:00**. The simulation uses the programme’s end as the fireworks cutoff and repeats the schedule annually. The floating stage, ten-second countdown and fireworks choreography are illustrative.
 
-Open the clock and choose **Festival time → Crowd view** for a close-up starting one second before the count. Choose **Countdown** for the wide lake view.
+Open the clock and choose **Festival time → Crowd view · 23:59:49** for a close-up starting one second before the count. Choose **Countdown** for the wide lake view.
+
+The cheers gradually fade over the first four minutes of the new year. Try **Crowd view · 00:03** to see some guests still waving while others lower their arms, sit down or walk to their rides. About one in five leaves during the fireworks. Most stay for the finale.
 
 Use **Festival time** to follow arrivals and departures. Guests start arriving at **18:00**. Try **Arrivals · 19:00** to watch them step out of cars and shuttles and walk along the boardwalk to the stage. After the fireworks, try **Departures · 00:15** or **Last rides · 00:30**. Guests leave through the aisles and queue at two shuttle stops or meet a ride at the main gate. The stage stays up until the last vehicle clears. These travel times and the reserved stretch of Đinh Tiên Hoàng are simulated. **Pedestrians** sets attendance and **Traffic** controls pickup frequency.
 
