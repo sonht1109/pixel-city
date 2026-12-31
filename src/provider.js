@@ -73,13 +73,35 @@ export function hostedChunkUrl(service, country, revision, zone, chunk) {
   return `${service}/maps/v1/${country}/${revision}/${zi}/${zj}/${chunk.x}/${chunk.z}.json.gz`
 }
 
-export async function fetchHostedChunk(url, { signal, fetchImpl = fetch } = {}) {
-  const response = await fetchImpl(url, {
-    signal,
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    cache: 'no-store',
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, ms)
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
   })
+}
+
+// One busy chunk would fail the whole scene. Wait a random time before each retry,
+// so that many browsers do not ask again at the same moment.
+export async function fetchHostedChunk(url, { signal, fetchImpl = fetch, retryMs = 1000 } = {}) {
+  let response
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await pause(retryMs * 2 ** (attempt - 1) * (1 + Math.random()), signal)
+    response = await fetchImpl(url, {
+      signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+    })
+    if (![429, 502, 503, 504].includes(response.status)) break
+  }
   if (response.status === 404) return null
   if ([408, 429, 502, 503, 504].includes(response.status))
     throw Error('The map service is busy. Wait a moment and retry, or pick a sample.')

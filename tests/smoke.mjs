@@ -28,7 +28,8 @@ try {
   })
   context.on('weberror', (err) => errors.push(err.error().message))
   context.on('console', (msg) => {
-    if (msg.text().includes('THREE.WebGLProgram: Shader Error')) errors.push(msg.text())
+    if (/THREE\.WebGLProgram: Shader Error|Content Security Policy/.test(msg.text()))
+      errors.push(msg.text())
   })
   const hostedRequests = []
   const emptyChunk = gzipSync(

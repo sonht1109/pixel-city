@@ -429,12 +429,39 @@ test('hosted chunks decode gzip data, reject incomplete payloads and report miss
     }),
     /incomplete/,
   )
+  for (const [failures, status, requests, error] of [
+    [2, 503, 3],
+    [2, 429, 3],
+    [9, 503, 3, /busy/],
+    [9, 500, 1, /unavailable/],
+  ]) {
+    let count = 0
+    const result = fetchHostedChunk('https://pixel-city-map.sonht.top/x', {
+      retryMs: 1,
+      fetchImpl: async () =>
+        ++count > failures
+          ? new Response(gzipSync(Buffer.from(JSON.stringify(chunk))), { status: 200 })
+          : new Response('', { status }),
+    })
+    if (error) await assert.rejects(result, error)
+    else assert.deepEqual(await result, chunk)
+    assert.equal(count, requests)
+  }
+  const controller = new AbortController()
+  let count = 0
   await assert.rejects(
     fetchHostedChunk('https://pixel-city-map.sonht.top/x', {
-      fetchImpl: async () => new Response('', { status: 503 }),
+      retryMs: 60000,
+      signal: controller.signal,
+      fetchImpl: async () => {
+        count++
+        setTimeout(() => controller.abort())
+        return new Response('', { status: 503 })
+      },
     }),
-    /busy/,
+    { name: 'AbortError' },
   )
+  assert.equal(count, 1)
   assert.equal(
     hostedChunkUrl('https://pixel-city-map.sonht.top', 'vn', '20261224-aaaaaaaaaaaa', '723,-112', {
       x: 0,

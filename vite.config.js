@@ -14,7 +14,19 @@ const packs = cities.flatMap((city) => {
   return existsSync(file) ? [{ ...city, ...JSON.parse(readFileSync(file, 'utf8')) }] : []
 })
 
+// Give the local preview the same security headers as the live site.
+const [, siteHeaders] = readFileSync(new URL('./public/_headers', import.meta.url), 'utf8').match(
+  /^\/\*\n((?: +.+\n)+)/m,
+)
+const headers = Object.fromEntries(
+  siteHeaders
+    .trim()
+    .split('\n')
+    .map((line) => line.trim().split(/: (.*)/, 2)),
+)
+
 export default defineConfig({
+  preview: { headers },
   plugins: [
     {
       name: 'compressed-sample',
