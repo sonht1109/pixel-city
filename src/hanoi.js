@@ -11,7 +11,7 @@ export const lateCrowdHour = 3 / 60
 export const showEnd = 10 * 60
 // All attendance times are seconds relative to midnight, including Dec 31.
 export const gates = -6 * 3600
-export const lastCall = 31 * 60
+export const lastCall = showEnd + 4 * 60
 export const shuttleDistance = 205
 export const clearBy = lastCall + exitTime(shuttleDistance)
 
@@ -25,8 +25,8 @@ export function hanoiMoments(year) {
     { label: 'Countdown · 23:59:50', date: eve, hour: countdownHour },
     { label: 'Fireworks · 00:00', date: morning, hour: 0 },
     { label: 'Crowd view · 00:03', date: morning, hour: lateCrowdHour },
-    { label: 'Departures · 00:15', date: morning, hour: 0.25 },
-    { label: 'Last rides · 00:30', date: morning, hour: 0.5 },
+    { label: 'Departures · 00:11', date: morning, hour: 11 / 60 },
+    { label: 'Last rides · 00:13', date: morning, hour: 13 / 60 },
   ]
 }
 

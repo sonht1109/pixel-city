@@ -27,8 +27,8 @@ test('the Hoàn Kiếm show spans both sides of local midnight, only near the la
   assert.equal(at('2026-12-30', 23.99), null)
   assert.equal(at('2027-01-01', 0).year, 2027)
   assert.equal(at('2027-01-01', 9 / 60).year, 2027)
-  assert.equal(at('2027-01-01', 0.5).year, 2027)
-  assert.equal(at('2027-01-01', 0.55), null)
+  assert.equal(at('2027-01-01', 14 / 60).year, 2027)
+  assert.equal(at('2027-01-01', 16 / 60), null)
   assert.equal(at('2027-01-02', 0), null)
   assert.equal(at('2027-12-31', countdownHour).year, 2028)
   assert.ok(hanoi(area(samples[0]), eve))
@@ -108,7 +108,7 @@ test('lake guests follow the aisles from their rides and board stopped shuttles 
   assert.equal(house.at(-1), people.length)
   for (const side of [-1, 0, 1]) {
     const guest = people.find((g) =>
-      side ? !g.ride && Math.sign(g.route.segments[0].x) === side : g.ride,
+      side ? !g.ride && !g.home && Math.sign(g.route.segments[0].x) === side : g.ride,
     )
     for (const time of [guest.start, guest.end - 0.001]) {
       play(time)
@@ -149,7 +149,7 @@ test('most guests stay through the fireworks and the last shuttle clears before 
       assert.ok(show.trips.guests.filter((guest) => guest.standing).length > peak * 0.7)
     } else assert.equal(show.guests, 0)
     assert.ok(show.group.visible && !show.reflections.visible)
-    show.seek(24.25)
+    show.seek(24 + 11 / 60)
     const positions = () => [...show.vehicles, ...show.walkers].map(({ x, z }) => [x, z])
     const before = positions()
     show.update(10, null, true)
@@ -157,9 +157,11 @@ test('most guests stay through the fireworks and the last shuttle clears before 
     assert.deepEqual(positions(), before)
     show.update(12, null, true)
     assert.notDeepEqual(positions(), before)
-    if (density) assert.ok(show.guests < peak && show.guests && show.walkers.length)
-    else assert.equal(show.walkers.length, 0)
-    show.seek(24.5)
+    if (density) {
+      assert.ok(show.guests < peak && show.walkers.length > peak / 3)
+      assert.ok(show.trips.guests.filter((g) => g.standing).length < peak / 2)
+    } else assert.equal(show.walkers.length, 0)
+    show.seek(24 + 13 / 60)
     assert.ok(show.vehicles.length && show.group.visible)
     if (density) assert.ok(show.guests < peak / 4 && show.walkers.length)
     show.play(clearBy, true)
@@ -234,8 +236,8 @@ test('cheers follow pause and replay without changing the attendance or boarding
   assert.ok(!show.sticks.visible)
   show.update(35, null, true, true)
   assert.deepEqual(show.sticks.instanceMatrix.array, lights)
-  show.seek(24.25)
-  const leaving = new LakeShow(hanoi(region, { date: '2027-01-01', hour: 0.25 }), 0.5)
+  show.seek(24 + 11 / 60)
+  const leaving = new LakeShow(hanoi(region, { date: '2027-01-01', hour: 11 / 60 }), 0.5)
   assert.deepEqual(poses, leaving.field.instanceMatrix.array)
   assert.ok(!show.sticks.visible)
   show.play(-5, true)

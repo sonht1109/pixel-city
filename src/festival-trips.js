@@ -5,6 +5,7 @@ import {
   outgoing,
   open,
   lastCall,
+  releaseEnd,
   mainDwell,
   cruise,
   travel,
@@ -192,7 +193,7 @@ function walk(route, d, out, actor) {
 
 // Routes run along the open aisles, then between rows to the guest's spot.
 // Side shuttles serve the footpaths. Direct rides use the main gate.
-function routeTo({ x, z }, ride, lane) {
+function routeTo({ x, z }, ride, lane, onFoot = false) {
   const side = Math.sign(x)
   const aisle = side * Math.round(Math.abs(x) / 21) * 21 + lane
   const entry = ride
@@ -203,6 +204,8 @@ function routeTo({ x, z }, ride, lane) {
         [aisle, 40 + lane],
       ]
     : [...sidePath(side, lane).reverse(), [aisle, lane]]
+  // Split from the shuttle line at the fork, heading north alongside the road.
+  if (onFoot) entry.splice(0, 2, [side * 180 + lane, -145], [side * 132 + lane, -48])
   const row = z - Math.sign(z) * 1.03
   return path([...entry, [aisle, row], [x, row], [x, z]])
 }
@@ -223,21 +226,36 @@ const marketRoutes = Array.from({ length: 6 }, (_, i) => {
 // Passengers get off first. The line then advances one place per boarding.
 const step = 0.75
 const pace = 1.4
-function reserve(stops, target, boarding, lastCall) {
+// Track free seats on each leg so a seat becomes available at the stop
+// where its passenger gets off. The stops run west, main, then east.
+const westStop = { offLegs: [0], onLegs: [1, 2, 3] }
+const mainStop = { offLegs: [0, 1], onLegs: [2, 3] }
+const eastStop = { offLegs: [0, 1, 2], onLegs: [3] }
+function freeSeats(call, legs) {
+  return Math.min(...legs.map((leg) => call.seats[leg]))
+}
+function takeSeat(call, legs) {
+  for (const leg of legs) call.seats[leg]--
+}
+
+function reserve(stops, target, boarding, lastCall, canWalk = false) {
   let i = stops.findIndex((stop) => stop.time >= target)
   if (i < 0) i = stops.length
   const available = (stop) =>
+    freeSeats(stop.call, boarding ? stop.onLegs : stop.offLegs) > 0 &&
     stop.time + 2 + (stop.off + stop.on) * step <= Math.min(lastCall + 8, stop.close - 1)
   while (i < stops.length && !available(stops[i])) i++
   if (i === stops.length) {
+    if (canWalk) return null
     // After the final call, leave the field earlier to catch the last free seat.
     i = stops.findLastIndex(available)
   }
   const stop = stops[i]
+  takeSeat(stop.call, boarding ? stop.onLegs : stop.offLegs)
   if (!boarding) return stop.time + 1 + step * stop.off++
   const place = stop.on++
   const end = stop.time + 2 + (stop.off + place) * step
-  return { end, busIndex: stop.index, waitAt: stop.time - 6, spot: pace * (2 + place * step) }
+  return { end, busIndex: stop.call.index, waitAt: stop.time - 6, spot: pace * (2 + place * step) }
 }
 
 function toDoor(actor, t) {
@@ -250,7 +268,8 @@ function toDoor(actor, t) {
 
 // Invert the walk to the pickup point so the crowd can prepare to leave
 // before the walking model takes over. Shuttle riders walk to their queue spot.
-export function leaveSeatAt({ ride, end, route, speed, waitAt, spot }) {
+export function leaveSeatAt({ ride, end, route, home, speed, waitAt, spot }) {
+  if (home) return end - home.length / speed
   return ride ? end - route.length / speed : waitAt - (route.length - spot) / speed
 }
 
@@ -258,7 +277,10 @@ const lanternRoute = {
   open,
   lastCall,
   arrivals: 6 * 3600,
-  departures: 920,
+  finale: releaseEnd,
+  busCapacity: 20,
+  walkWindow: 165,
+  departures: lastCall - releaseEnd - 100,
   early: 20 * 3600,
   shuttles: 20.65 * 3600,
   approach: incoming.getLength(),
@@ -279,6 +301,7 @@ export class FestivalTrips {
       arrivals,
       departures,
       early = open,
+      finale,
       shuttles,
       approach,
       west,
@@ -303,6 +326,7 @@ export class FestivalTrips {
         index,
         main,
         bus,
+        seats: Array(4).fill(bus ? (circuit.busCapacity ?? Infinity) : 3),
         dwell,
         left: main - travel(west) - dwell,
         right: main + mainDwell + travel(east),
@@ -311,11 +335,11 @@ export class FestivalTrips {
         on: 0,
       }
       if (bus) {
-        for (const [list, time] of [
-          [left, call.left],
-          [right, call.right],
+        for (const [list, time, stop] of [
+          [left, call.left, westStop],
+          [right, call.right, eastStop],
         ]) {
-          list.push({ index, time, close: time + dwell, on: 0, off: 0 })
+          list.push({ ...stop, call, time, close: time + dwell, on: 0, off: 0 })
         }
       }
       return call
@@ -331,19 +355,29 @@ export class FestivalTrips {
         ? circuit.pickupTime(random())
         : lastCall - random() * (leaveEarly ? 2800 : departures)
       const drop = this.calls[Math.floor((arrival - open) / interval)]
-      const pickup = this.calls[Math.floor((departure - open) / interval)]
-      const ride = random() < 0.49 && pickup.on < (pickup.bus ? 16 : 3) && drop.off < 3
+      const pickup =
+        departure == null ? null : this.calls[Math.floor((departure - open) / interval)]
+      const ride =
+        random() < 0.49 &&
+        pickup != null &&
+        pickup.on < 16 &&
+        drop.off < 3 &&
+        freeSeats(pickup, mainStop.onLegs) > 0 &&
+        freeSeats(drop, mainStop.offLegs) > 0
       const lane = (random() - 0.5) * 1.75
       const route = routeTo(guest, ride, lane)
-      const speed = ride ? 1.22 + random() * 0.48 : pace
+      const speed = finale != null ? 1.95 + random() * 0.35 : ride ? 1.22 + random() * 0.48 : pace
       Object.assign(guest, { route, speed, ride, y: 0.04, style: Math.floor(random() * 2 ** 32) })
       if (ride) {
+        takeSeat(drop, mainStop.offLegs)
+        takeSeat(pickup, mainStop.onLegs)
+        if (pickup.bus) guest.busIndex = pickup.index
         guest.start = drop.main + 1 + drop.off++ * step
         guest.end = pickup.main + 1 + pickup.on++ * 0.5
       } else {
         const stops = guest.x < 0 ? left : right
         guest.start = reserve(stops, arrival, false, lastCall)
-        sideTrips.push({ guest, stops, departure })
+        sideTrips.push({ guest, stops, departure, lane })
       }
     }
     // Market visitors also need seats on the side shuttles. Keep them
@@ -351,10 +385,12 @@ export class FestivalTrips {
     for (const call of this.calls) {
       if (call.main > shuttles) break
       const count = Math.min(
+        freeSeats(call, mainStop.offLegs),
         (call.bus ? 11 : 3) - call.off,
         Math.ceil(density * (call.bus ? 8 : 2)),
       )
       for (let k = 0; k < count; k++) {
+        takeSeat(call, mainStop.offLegs)
         const id = call.index + k
         const route = marketRoutes[id % marketRoutes.length]
         const start = call.main + 1 + step * call.off++
@@ -377,8 +413,16 @@ export class FestivalTrips {
         })
       }
     }
-    for (const { guest, stops, departure } of sideTrips)
-      Object.assign(guest, reserve(stops, departure, true, lastCall))
+    for (const { guest, stops, departure, lane } of sideTrips) {
+      const booking =
+        departure == null ? null : reserve(stops, departure, true, lastCall, finale != null)
+      if (booking) Object.assign(guest, booking)
+      else {
+        guest.home = routeTo(guest, false, lane, true)
+        guest.end =
+          finale + guest.seat.energy * circuit.walkWindow + guest.home.length / guest.speed
+      }
+    }
     this.guests = guests
   }
 
@@ -390,11 +434,12 @@ export class FestivalTrips {
     for (const guest of this.guests) {
       const active = t >= guest.start && t < guest.end
       const out = t - guest.start > guest.end - t
+      const route = out && guest.home ? guest.home : guest.route
       const distance =
-        out && !guest.ride
+        out && !guest.ride && !guest.home
           ? toDoor(guest, t)
           : (out ? guest.end - t : t - guest.start) * guest.speed
-      const standing = active && distance >= guest.route.length
+      const standing = active && distance >= route.length
       if (standing !== guest.standing) {
         setStanding(guest, standing)
         guest.standing = standing
@@ -403,7 +448,7 @@ export class FestivalTrips {
       this.present++
       if (!standing) {
         if (!out) guest.wait = false
-        walkers.push(walk(guest.route, distance, out, guest))
+        walkers.push(walk(route, distance, out, guest))
       }
     }
     // Include the longest market walk and wait, plus buses still on approach.

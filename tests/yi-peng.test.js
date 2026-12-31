@@ -20,8 +20,8 @@ test('the two Yi Peng shows follow the local schedule and stay at the CAD ground
     assert.equal(at(20.25, date).release, true)
     assert.equal(at(20.74, date).release, true)
     assert.equal(at(20.75, date).release, false)
-    assert.equal(at(21, date).leaving, true)
-    assert.equal(at(21.25, date), null)
+    assert.equal(at(20 + 50 / 60, date).leaving, true)
+    assert.equal(at(21, date), null)
   }
   assert.equal(at(20.25, '2026-11-23'), null)
   assert.equal(at(20.25, '2026-11-26'), null)
@@ -233,14 +233,14 @@ test('the last walkers and vehicles clear the grounds before the stage disappear
     assert.deepEqual(positions(), initial)
     event.update(31, camera, true)
     assert.notDeepEqual(positions(), initial)
-    event.update(930, camera, true)
+    event.update(330, camera, true)
     assert.ok(group.visible && trips.vehicles.length)
-    if (density) assert.ok(event.guests < peak && trips.walkers.length)
+    if (density) assert.ok(event.guests < peak / 10 && trips.walkers.length)
     else assert.equal(trips.walkers.length, 0)
-    event.update(1000, camera, true)
+    event.update(400, camera, true)
     assert.equal(event.guests, 0)
     assert.ok(group.visible && trips.vehicles.length && !trips.walkers.length)
-    event.update(1110, camera, true)
+    event.update(490, camera, true)
     assert.ok(!group.visible && !trips.vehicles.length && !trips.walkers.length)
     event.seek(20.25)
     assert.ok(group.visible && event.phase.release)
@@ -249,11 +249,11 @@ test('the last walkers and vehicles clear the grounds before the stage disappear
 })
 
 test('both side queues advance to the open door of successive buses, including market visitors', () => {
-  const event = new LanternFestival(at(21), 0.5, null)
+  const event = new LanternFestival(at(20 + 50 / 60), 0.5, null)
   const { trips } = event
   for (const sign of [-1, 1]) {
     const atSide = (actor) => Math.sign(actor.route.segments[0].x) === sign
-    const riders = trips.guests.filter((g) => !g.ride && atSide(g))
+    const riders = trips.guests.filter((g) => !g.ride && !g.home && atSide(g))
     const market = trips.calls.flatMap((call) => call.market).filter(atSide)
     assert.ok(riders.length && market.length)
     const queue = [...riders, ...market].sort((a, b) => a.end - b.end)

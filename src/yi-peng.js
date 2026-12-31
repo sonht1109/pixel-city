@@ -1,5 +1,5 @@
 import { metres } from './map.js'
-import { endHour } from './shuttle-times.js'
+import { endHour, releaseEnd } from './shuttle-times.js'
 
 // CAD Cultural Center Lanna, Mae On. Use the festival guide's on-site pin.
 export const venue = { lat: 18.766364, lon: 99.242175, name: 'Yi Peng, Chiang Mai' }
@@ -35,8 +35,8 @@ export function yiPeng(region, { date, hour }) {
 }
 
 export function festivalPhase(hour) {
-  const release = hour >= releaseHour && hour < 20.75
-  const leaving = hour >= 20.75
+  const leaving = hour * 3600 >= releaseEnd
+  const release = hour >= releaseHour && !leaving
   return {
     label: release ? 'Lantern release' : leaving ? 'Leaving Yi Peng' : 'Yi Peng festival',
     candles: hour >= 19 + 40 / 60,

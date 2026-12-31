@@ -1185,14 +1185,6 @@ const playback = playbackControls({
     pause(!paused)
     savePlayback(pin, { paused })
   },
-  previewHour(hour) {
-    day = { ...day, hour }
-    syncDay()
-  },
-  commitHour() {
-    savePlayback(pin, { hour: day.hour })
-    restart()
-  },
 })
 
 function syncFestival() {
@@ -1266,6 +1258,7 @@ function tick() {
 }
 const dialog = document.querySelector('dialog')
 $('share').onclick = () => {
+  playback.commitHour()
   const url = new URL(location.pathname, location.origin)
   const params = {
     lat: pin.lat,

@@ -35,18 +35,30 @@ function entrance(door, offset) {
   const x = door === mainDoor ? 1 : door[0]
   return [door, [x + offset, lane - 5], [x + offset, walk + offset]]
 }
+function routeTo({ x, z }, ride, offset, onFoot = false) {
+  const side = Math.sign(x)
+  const entry = entrance(ride ? mainDoor : sideDoor(side), offset)
+  // Turn onto the lakeside pavement before reaching the bus door.
+  if (onFoot) entry[0] = [side * shuttleDistance, lane - 5 + offset]
+  const aisle = (Math.abs(x) < aisleSpacing / 2 ? 0 : side * aisleSpacing) + offset * 0.55
+  const row = z + 0.7
+  return path([...entry, [aisle, walk + offset], [aisle, row], [x, row], [x, z]])
+}
 const circuit = {
   open: gates,
   lastCall,
   arrivals: -gates - 6 * 60,
-  // About one in five heads home during the display. Leave time to walk
-  // from the far rows before the first pickups and after the finale.
+  finale: showEnd,
+  busCapacity: 20,
+  walkWindow: 60,
+  routeTo,
+  // One in five leaves early. After the finale some walk home by choice,
+  // and anyone who can't get a seat takes the same way out.
   pickupTime(draw) {
-    const first = 2 * 60
-    const rush = showEnd + 95
-    return draw < 0.2
-      ? first + (rush - first) * (draw / 0.2)
-      : rush + (lastCall - rush) * ((draw - 0.2) / 0.8)
+    if (draw < 0.2) return 120 + (showEnd - 120) * (draw / 0.2)
+    if (draw >= 0.7) return null
+    const rush = showEnd + 75
+    return rush + (lastCall - rush) * ((draw - 0.2) / 0.5)
   },
   shuttles: showEnd - 60,
   approach: shuttleDistance,
@@ -55,12 +67,6 @@ const circuit = {
   east,
   position(x) {
     if (Math.abs(x) <= shuttleDistance) return { x, z: lane, y: 0, angle: 0 }
-  },
-  routeTo({ x, z }, ride, offset) {
-    const door = ride ? mainDoor : sideDoor(Math.sign(x))
-    const aisle = (Math.abs(x) < aisleSpacing / 2 ? 0 : Math.sign(x) * aisleSpacing) + offset * 0.55
-    const row = z + 0.7
-    return path([...entrance(door, offset), [aisle, walk + offset], [aisle, row], [x, row], [x, z]])
   },
   marketRoutes: Array.from({ length: 6 }, (_, i) => {
     const offset = ((i % 3) - 1) * 0.65

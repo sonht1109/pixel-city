@@ -14,7 +14,7 @@ import {
 
 const $ = (id) => document.getElementById(id)
 
-export function playbackControls({ close, load, changeDay, togglePause, previewHour, commitHour }) {
+export function playbackControls({ close, load, changeDay: applyDay, togglePause }) {
   let selectedDate
   function pause(paused) {
     $('pause').setAttribute('aria-label', paused ? 'Play traffic' : 'Pause traffic')
@@ -148,8 +148,40 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     changeDay({ date, hour, type: 'auto' }, lakeCamera(hour))
   }
 
-  $('hour').oninput = () => previewHour(+$('hour').value)
-  $('hour').onchange = commitHour
+  // Use whole minutes in the range control, fractional hours in the simulation.
+  const slider = $('hour')
+  let pendingHour, timer, currentDay, currentRegion
+  function cancelHour() {
+    clearTimeout(timer)
+    pendingHour = undefined
+    $('activity').removeAttribute('aria-busy')
+  }
+  function changeDay(change, camera) {
+    // A running countdown can cross midnight after the original date was picked.
+    if (pendingHour != null)
+      change = { date: currentDay.date && selectedDate, hour: pendingHour, ...change }
+    cancelHour()
+    applyDay(change, camera)
+  }
+  function commitHour() {
+    if (pendingHour != null) changeDay({})
+  }
+  function showClock(clock) {
+    slider.setAttribute('aria-valuetext', clock)
+    slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
+    $('clock').textContent = clock
+  }
+  slider.oninput = () => {
+    clearTimeout(timer)
+    pendingHour = slider.valueAsNumber / 60
+    $('activity').setAttribute('aria-busy', 'true')
+    const weekday =
+      currentDay.date && currentDay.type === 'auto'
+        ? new Date(selectedDate).toUTCString().slice(0, 3) + ' '
+        : ''
+    showClock(weekday + clockText(pendingHour))
+    timer = setTimeout(commitHour, 200)
+  }
   $('date').onchange = () => {
     const input = $('date')
     if (input.validity.valid) changeDay({ date: input.value, type: 'auto' })
@@ -204,11 +236,8 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
     date.min = year + '-01-01'
     date.max = year + '-12-31'
     date.value = now.date
-    const slider = $('hour')
-    slider.value = now.hour
-    slider.setAttribute('aria-valuetext', now.clock)
-    slider.style.setProperty('--fill', (slider.value / slider.max) * 100 + '%')
-    $('clock').textContent = now.clock
+    slider.value = Math.floor(now.hour * 60 + 1e-6)
+    showClock(now.clock)
   }
 
   const banner = $('countdown')
@@ -224,7 +253,7 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
         : 'Hanoi · ' + phase.year
       banner.querySelector('strong').textContent = phase.countdown ?? phase.year
     }
-    if (lastSecond == null) return
+    if (lastSecond == null || pendingHour != null) return
     // The preview runs into January even though its starting point stays in December.
     const instant = new Date(Date.UTC(phase.year, 0, 1) + lastSecond * 1000)
     const date = instant.toISOString().slice(0, 10)
@@ -235,7 +264,10 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
   }
 
   function update(day, now, region) {
-    displayTime(now)
+    if (day !== currentDay || region !== currentRegion) cancelHour()
+    currentDay = day
+    currentRegion = region
+    if (pendingHour == null) displayTime(now)
     lastSecond = null
     const festival =
       hanoi(region, now, day.hour === 'auto') ??
@@ -253,5 +285,5 @@ export function playbackControls({ close, load, changeDay, togglePause, previewH
 
     return festival
   }
-  return { pause, update, countdown }
+  return { pause, update, countdown, commitHour }
 }

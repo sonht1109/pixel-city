@@ -118,8 +118,11 @@ export class FestivalScene {
 
 export class Festival extends FestivalScene {
   constructor(boxes, guests, density, traffic, circuit) {
-    super(boxes, maxBoxes.walker * 320)
-    this.trips = new FestivalTrips(guests, density, traffic, circuit)
+    const trips = new FestivalTrips(guests, density, traffic, circuit)
+    // The whole seated crowd can be on foot together after the finale.
+    const capacity = trips.circuit.finale == null ? 320 : Math.max(320, guests.length)
+    super(boxes, maxBoxes.walker * capacity)
+    this.trips = trips
     this.walkers = this.trips.walkers
     this.vehicles = this.trips.vehicles
     const { field } = this

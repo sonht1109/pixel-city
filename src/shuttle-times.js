@@ -24,7 +24,8 @@ export const outgoing = curve(exit)
 // entrance. Reserve seven seconds between a bus leaving and the next vehicle
 // passing its stop, including the three-second braking and acceleration ramps.
 export const open = 14.5 * 3600
-export const lastCall = 21 * 3600 + 60
+export const releaseEnd = 20.75 * 3600
+export const lastCall = releaseEnd + 6 * 60
 export const mainDwell = 10
 export const cruise = 7
 export const travel = (distance) => Math.abs(distance + 4) / cruise + 3
